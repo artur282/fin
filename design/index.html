@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Fin — 5 direcciones de diseño</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="themes.css">
+</head>
+<body>
+  <header class="gallery-bar">
+    <div class="g-head">
+      <div class="g-brand">Fin<span>.</span> <small>direcciones de diseño</small></div>
+      <p class="g-rule">Un sistema por dirección · datos reales · sin violeta · 44 px táctil · reduced motion</p>
+    </div>
+
+    <nav class="style-tabs" role="tablist" aria-label="Estilos">
+      <button class="style-tab" role="tab" data-style="ledger" aria-selected="true"><b>01</b> Libro mayor</button>
+      <button class="style-tab" role="tab" data-style="signal" aria-selected="false"><b>02</b> Señal</button>
+      <button class="style-tab" role="tab" data-style="marea" aria-selected="false"><b>03</b> Marea</button>
+      <button class="style-tab" role="tab" data-style="terminal" aria-selected="false"><b>04</b> Terminal</button>
+      <button class="style-tab" role="tab" data-style="atelier" aria-selected="false"><b>05</b> Atelier</button>
+    </nav>
+
+    <div class="g-controls">
+      <div class="segmented" role="group" aria-label="Dispositivo">
+        <button data-device="web" aria-pressed="true">Web</button>
+        <button data-device="desktop" aria-pressed="false">Desktop</button>
+        <button data-device="mobile" aria-pressed="false">Móvil</button>
+      </div>
+      <div class="segmented" role="group" aria-label="Pantalla">
+        <button data-screen="dashboard" aria-pressed="true">Dashboard</button>
+        <button data-screen="reports" aria-pressed="false">Reportes</button>
+        <button data-screen="ask" aria-pressed="false">Ask</button>
+      </div>
+      <button class="compare-btn" id="compare-toggle" aria-expanded="false">Comparar los 5</button>
+    </div>
+  </header>
+
+  <main class="gallery">
+    <section class="stage" id="stage" aria-label="Vista previa del estilo">
+      <div class="stage-meta">
+        <span id="stage-name">01 · Libro mayor</span>
+        <span class="stage-data">seed fin_demo · €14.865,06 netos · 36 transacciones</span>
+      </div>
+
+      <div class="device" id="device" data-device="web">
+        <div class="chrome chrome-browser">
+          <div class="traffic"><i></i><i></i><i></i></div>
+          <div class="url">fin.example.com/dashboard</div>
+          <div class="chrome-dots"><i></i><i></i><i></i></div>
+        </div>
+        <div class="chrome chrome-desktop">
+          <div class="traffic"><i></i><i></i><i></i></div>
+          <div class="desktop-title">Fin — Desktop</div>
+          <div class="chrome-dots"><i></i><i></i><i></i></div>
+        </div>
+        <div class="phone-shell">
+          <div class="phone-notch"></div>
+          <div class="phone-status"><span>9:41</span><span class="phone-icons">●●● ▮</span></div>
+        </div>
+
+        <div class="app" id="app" data-style="ledger" data-screen="dashboard">
+          <nav class="app-topnav" aria-label="Top navigation">
+            <div class="brand">Fin<span class="brand-dot">.</span></div>
+            <div class="topnav-links">
+              <span class="active">Dashboard</span><span>Transactions</span><span>Reports</span><span>Ask</span>
+            </div>
+            <span class="avatar small">DU</span>
+          </nav>
+
+          <aside class="app-sidebar">
+            <div class="brand">Fin<span class="brand-dot">.</span></div>
+            <div class="workspace"><span class="workspace-dot"></span> Personal</div>
+            <nav class="nav-group" aria-label="Main">
+              <a class="nav-item active" href="#"><span class="ico">◧</span><span class="nav-label">Dashboard</span></a>
+              <a class="nav-item" href="#"><span class="ico">▤</span><span class="nav-label">Accounts</span></a>
+              <a class="nav-item" href="#"><span class="ico">↔</span><span class="nav-label">Transactions</span></a>
+              <a class="nav-item" href="#"><span class="ico">◷</span><span class="nav-label">Subscriptions</span></a>
+              <a class="nav-item" href="#"><span class="ico">◐</span><span class="nav-label">Budgets</span></a>
+              <a class="nav-item" href="#"><span class="ico">◎</span><span class="nav-label">Goals</span></a>
+              <a class="nav-item" href="#"><span class="ico">▥</span><span class="nav-label">Reports</span></a>
+              <a class="nav-item" href="#"><span class="ico">◭</span><span class="nav-label">Forecast</span></a>
+              <a class="nav-item" href="#"><span class="ico">⇩</span><span class="nav-label">Imports</span></a>
+              <a class="nav-item" href="#"><span class="ico">✳</span><span class="nav-label">Ask</span></a>
+            </nav>
+            <div class="sidebar-foot">
+              <a class="nav-item" href="#"><span class="ico">⚙</span><span class="nav-label">Settings</span></a>
+              <div class="user-chip"><span class="avatar">DU</span><span class="user-meta"><strong>Demo User</strong><small>demo@example.com</small></span></div>
+            </div>
+          </aside>
+
+          <div class="app-body">
+            <header class="app-topbar">
+              <div class="crumb">Personal <span>/</span> <strong>Dashboard</strong></div>
+              <div class="top-actions">
+                <div class="search"><span class="ico">⌕</span> Search transactions</div>
+                <button class="icon-btn" aria-label="Notifications">●</button>
+                <span class="avatar small">DU</span>
+              </div>
+            </header>
+
+            <main class="app-main">
+              <section class="screen is-active" data-screen="dashboard">
+                <div class="page-head">
+                  <div>
+                    <p class="eyebrow">Overview · December 2026</p>
+                    <h1 class="page-title">Good evening, Demo</h1>
+                    <p class="page-sub">Here is where your money stands today.</p>
+                  </div>
+                  <div class="head-actions">
+                    <button class="btn ghost">Export</button>
+                    <button class="btn primary">Add transaction</button>
+                  </div>
+                </div>
+
+                <div class="metrics">
+                  <article class="card metric">
+                    <span class="metric-label">Net cashflow</span>
+                    <strong class="metric-value">€14,865.06</strong>
+                    <span class="metric-foot"><span class="pill positive">+€2,477.51</span> this month</span>
+                  </article>
+                  <article class="card metric">
+                    <span class="metric-label">Income</span>
+                    <strong class="metric-value">€3,700.00</strong>
+                    <span class="metric-foot">Salary and savings transfer</span>
+                  </article>
+                  <article class="card metric">
+                    <span class="metric-label">Expenses</span>
+                    <strong class="metric-value">€1,222.49</strong>
+                    <span class="metric-foot">Rent, groceries, transport, streaming</span>
+                  </article>
+                </div>
+
+                <div class="grid-main">
+                  <article class="card chart-card">
+                    <div class="card-head"><h2>Monthly cashflow</h2><span class="muted">Last 6 months · EUR</span></div>
+                    <div class="chart" role="img" aria-label="Monthly net cashflow from July to December 2026, about 2,477 euros each month">
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Jul</small></div>
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Aug</small></div>
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Sep</small></div>
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Oct</small></div>
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Nov</small></div>
+                      <div class="bar-col"><span class="bar" style="--h: 72%"></span><small>Dec</small></div>
+                    </div>
+                    <div class="chart-foot"><span>€2,477.51 / month</span><span class="muted">36 transactions</span></div>
+                  </article>
+
+                  <article class="card accounts-card">
+                    <div class="card-head"><h2>Accounts</h2><a class="link" href="#">Manage</a></div>
+                    <div class="account-row"><div><strong>Everyday checking</strong><small>EUR · Demo Bank</small></div><span class="amount">€14,365.06</span></div>
+                    <div class="account-row"><div><strong>Savings</strong><small>EUR · Demo Bank</small></div><span class="amount">€15,000.00</span></div>
+                    <div class="account-total"><span>Total</span><strong>€29,365.06</strong></div>
+                  </article>
+                </div>
+
+                <article class="card table-card">
+                  <div class="card-head"><h2>Latest transactions</h2><a class="link" href="#">View all</a></div>
+                  <table class="table">
+                    <thead><tr><th>Date</th><th>Description</th><th>Account</th><th>Category</th><th class="right">Amount</th></tr></thead>
+                    <tbody>
+                      <tr><td class="mono">Dec 16</td><td><strong>Transfer</strong><small>Monthly savings</small></td><td>Savings</td><td>—</td><td class="right amount pos">+€500.00</td></tr>
+                      <tr><td class="mono">Dec 13</td><td><strong>Metro</strong><small>Transport card</small></td><td>Everyday checking</td><td>Transport</td><td class="right amount neg">−€45.00</td></tr>
+                      <tr><td class="mono">Dec 9</td><td><strong>Netflix</strong><small>Streaming subscription</small></td><td>Everyday checking</td><td>Subscriptions</td><td class="right amount neg">−€12.99</td></tr>
+                      <tr><td class="mono">Dec 6</td><td><strong>Mercadona</strong><small>Groceries</small></td><td>Everyday checking</td><td>Groceries</td><td class="right amount neg">−€214.50</td></tr>
+                      <tr><td class="mono">Dec 3</td><td><strong>Landlord</strong><small>Rent</small></td><td>Everyday checking</td><td>Housing</td><td class="right amount neg">−€950.00</td></tr>
+                      <tr><td class="mono">Dec 1</td><td><strong>Acme Studio</strong><small>Salary December</small></td><td>Everyday checking</td><td>Salary</td><td class="right amount pos">+€3,200.00</td></tr>
+                    </tbody>
+                  </table>
+                </article>
+              </section>
+
+              <section class="screen" data-screen="reports">
+                <div class="page-head">
+                  <div>
+                    <p class="eyebrow">Reports · December 2026</p>
+                    <h1 class="page-title">Monthly report</h1>
+                    <p class="page-sub">Income, expenses and budget variance in one currency.</p>
+                  </div>
+                  <div class="head-actions"><select class="select" aria-label="Month"><option>December 2026</option></select></div>
+                </div>
+
+                <div class="metrics">
+                  <article class="card metric"><span class="metric-label">Income</span><strong class="metric-value pos-text">€3,700.00</strong></article>
+                  <article class="card metric"><span class="metric-label">Expenses</span><strong class="metric-value neg-text">€1,222.49</strong></article>
+                  <article class="card metric"><span class="metric-label">Net</span><strong class="metric-value">€2,477.51</strong></article>
+                </div>
+
+                <div class="grid-main">
+                  <article class="card">
+                    <div class="card-head"><h2>Top expense categories</h2><span class="muted">December 2026</span></div>
+                    <div class="cat-list">
+                      <div class="cat-row"><div class="cat-label"><span>Housing</span><span class="mono">€950.00</span></div><div class="progress"><span style="width: 78%"></span></div></div>
+                      <div class="cat-row"><div class="cat-label"><span>Groceries</span><span class="mono">€214.50</span></div><div class="progress"><span style="width: 18%"></span></div></div>
+                      <div class="cat-row"><div class="cat-label"><span>Transport</span><span class="mono">€45.00</span></div><div class="progress"><span style="width: 4%"></span></div></div>
+                      <div class="cat-row"><div class="cat-label"><span>Subscriptions</span><span class="mono">€12.99</span></div><div class="progress"><span style="width: 2%"></span></div></div>
+                    </div>
+                  </article>
+
+                  <article class="card">
+                    <div class="card-head"><h2>Budget variance</h2><span class="badge warn">1 near limit</span></div>
+                    <div class="budget-row">
+                      <div class="budget-head"><strong>Groceries</strong><span class="badge ok">On track</span></div>
+                      <div class="progress"><span style="width: 53%"></span></div>
+                      <div class="budget-foot"><span>€214.50 of €400.00</span><span>53% used</span></div>
+                    </div>
+                    <div class="budget-row">
+                      <div class="budget-head"><strong>Housing</strong><span class="badge warn">Near limit</span></div>
+                      <div class="progress warn"><span style="width: 95%"></span></div>
+                      <div class="budget-foot"><span>€950.00 of €1,000.00</span><span>95% used</span></div>
+                    </div>
+                  </article>
+                </div>
+
+                <article class="card note">
+                  <strong>Currency note</strong>
+                  <p>Only EUR transactions are included; 0 transactions in other currencies are excluded because v1 has no FX conversion.</p>
+                </article>
+              </section>
+
+              <section class="screen" data-screen="ask">
+                <div class="page-head">
+                  <div>
+                    <p class="eyebrow">Assistant · optional</p>
+                    <h1 class="page-title">Ask Fin</h1>
+                    <p class="page-sub">Answers come from your real data and cite what they used.</p>
+                  </div>
+                  <span class="badge ai">AI · mock</span>
+                </div>
+
+                <div class="ask-grid">
+                  <article class="card ask-card">
+                    <label class="field-label" for="ask-question">Question</label>
+                    <div class="ask-input">
+                      <input id="ask-question" value="How much did I spend this month?">
+                      <button class="btn primary">Ask</button>
+                    </div>
+                    <div class="answer">
+                      <div class="answer-head"><span class="badge ai">AI</span><span class="muted mono">mock · mock-1 · 15 tokens</span></div>
+                      <p class="answer-text">(mock) How much did I spend this month?</p>
+                      <div class="citations">
+                        <span class="citation">Transfer · €500.00</span>
+                        <span class="citation">month.net · €2,477.51</span>
+                      </div>
+                      <p class="answer-note">The mock provider is deterministic and only for demos. Configure a real provider in Settings › AI.</p>
+                    </div>
+                  </article>
+
+                  <aside class="card context-card">
+                    <h2>Context used</h2>
+                    <ul class="context-list">
+                      <li><span>Accounts</span><b>2</b></li>
+                      <li><span>Budgets</span><b>2</b></li>
+                      <li><span>Subscriptions</span><b>1</b></li>
+                      <li><span>Recent transactions</span><b>20</b></li>
+                    </ul>
+                    <p class="muted">No SQL is delegated to the model. The API validates every citation.</p>
+                  </aside>
+                </div>
+              </section>
+            </main>
+
+            <nav class="app-bottomnav" aria-label="Mobile navigation">
+              <a class="active" href="#"><span>◧</span><small>Dashboard</small></a>
+              <a href="#"><span>↔</span><small>Moves</small></a>
+              <a href="#"><span>◐</span><small>Budgets</small></a>
+              <a href="#"><span>▥</span><small>Reports</small></a>
+              <a href="#"><span>✳</span><small>Ask</small></a>
+            </nav>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <aside class="style-panel" id="style-panel">
+      <div class="panel-kicker" id="style-index">Dirección 01 / 05</div>
+      <h2 id="style-name">Libro mayor</h2>
+      <p class="panel-thesis" id="style-thesis">Autoridad editorial: papel cálido, serif de titular, cifras tabulares y hairlines. Fin se lee como un estado de cuenta impreso, no como un dashboard genérico.</p>
+
+      <div class="swatches" id="style-swatches" aria-label="Paleta"></div>
+
+      <dl class="tokens">
+        <div><dt>Tipografía</dt><dd id="style-type">Fraunces + Inter</dd></div>
+        <div><dt>Radio</dt><dd id="style-radius">2 px</dd></div>
+        <div><dt>Movimiento</dt><dd id="style-motion">Subrayado y elevación de 2 px</dd></div>
+        <div><dt>Densidad</dt><dd id="style-density">Media</dd></div>
+      </dl>
+
+      <div class="adapt">
+        <h3>Desktop</h3>
+        <p id="style-desktop">Riel lateral con marca serif, tablas densas y jerarquía de periódico.</p>
+        <h3>Móvil</h3>
+        <p id="style-mobile">Masthead compacto, tarjetas apiladas y bottom nav de 5 destinos.</p>
+      </div>
+
+      <div class="panel-note">
+        <strong>Datos reales del seed</strong>
+        <span>€14.865,06 netos · 36 transacciones · diciembre 2026. Ningún número es inventado.</span>
+      </div>
+    </aside>
+  </main>
+
+  <section class="compare" id="compare" hidden aria-label="Comparar estilos">
+    <div class="compare-head">
+      <div>
+        <p class="eyebrow">Comparar</p>
+        <h2>Cinco sistemas, un mismo producto</h2>
+        <p>El mismo dashboard, los mismos datos. Elegí la dirección que querés llevar a web, desktop y móvil.</p>
+      </div>
+      <button class="btn ghost" id="compare-close">Volver al detalle</button>
+    </div>
+    <div class="compare-grid" id="compare-grid"></div>
+  </section>
+
+  <script src="gallery.js"></script>
+</body>
+</html>

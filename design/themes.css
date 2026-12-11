@@ -1,0 +1,245 @@
+/* Five directions. Each is one system, not a color swap. */
+
+/* 01 — Libro mayor: printed ledger, warm paper, serif authority. */
+.app[data-style="ledger"] {
+  --bg: #f4efe5;
+  --surface: #fbf7ee;
+  --surface-2: #efe7d8;
+  --ink: #1d1a16;
+  --muted: #6f6658;
+  --line: #d9cfbe;
+  --line-soft: #e7dfd2;
+  --accent: #8a2f2f;
+  --accent-ink: #fff8f0;
+  --positive: #2f6b4f;
+  --positive-soft: #dfe9df;
+  --negative: #9b3a2f;
+  --warning: #a66a1f;
+  --warning-soft: #f3e4c8;
+  --sidebar-bg: #2a2520;
+  --sidebar-ink: #f3ead9;
+  --nav-active-bg: #8a2f2f;
+  --nav-active-ink: #fff8f0;
+  --radius: 2px;
+  --radius-sm: 2px;
+  --shadow: none;
+  --card-border: #d9cfbe;
+  --track: #e4dacb;
+  --chart-bar: #8a2f2f;
+  --chart-bar-2: #c9a27e;
+  --bar-radius: 1px;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+.app[data-style="ledger"] .metric { border-top: 2px solid var(--ink); }
+.app[data-style="ledger"] .page-title { font-size: 32px; }
+.app[data-style="ledger"] .metric-value { font-weight: 500; }
+.app[data-style="ledger"] .card { box-shadow: none; }
+.app[data-style="ledger"] .table th { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.app[data-style="ledger"] .badge { border-radius: 2px; }
+.app[data-style="ledger"] .avatar { border-radius: 2px; }
+.app[data-style="ledger"] .nav-item.active { border-left: 3px solid var(--accent); }
+.app[data-style="ledger"] .brand { letter-spacing: -0.035em; }
+
+/* 02 — Señal: Swiss grid, signal red, zero radius. */
+.app[data-style="signal"] {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f1f1f1;
+  --ink: #111111;
+  --muted: #5f5f5f;
+  --line: #111111;
+  --line-soft: #e6e6e6;
+  --accent: #e23b2e;
+  --accent-ink: #ffffff;
+  --positive: #0a6b3d;
+  --positive-soft: #e2f0e7;
+  --negative: #c7261b;
+  --warning: #b36b00;
+  --warning-soft: #f7e9cf;
+  --sidebar-bg: #111111;
+  --sidebar-ink: #ffffff;
+  --nav-active-bg: #e23b2e;
+  --nav-active-ink: #ffffff;
+  --radius: 0px;
+  --radius-sm: 0px;
+  --shadow: none;
+  --card-border: #111111;
+  --track: #e3e3e3;
+  --chart-bar: #111111;
+  --chart-bar-2: #e23b2e;
+  --bar-radius: 0px;
+  --font-ui: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-display: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+.app[data-style="signal"] .metric-label,
+.app[data-style="signal"] .eyebrow,
+.app[data-style="signal"] .table th { letter-spacing: 0.16em; }
+.app[data-style="signal"] .page-title { font-size: 27px; font-weight: 700; letter-spacing: -0.04em; text-transform: uppercase; }
+.app[data-style="signal"] .metric-value { font-size: 29px; font-weight: 700; letter-spacing: -0.05em; }
+.app[data-style="signal"] .card { border-width: 2px; }
+.app[data-style="signal"] .btn { text-transform: uppercase; letter-spacing: 0.1em; font-size: 9px; font-weight: 700; }
+.app[data-style="signal"] .nav-item.active { background: var(--accent); }
+.app[data-style="signal"] .avatar { border-radius: 0; }
+.app[data-style="signal"] .progress { border-radius: 0; height: 8px; }
+.app[data-style="signal"] .bar { border-radius: 0; }
+.app[data-style="signal"] .badge { border-radius: 0; }
+.app[data-style="signal"] .citation { border-radius: 0; }
+
+/* 03 — Marea: calm fintech, deep sea, soft surfaces. */
+.app[data-style="marea"] {
+  --bg: #f5f8f6;
+  --surface: #ffffff;
+  --surface-2: #e7f2ee;
+  --ink: #14332f;
+  --muted: #5d7a74;
+  --line: #d7e6e0;
+  --line-soft: #e8f1ee;
+  --accent: #0e5a52;
+  --accent-ink: #f7fffd;
+  --positive: #177a5a;
+  --positive-soft: #dff0e8;
+  --negative: #c25b45;
+  --warning: #b7791f;
+  --warning-soft: #f7ecd6;
+  --sidebar-bg: #0e4f4a;
+  --sidebar-ink: #e9f7f2;
+  --nav-active-bg: #cfe8df;
+  --nav-active-ink: #0e4f4a;
+  --radius: 18px;
+  --radius-sm: 12px;
+  --shadow: 0 10px 30px rgba(14, 79, 74, 0.08);
+  --card-border: #e0ede8;
+  --track: #e0ede8;
+  --chart-bar: #0e5a52;
+  --chart-bar-2: #9fd3c4;
+  --bar-radius: 8px;
+  --font-ui: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+.app[data-style="marea"] .card { border-radius: 18px; }
+.app[data-style="marea"] .btn { border-radius: 999px; }
+.app[data-style="marea"] .nav-item { border-radius: 999px; }
+.app[data-style="marea"] .metric:nth-child(2) { background: var(--surface-2); }
+.app[data-style="marea"] .progress { height: 8px; }
+.app[data-style="marea"] .bar { border-radius: 9px 9px 0 0; }
+.app[data-style="marea"] .page-title { font-weight: 650; }
+
+/* 04 — Terminal: operator console, graphite, mono, density. */
+.app[data-style="terminal"] {
+  --bg: #0b0f14;
+  --surface: #111820;
+  --surface-2: #0e141b;
+  --ink: #dbe6f2;
+  --muted: #7f93a8;
+  --line: #26313d;
+  --line-soft: #1b2530;
+  --accent: #f2b544;
+  --accent-ink: #151006;
+  --positive: #58c98b;
+  --positive-soft: #123027;
+  --negative: #f06a6a;
+  --warning: #f2b544;
+  --warning-soft: #2a2314;
+  --sidebar-bg: #070b10;
+  --sidebar-ink: #9fb2c5;
+  --nav-active-bg: #1b2530;
+  --nav-active-ink: #f2b544;
+  --radius: 6px;
+  --radius-sm: 4px;
+  --shadow: none;
+  --card-border: #26313d;
+  --track: #1b2530;
+  --chart-bar: #f2b544;
+  --chart-bar-2: #34506a;
+  --bar-radius: 2px;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "JetBrains Mono", ui-monospace, monospace;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+}
+.app[data-style="terminal"] { grid-template-columns: 64px minmax(0, 1fr); }
+.app[data-style="terminal"] .app-sidebar { padding: 18px 8px; align-items: center; }
+.app[data-style="terminal"] .nav-label,
+.app[data-style="terminal"] .workspace,
+.app[data-style="terminal"] .user-meta,
+.app[data-style="terminal"] .sidebar-foot .nav-label { display: none; }
+.app[data-style="terminal"] .brand { font-size: 16px; text-align: center; }
+.app[data-style="terminal"] .nav-item { justify-content: center; width: 44px; height: 38px; padding: 0; }
+.app[data-style="terminal"] .user-chip { justify-content: center; padding: 9px 0 0; }
+.app[data-style="terminal"] .app-main { padding: 18px 20px 26px; }
+.app[data-style="terminal"] .page-title { font-family: var(--font-mono); font-size: 23px; letter-spacing: -0.04em; }
+.app[data-style="terminal"] .metric-value { font-family: var(--font-mono); font-size: 22px; letter-spacing: -0.03em; }
+.app[data-style="terminal"] .eyebrow,
+.app[data-style="terminal"] .badge,
+.app[data-style="terminal"] .table th,
+.app[data-style="terminal"] .metric-label { font-family: var(--font-mono); }
+.app[data-style="terminal"] .card { border-radius: 6px; }
+.app[data-style="terminal"] .chart .bar { width: 55%; margin: 0 auto; }
+.app[data-style="terminal"] .app-topbar { background: var(--surface-2); }
+
+/* 05 — Atelier: warm minimal, editorial serif, top navigation. */
+.app[data-style="atelier"] {
+  --bg: #f5f1ea;
+  --surface: #fbf8f3;
+  --surface-2: #ebe3d7;
+  --ink: #2b211b;
+  --muted: #7c6c5f;
+  --line: #d8cbbd;
+  --line-soft: #e8ded2;
+  --accent: #c46a4a;
+  --accent-ink: #fff9f4;
+  --positive: #6f7a55;
+  --positive-soft: #e6e8da;
+  --negative: #a84a39;
+  --warning: #b07a3a;
+  --warning-soft: #f0e2cf;
+  --sidebar-bg: #2b211b;
+  --sidebar-ink: #f2e9dd;
+  --nav-active-bg: #c46a4a;
+  --nav-active-ink: #fff9f4;
+  --radius: 10px;
+  --radius-sm: 6px;
+  --shadow: 0 6px 24px rgba(43, 33, 27, 0.06);
+  --card-border: #e2d6c8;
+  --track: #e6dccf;
+  --chart-bar: #c46a4a;
+  --chart-bar-2: #7a8064;
+  --bar-radius: 4px;
+  --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-display: "Cormorant Garamond", "Iowan Old Style", Georgia, serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+.app[data-style="atelier"] { grid-template-columns: 1fr; }
+.app[data-style="atelier"] .app-sidebar { display: none; }
+.app[data-style="atelier"] .app-topnav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 11px 24px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.app[data-style="atelier"] .app-topnav .brand { font-size: 21px; color: var(--ink); }
+.topnav-links { display: flex; gap: 18px; font-size: 9px; font-weight: 600; letter-spacing: 0.13em; text-transform: uppercase; color: var(--muted); }
+.topnav-links .active { color: var(--accent); }
+.app[data-style="atelier"] .app-main { width: 100%; max-width: 1120px; margin: 0 auto; padding: 26px 28px 34px; }
+.app[data-style="atelier"] .page-title { font-size: 38px; font-weight: 500; letter-spacing: -0.02em; }
+.app[data-style="atelier"] .metric-value { font-size: 30px; font-weight: 600; }
+.app[data-style="atelier"] .metric { border-top: 1px solid var(--line); }
+.app[data-style="atelier"] .btn { border-radius: 999px; }
+.app[data-style="atelier"] .grid-main { grid-template-columns: 1.15fr 0.85fr; }
+.app[data-style="atelier"] .table th { font-family: var(--font-mono); letter-spacing: 0.08em; }
+.app[data-style="atelier"] .card { border-radius: 10px; }
+.device[data-device="web"] .app[data-style="atelier"] .app-topbar .avatar.small,
+.device[data-device="desktop"] .app[data-style="atelier"] .app-topbar .avatar.small { display: none; }
+
+/* Device-specific guards that must beat the theme layout rules. */
+.device[data-device="mobile"] .app[data-style="terminal"] { grid-template-columns: 1fr; }
+.device[data-device="mobile"] .app[data-style="atelier"] .app-topnav { display: none; }
+.device[data-device="mobile"] .app[data-style="atelier"] .app-main { padding: 14px 14px 74px; max-width: none; }
+.device[data-device="mobile"] .app[data-style="atelier"] .page-title { font-size: 23px; }
+.device[data-device="mobile"] .app[data-style="atelier"] .grid-main { grid-template-columns: 1fr; }
