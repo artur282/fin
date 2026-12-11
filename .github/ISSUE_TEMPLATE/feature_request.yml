@@ -1,0 +1,55 @@
+name: Feature request
+description: Propose a behavior with acceptance criteria.
+title: "feat: "
+labels: ["type: feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        One issue = one feature. If this is a bug, use the bug report template.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What real problem does this solve? Who has it?
+      placeholder: A user cannot... because...
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Proposed behavior
+      description: What should happen, from the user's point of view?
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Observable checks that prove the feature is done.
+      placeholder: |
+        - [ ] Given ..., when ..., then ...
+        - [ ] Tests cover ...
+    validations:
+      required: true
+  - type: textarea
+    id: implementation
+    attributes:
+      label: Suggested implementation
+      description: Files, modules or contracts that probably change. Keep it short.
+    validations:
+      required: false
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks and limits
+      description: Security, data, compatibility, performance or scope risks.
+    validations:
+      required: false
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of scope
+      description: What this issue explicitly does not include.
+    validations:
+      required: false
