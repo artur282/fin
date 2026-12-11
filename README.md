@@ -37,7 +37,7 @@ The product rules are deliberately boring:
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
 - CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
 - Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 176 tests.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 183 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 

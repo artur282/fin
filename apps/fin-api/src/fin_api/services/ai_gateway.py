@@ -376,12 +376,21 @@ async def probe_provider(settings: Settings, row: AIProvider) -> tuple[bool, str
     async with httpx.AsyncClient(timeout=config.timeout_ms / 1000) as client:
         adapter = _adapter(config, secret, client)
         try:
-            models = await adapter.list_models()
+            # A minimal chat proves reachability and key validity; list_models()
+            # only returns the configured catalog and never opens a connection.
+            await adapter.chat(
+                ChatRequest(
+                    model=row.model,
+                    messages=[Message(role=Role.USER, content="ping")],
+                    temperature=0,
+                    max_tokens=1,
+                )
+            )
         except AppError as exc:
             return False, exc.message
         except httpx.RequestError:
             return False, "the AI provider is unreachable"
-    return True, f"{len(models)} models available"
+    return True, f"{row.model} responded"
 
 
 async def ask(

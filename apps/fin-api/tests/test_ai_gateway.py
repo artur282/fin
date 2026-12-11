@@ -193,6 +193,32 @@ async def test_provider_isolation_and_mock_test(ai_client: httpx.AsyncClient) ->
     assert (await ai_client.get("/v1/ai/providers", headers=bob)).json() == []
 
 
+async def test_provider_test_reports_an_unreachable_provider(
+    ai_client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(ai_client)
+    created = await ai_client.post(
+        "/v1/ai/providers",
+        json={
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "api_key": "sk-test",
+            "base_url": "http://127.0.0.1:1",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+
+    response = await ai_client.post(
+        f"/v1/ai/providers/{created.json()['id']}/test",
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["ok"] is False
+    assert body["message"]
+
+
 async def test_ask_without_provider(ai_client: httpx.AsyncClient) -> None:
     headers = await auth_headers(ai_client)
     response = await ai_client.post(

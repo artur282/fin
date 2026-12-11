@@ -32,7 +32,7 @@ S7. Quality. Every behavior has a test; ruff, format, mypy strict and pytest pas
 | T1 | S1-S4 | inline | done | commit f02a2c2, 15 tests, migration a8e2901cb0b8 |
 | T2 | S5 | delegated | done | commit pending, 78 CLI tests |
 | T3 | S6 | delegated | done | AskPage + AISettingsPage, 76 web tests |
-| T4 | S7 | inline | pending | docs, ADR 0005, full check, verification |
+| T4 | S7 | inline | done | docs/ADR 0005 in 16165b8, independent verifier S1-S7 met, contract suite test_ai_gateway_verify.py |
 
 ## Log
 
@@ -49,3 +49,7 @@ L5: CLI slice complete: `fin ask` (with --no-ai and provider/model resolution), 
 L6: Web slice complete and verified in the browser against the real API: /ask disabled with a link when no provider exists, mock provider added from /settings/ai (status Available), answer rendered with the AI badge, Mock/model, 15 tokens, cited transaction and month.net aggregate, context summary, zero console errors. 76 web tests, typecheck and build green.
 
 L7: CLI E2E against the same API: login, providers list showed the mock provider, `fin --json ask` returned the mock answer with citations, and `--no-ai` exited 3. 78 CLI tests green.
+
+L8: Independent verification at 86a015a found three blockers: a provider 4xx body quoting the key reached the 503 error envelope, categorize returned 502 when its AI fallback failed, and the AI docs/ADR were not committed. All three are fixed at 16165b8 (provider error details stripped, source=none degradation, docs and ADR 0005 committed). At 16165b8 the verifier reports S1-S7 met.
+
+L9: The verifier's provider-test advisory was real: probe_provider used list_models(), which returns the configured catalog without opening a connection, so an unreachable provider reported ok. It now performs a minimal one-token chat. The verifier's five independent probes are committed as tests/test_ai_gateway_verify.py; the API suite is 183 tests. Remaining advisory: deploy/fin/.env.example is read-only in this environment and lacks FIN_MASTER_KEY; docs/ai.md tells operators to add it.
