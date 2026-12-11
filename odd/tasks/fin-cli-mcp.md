@@ -33,3 +33,5 @@ S4. Quality and docs. Tests cover auth/token rotation, the API client, every com
 L1 (user, verbatim): "Continúa"
 
 L2: Decision — implement #18 (CLI + MCP) after closing the import plan with PDF. Foundation added `GET /v1/accounts/balances` (AccountBalanceOut) and `examples` in py-core's MCP `specs()` (mirrored to RentaSegura). Two workers run in parallel on disjoint files.
+
+L3: T3 complete and spot-checked by the parent (19 tests green). `build_registry` exposes the five read and two guarded write tools with JSON Schemas and examples; `serve` confirms the write gate on stderr so stdout stays pure JSON-RPC; API and network failures become ToolErrors. Commit pending with the CLI commands.
