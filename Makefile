@@ -1,6 +1,6 @@
-.PHONY: install test lint format type check build clean core-install core-test core-check api-install api-check api-lint api-type api-test web-install web-check db-up db-down
+.PHONY: install test lint format type check build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check db-up db-down
 
-install: core-install api-install
+install: core-install api-install cli-install
 	@echo "install complete"
 
 core-install:
@@ -8,6 +8,9 @@ core-install:
 
 api-install:
 	cd apps/fin-api && uv sync --extra dev
+
+cli-install:
+	cd apps/fin-cli && uv sync --extra dev
 
 web-install:
 	cd apps/fin-web && npm ci
@@ -28,6 +31,17 @@ api-test: db-up
 	cd apps/fin-api && uv run pytest -q
 
 api-check: api-lint api-type api-test
+
+cli-lint:
+	cd apps/fin-cli && uv run ruff check . && uv run ruff format --check .
+
+cli-type:
+	cd apps/fin-cli && uv run mypy src
+
+cli-test:
+	cd apps/fin-cli && uv run pytest -q
+
+cli-check: cli-lint cli-type cli-test
 
 web-check:
 	cd apps/fin-web && npm run typecheck && npm run test && npm run build
@@ -50,13 +64,14 @@ format:
 type: api-type
 	cd packages/py-core && .venv/bin/mypy src
 
-check: core-check api-check web-check
+check: core-check api-check cli-check web-check
 	@echo "all checks passed"
 
 build:
 	cd packages/py-core && .venv/bin/python -m build
 	cd apps/fin-api && uv run python -m build
+	cd apps/fin-cli && uv run python -m build
 
 clean:
 	rm -rf packages/py-core/dist packages/py-core/build packages/py-core/.pytest_cache packages/py-core/.mypy_cache packages/py-core/.ruff_cache
-	rm -rf apps/fin-api/dist apps/fin-api/.pytest_cache apps/fin-api/.mypy_cache apps/fin-api/.ruff_cache apps/fin-web/dist
+	rm -rf apps/fin-api/dist apps/fin-api/.pytest_cache apps/fin-api/.mypy_cache apps/fin-api/.ruff_cache apps/fin-cli/dist apps/fin-cli/.pytest_cache apps/fin-cli/.mypy_cache apps/fin-cli/.ruff_cache apps/fin-web/dist
