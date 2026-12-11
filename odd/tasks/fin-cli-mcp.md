@@ -24,9 +24,9 @@ S4. Quality and docs. Tests cover auth/token rotation, the API client, every com
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1 | inline | done | package, config/auth/client/context, 13 tests, balances endpoint |
-| T2 | S2 | delegated | pending | commands.py + render.py + tests |
-| T3 | S3 | delegated | pending | mcp_server.py + tests |
-| T4 | S4 | inline | pending | Makefile, CI, docs, E2E, commits |
+| T2 | S2 | delegated | done | 33 tests; commands.py, render.py, test_commands.py |
+| T3 | S3 | delegated | done | 19 tests, commit bcaedbb |
+| T4 | S4 | inline | in progress | Makefile/CI/docs/README done; full check green; commit and CI pending |
 
 ## Log
 
@@ -35,3 +35,7 @@ L1 (user, verbatim): "Continúa"
 L2: Decision — implement #18 (CLI + MCP) after closing the import plan with PDF. Foundation added `GET /v1/accounts/balances` (AccountBalanceOut) and `examples` in py-core's MCP `specs()` (mirrored to RentaSegura). Two workers run in parallel on disjoint files.
 
 L3: T3 complete and spot-checked by the parent (19 tests green). `build_registry` exposes the five read and two guarded write tools with JSON Schemas and examples; `serve` confirms the write gate on stderr so stdout stays pure JSON-RPC; API and network failures become ToolErrors. Commit pending with the CLI commands.
+
+L4: CLI end-to-end against the real API and fin_dev: login stored the keyring session, accounts showed live balances, transactions paginated with a cursor, subscriptions listed, report/forecast rendered, sync counted 43 transactions / 65 changes. JSON output contained no tokens. Exit codes: ask/providers add -> 3, month 9999-12 -> 2 with the error envelope. CSV and PDF imports previewed and committed one row each. MCP E2E: 7 tools with examples, list_accounts read, add_transaction refused without --allow-write and created with --allow-write --yes; the transaction appeared in the CLI list.
+
+L5: Full check green: 60 py-core + 160 API + 65 CLI + 65 web tests, ruff/format/mypy strict, CLI wheel builds. Logout revoked the device and cleared the keyring session.
