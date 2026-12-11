@@ -1,7 +1,9 @@
+> **Copy note:** this is the portfolio-level plan copied into a product repository. The source of truth is the portfolio hub at https://github.com/artur282/Portafolio. The ODD execution log stays in the hub and is not copied here.
+
 # Portfolio 2027 — plan
 
 > **Status: plan stage.** No implementation code, no deployed service, no published metric.
-> Working plan with specs, tasks and the evidence log: [`odd/tasks/portfolio-v3.md`](./odd/tasks/portfolio-v3.md).
+> The ODD execution log stays in the portfolio hub (`odd/tasks/portfolio-v3.md`); the product plans are copied here so this repository is self-contained.
 
 **Goal:** three products that solve a real problem. Two are multi-platform; one is a pure-Rust desktop app. Every product has a CLI, an MCP server and optional multi-provider AI.
 **Budget:** 0 € — local models, local emulators and free tiers only.
