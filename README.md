@@ -6,10 +6,10 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: Phase 1](https://img.shields.io/badge/status-phase%201%20%C2%B7%20api%20%2B%20web-yellow)](ROADMAP.md)
 
-> **Status: Phase 1.** The API and the web client cover auth, accounts, categories,
-> transactions, server-authoritative sync, subscriptions, budgets, goals, monthly reports,
-> cashflow forecast, CSV and text-based PDF imports, and a Docker Compose deployment.
-> Desktop, Android, scanned-PDF OCR and the AI gateway are not implemented yet.
+> **Status: Phase 1.** The API, the web client, the `fin` CLI and its MCP stdio proxy cover
+> auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
+> goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. A Docker Compose
+> deployment exists. Desktop, Android, scanned-PDF OCR and the AI gateway are not built yet.
 
 ## Why Fin
 
@@ -35,7 +35,7 @@ The product rules are deliberately boring:
 - Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
 - CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 159 tests.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 160 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
@@ -43,6 +43,14 @@ The product rules are deliberately boring:
 - Subscriptions, budgets, goals, monthly reports, forecast and CSV/PDF import screens backed by real API data.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
 - PWA install metadata (no service worker yet) and 65 unit tests.
+
+**`apps/fin-cli`** — Typer + Rich + httpx:
+
+- `fin login`/`logout` with the refresh token in the OS keyring, transparent rotation and a `FIN_CLI_*` fallback for CI.
+- `accounts`, `transactions`, `subscriptions`, `budget status`, `report`, `forecast`, `import` (CSV/PDF), `sync`, `providers` and `ask`.
+- `--json` for scripts, stable exit codes 0/2/3/4/5, and no token ever printed.
+- `fin mcp` serves read tools and guarded write tools over stdio with JSON Schemas; write tools need `--allow-write` plus a confirmation.
+- 65 tests across auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -54,7 +62,7 @@ Local development:
 
 ```bash
 make db-up          # disposable PostgreSQL 16 on 127.0.0.1:55432
-make install        # py-core + fin-api dependencies
+make install        # py-core + fin-api + fin-cli dependencies
 make web-install    # fin-web dependencies
 
 cd apps/fin-api
@@ -68,7 +76,17 @@ npm run dev                     # http://127.0.0.1:5173
 
 Log in with `demo@example.com` / `demo-password-123` after seeding.
 
-Full check (py-core + API + web):
+Use the CLI against the same API:
+
+```bash
+cd apps/fin-cli
+uv run fin login --api-url http://127.0.0.1:8000
+uv run fin accounts list
+uv run fin report --month 2026-12
+uv run fin mcp
+```
+
+Full check (py-core + API + CLI + web):
 
 ```bash
 make check
@@ -92,7 +110,7 @@ The complete working plan lives in [`docs/plans/`](docs/plans/):
 - [`02-fin.md`](docs/plans/02-fin.md) — users, features, data model, sync protocol, API, web, desktop, Android, VPS, AI, MCP, CLI, security, testing and milestones.
 - [`00-shared-platform.md`](docs/plans/00-shared-platform.md) — conventions, provider registry, MCP, CLI, security, testing and documentation standards.
 - [`04-roadmap.md`](docs/plans/04-roadmap.md) — phase order, dependencies, pre-flight cut and decision gates.
-- [`portfolio-2027.md`](docs/plans/portfolio-2027.md) — the three-product portfolio and the market evidence.
+- [`portfolio-2027.md`](docs/plans/portfolio-2027.md) — the two-product portfolio and the market evidence.
 - [`IMPLEMENTATION-NOTE.md`](docs/plans/IMPLEMENTATION-NOTE.md) — why this repository is standalone and where the shared core lives.
 
 Architecture decisions live in [`docs/decisions/`](docs/decisions/).
@@ -112,8 +130,9 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
 ## Repository layout
 
     Fin/
-      apps/fin-api/           FastAPI service: auth, domain, sync, migrations, CLI
-      apps/fin-web/           React PWA: dashboard, accounts, transactions, settings
+      apps/fin-api/           FastAPI service: auth, domain, sync, reports, imports, migrations
+      apps/fin-cli/           Typer CLI + MCP stdio proxy
+      apps/fin-web/           React PWA: dashboard, accounts, transactions, reports, imports
       deploy/fin/             Docker Compose, Caddyfile, backup script
       packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
       docs/plans/             Complete product and platform plan
@@ -167,7 +186,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
 - The Compose stack is validated with `docker compose config` and image builds, but it has not been deployed to a real VPS in this repository's history.
 - The provider catalog is a starting point, not a live model registry.
-- The Python core is vendored identically in Fin and RentaSegura until the first product milestone; changes must be mirrored.
+- The Python core lives in `packages/py-core`; product code must never leak into it.
 
 ## License
 

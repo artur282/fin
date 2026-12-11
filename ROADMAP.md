@@ -1,9 +1,9 @@
 # Fin roadmap
 
-**Status:** Phase 1 is mostly implemented. The API and web client cover auth, accounts,
-categories, transactions, sync, subscriptions, budgets, goals, monthly reports, cashflow
-forecast and CSV/PDF imports; the Compose deployment stack exists but has not been deployed to
-a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
+**Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
+accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
+cashflow forecast and CSV/PDF imports; the Compose deployment stack exists but has not been
+deployed to a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
 
 ## Now
 
@@ -16,6 +16,7 @@ a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
 - [x] Phase 1: Docker Compose stack with Caddy TLS, migrations and backups (M4, implemented and statically validated; not deployed to a VPS yet).
 - [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19).
 - [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
+- [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
@@ -23,7 +24,6 @@ a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
 - [ ] Phase 2: Tauri 2 desktop with SQLite outbox and conflict UI.
 - [ ] Phase 4: Android client with Room and WorkManager sync.
 - [ ] Phase 7: optional AI gateway with encrypted per-user keys.
-- [ ] Phase 8: CLI and MCP tools documented and tested.
 
 ## Later
 

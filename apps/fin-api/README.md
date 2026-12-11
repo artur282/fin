@@ -57,7 +57,7 @@ cd apps/fin-api && uv run pytest -q
 - `GET /health`, `GET /ready`
 - `/v1/auth/*` — register, login, refresh, logout
 - `/v1/me`, `/v1/devices`
-- `/v1/accounts`, `/v1/categories`, `/v1/transactions`
+- `/v1/accounts`, `/v1/accounts/balances`, `/v1/categories`, `/v1/transactions`
 - `/v1/subscriptions` (list, detect, patch, delete), `/v1/budgets` (+ `/status`), `/v1/goals`
 - `/v1/reports/monthly`, `/v1/forecast`
 - `/v1/imports/preview`, `/v1/imports/preview-pdf`, `/v1/imports/{id}/commit`, `/v1/imports`
