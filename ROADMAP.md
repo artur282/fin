@@ -1,16 +1,21 @@
 # Fin roadmap
 
-**Status:** Phase 0 is implemented in `packages/py-core`. The product (API, web, desktop, Android, VPS) is specified, not built.
+**Status:** Phase 1 is partially implemented. The API (auth, accounts, categories,
+transactions, sync) and the first web client work; the Compose deployment stack exists but
+has not been deployed to a real VPS. Desktop, Android and the remaining Phase 1 features are
+not built.
 
 ## Now
 
 - [x] Repository contract: README, CI, templates, labels, branch protection, security policy.
 - [x] Shared Python core: configuration, provider registry, OpenAI-compatible/Anthropic/Gemini adapters, mock provider, secret-store interface, typed errors, MCP stdio kit, CLI kit, money and UUIDv7.
 - [x] Complete plan in `docs/plans/`.
-- [ ] Phase 1: FastAPI skeleton, auth, accounts and transactions.
-- [ ] Phase 1: server-authoritative sync change log and two-client proof.
-- [ ] Phase 1: React dashboard and transaction views.
-- [ ] Phase 1: Docker Compose VPS deployment with TLS and backup.
+- [x] Phase 1: FastAPI skeleton, auth, accounts, categories and transactions (M1).
+- [x] Phase 1: server-authoritative sync change log, push/pull/bootstrap and the two-client proof (M2).
+- [x] Phase 1: React dashboard, accounts and transaction views (M3, first slice).
+- [x] Phase 1: Docker Compose stack with Caddy TLS, migrations and backups (M4, implemented and statically validated; not deployed to a VPS yet).
+- [ ] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV/PDF import (issue #19).
+- [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
 

@@ -12,7 +12,7 @@ This directory contains the complete plan for this product and the shared platfo
 
 ## Status
 
-Phase 0 is implemented in this repository: the shared platform core and the repository contract. The product itself is not implemented yet. See the root `README.md` and `ROADMAP.md` for the honest current state.
+Phase 0 and the first Phase 1 slice are implemented in this repository: the shared platform core, the Fin API (auth, accounts, categories, transactions, sync) and the first web client. Subscriptions, budgets, reports, imports, desktop, Android and the AI gateway are not implemented yet. See the root `README.md` and `ROADMAP.md` for the honest current state.
 
 ## How to use it
 

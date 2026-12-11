@@ -4,9 +4,11 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 
 [![CI](https://github.com/artur282/fin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/artur282/fin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status: Phase 0](https://img.shields.io/badge/status-phase%200%20%C2%B7%20shared%20core-yellow)](ROADMAP.md)
+[![Status: Phase 1](https://img.shields.io/badge/status-phase%201%20%C2%B7%20api%20%2B%20web-yellow)](ROADMAP.md)
 
-> **Status: Phase 0.** This repository contains the shared platform core and the complete plan. The API, web app, desktop app, Android app and VPS deployment are **not implemented yet**. There is no hosted demo and no published metric.
+> **Status: Phase 1.** The API and the first web client work: auth, accounts, categories,
+> transactions, server-authoritative sync and a Docker Compose deployment. Desktop, Android,
+> subscriptions, budgets, reports, imports and the AI gateway are not implemented yet.
 
 ## Why Fin
 
@@ -22,28 +24,60 @@ The product rules are deliberately boring:
 
 ## What works today
 
-`packages/py-core` is a real, tested package:
+**`apps/fin-api`** — FastAPI + SQLAlchemy 2 async + PostgreSQL:
 
-- JSON configuration and a built-in provider catalog (OpenAI, Anthropic, Gemini, OpenRouter, Groq, DeepSeek, Mistral, Together, OpenCode, Ollama, LM Studio and a deterministic mock).
-- Async provider registry with lazy adapters.
-- OpenAI-compatible, Anthropic Messages and Gemini generateContent adapters.
-- Secret-store interface with memory, environment and optional OS keyring implementations.
-- Typed error envelope, MCP stdio kit, CLI kit, money value object, UUIDv7, UTC timestamps and JSON logging with redaction.
-- 59 tests; no live provider call is required.
+- Argon2id passwords, 15-minute JWT access tokens, opaque refresh tokens with rotation and reuse detection, device list and revocation, and an httpOnly refresh cookie for the web.
+- Accounts, hierarchical categories and transactions with integer minor units, optimistic `version`, soft delete, filters and cursor pagination.
+- Server-authoritative sync: `push` with idempotency by `mutation_id` and explicit conflicts, `pull` with a monotonic `seq` cursor, and `bootstrap` snapshots.
+- One mutation service for REST and sync, so every write appends to the change log (ADR 0002).
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 52 tests.
 
-Run it:
+**`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
-    git clone https://github.com/artur282/fin.git
-    cd fin
-    make install
-    make check
+- Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
+- Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
+- PWA install metadata (no service worker yet) and 30 unit tests.
 
-    cd packages/py-core
-    .venv/bin/py-core models
-    .venv/bin/py-core chat "hola" --provider mock
-    .venv/bin/py-core providers list
+**`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
-The mock provider is the default; no API key or network is needed.
+**`packages/py-core`** — the shared core: configuration, provider catalog and adapters, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
+
+## Quick start
+
+Local development:
+
+```bash
+make db-up          # disposable PostgreSQL 16 on 127.0.0.1:55432
+make install        # py-core + fin-api dependencies
+make web-install    # fin-web dependencies
+
+cd apps/fin-api
+uv run fin-api migrate
+uv run fin-api seed
+uv run fin-api serve            # http://127.0.0.1:8000/docs
+
+cd ../fin-web
+npm run dev                     # http://127.0.0.1:5173
+```
+
+Log in with `demo@example.com` / `demo-password-123` after seeding.
+
+Full check (py-core + API + web):
+
+```bash
+make check
+```
+
+Deployment stack:
+
+```bash
+cd deploy/fin
+cp .env.example .env            # fill DOMAIN, POSTGRES_PASSWORD, FIN_JWT_SECRET
+docker compose up -d --build
+```
+
+Caddy obtains TLS for `DOMAIN`; the API is reachable at `https://$DOMAIN/v1`. Read
+[`deploy/fin/README.md`](deploy/fin/README.md) for backup, restore and upgrade.
 
 ## Product plan
 
@@ -55,13 +89,16 @@ The complete working plan lives in [`docs/plans/`](docs/plans/):
 - [`portfolio-2027.md`](docs/plans/portfolio-2027.md) — the three-product portfolio and the market evidence.
 - [`IMPLEMENTATION-NOTE.md`](docs/plans/IMPLEMENTATION-NOTE.md) — why this repository is standalone and where the shared core lives.
 
-## Planned architecture
+Architecture decisions live in [`docs/decisions/`](docs/decisions/).
+
+## Architecture
 
     Android (Kotlin/Compose, Room, WorkManager) ─┐
     Tauri desktop (Rust, SQLite, sync engine) ───┼── HTTPS ── FastAPI ── PostgreSQL 16
     Web PWA (React/TypeScript) ──────────────────┘             │
-                                                              ├── AI gateway (optional)
-                                                              ├── MCP server
+                                                              ├── change log (sync)
+                                                              ├── AI gateway (optional, later)
+                                                              ├── MCP server (later)
                                                               └── Caddy + Docker Compose on a VPS
 
 Sync is server-authoritative: every mutation is appended to a change log, `push` is idempotent by `mutation_id`, `pull` uses a monotonic cursor, and a stale `base_version` produces a visible conflict. It is not a CRDT: finance needs auditability and deterministic resolution.
@@ -69,54 +106,62 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
 ## Repository layout
 
     Fin/
+      apps/fin-api/           FastAPI service: auth, domain, sync, migrations, CLI
+      apps/fin-web/           React PWA: dashboard, accounts, transactions, settings
+      deploy/fin/             Docker Compose, Caddyfile, backup script
       packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
       docs/plans/             Complete product and platform plan
       docs/decisions/         Architecture decision records
+      odd/tasks/              Implementation tracking for the active feature
       .github/                CI, release, Dependabot and issue/PR templates
       ROADMAP.md              Now / Next / Later
-      Makefile                install, lint, type, test, build
-
-Product modules (`apps/fin-api`, `apps/fin-web`, `apps/fin-desktop`, `apps/fin-android`, `deploy/`) will be added in the phases described in the plan.
+      Makefile                install, db, lint, type, test, build
 
 ## Requirements
 
-For the current Phase 0:
-
-- Python 3.12
-- [uv](https://docs.astral.sh/uv/)
+- Python 3.12 and [uv](https://docs.astral.sh/uv/)
+- Node.js 24 and npm
+- Docker (PostgreSQL for the tests and the deployment stack)
 - GNU Make
-
-The product phases will add Node.js 24, Rust stable, Docker Compose and the Android toolchain.
 
 ## Development
 
-    make install     # create packages/py-core/.venv and install dev dependencies
-    make check       # ruff, mypy and pytest
-    make build       # wheel and sdist
+    make db-up       # disposable PostgreSQL for the API tests
+    make install     # py-core venv + fin-api uv environment
+    make web-install # fin-web dependencies
+    make check       # py-core, fin-api and fin-web checks
+    make build       # wheels/sdist for py-core and fin-api
+
+The API tests run against PostgreSQL, not SQLite, because production uses JSONB and
+partial unique indexes. `FIN_TEST_DATABASE_URL` overrides the default test database.
 
 See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit conventions.
 
 ## CI and releases
 
-- Every push and pull request to `main` runs formatting, lint, type checking, tests, a package build and a workflow YAML parse.
-- Releases are tag-driven (`v*`). The workflow builds the wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
+- Every push and pull request to `main` runs three jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build) and fin-web (typecheck, Vitest, build).
+- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
 ## Security and privacy
 
 - No API keys in the repository, configuration files, logs or tests.
-- The keyring integration is optional; the environment store is read-only.
+- Passwords use Argon2id; refresh tokens are stored hashed, rotated and revoked on reuse.
+- The web client keeps the access token in memory and the refresh token in an httpOnly cookie.
 - Logs redact bearer tokens and common key/value secret shapes.
-- The future API will use Argon2id, short-lived access tokens, refresh rotation, device revocation, encrypted provider keys and private vulnerability reporting.
+- The deployment keeps PostgreSQL unexposed, runs Caddy with TLS and security headers, and backs up nightly.
 - Report a vulnerability through [GitHub private advisory](https://github.com/artur282/fin/security/advisories/new), never in a public issue.
 
 ## Limitations
 
-- This is Phase 0: no API, UI, desktop, Android, VPS deployment, hosted demo or release.
-- The provider catalog is a starting point, not a live model registry. Unknown models are configurable.
-- Streaming is a provider interface default that yields the complete answer; real SSE streaming is a later adapter milestone.
+- Phase 1 only: no subscriptions, budgets, goals, reports, forecast, CSV/PDF import, receipts or AI gateway yet.
+- No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
+- The web app has PWA metadata but no service worker or offline cache.
+- Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
+- Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
+- The Compose stack is validated with `docker compose config` and image builds, but it has not been deployed to a real VPS in this repository's history.
+- The provider catalog is a starting point, not a live model registry.
 - The Python core is vendored identically in Fin and RentaSegura until the first product milestone; changes must be mirrored.
-- The mock provider is for tests and demos, not for production answers.
 
 ## License
 

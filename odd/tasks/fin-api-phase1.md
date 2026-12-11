@@ -30,15 +30,29 @@ S7. Quality. Ruff, mypy strict and pytest pass for the API; the web app typechec
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1 | inline | done | foundation files + test_health/test_errors |
-| T2 | S2 | delegated | pending | routes/auth.py + test_auth.py |
-| T3 | S3 | delegated | pending | routes/accounts.py, categories.py, transactions.py + tests |
-| T4 | S4 | delegated | pending | routes/sync.py + test_sync.py two-client proof |
-| T5 | S5 | delegated | pending | deploy/fin/** + Dockerfile + compose config check |
-| T6 | S6 | delegated | pending | apps/fin-web/** build |
-| T7 | S7 | inline | pending | make check, web build, docs, CI |
+| T2 | S2 | delegated | done | routes/auth.py + test_auth.py, 18 tests, commit cc455b5 |
+| T3 | S3 | delegated | done | 22 tests, commit 06e1e7e (includes the validation-envelope fix in errors.py) |
+| T4 | S4 | delegated | done | 9 tests incl. two-client proof and cross-user isolation, commit e36e93c |
+| T5 | S5 | delegated | done | deploy/fin/** + Dockerfile, commit 710a121; compose config + image build + in-image migrate verified |
+| T6 | S6 | delegated | done | 30 web tests, typecheck and build, commit 5aca1d8; browser E2E verified |
+| T7 | S7 | inline | in progress | CI commit 2366ee3; docs updated; independent verification running |
 
 ## Log
 
 L1 (user, verbatim): "procede con el desarrollo segun los planes recuerda usar la mayor cantidad de subagentes para agilizar el desarrollo"
 
 L2: Scope decision — Phase 0 already shipped. This slice covers M1, M2 and M4 (issues #11, #12, #14) plus the first part of M3 (issue #13). Subscriptions, budgets, goals, imports, reports and forecast remain for a follow-up slice under issue #19.
+
+L3: T2 review added the httpOnly `fin_refresh` cookie flow required by plan §8.1 (register/login/refresh set it, logout clears it, refresh accepts an empty body plus the cookie). 18 auth tests green.
+
+L4: T4 found a cross-user data leak in the create path: a colliding `entity_id` owned by another user returned that row as `server_payload`. Fixed in `apply_mutation` (conflict without payload for foreign ids) and pinned by a regression test. 9 sync tests green.
+
+L5: T3 landed the domain CRUD. The worker found a latent 500 in the shared validation handler: FastAPI 0.167 includes a raw ValueError in exc.errors(), which JSONResponse cannot serialize. Fixed with jsonable_encoder in errors.py and pinned by the zero-amount test; 22 domain tests green.
+
+L6: T5 landed the deployment stack. The CLI now resolves Alembic from the installed package (no venv file hack), and the rebuilt API image ran `fin-api migrate` successfully against a real PostgreSQL (database is up to date). compose config, backup script syntax and Caddy validation passed.
+
+L7: T6 landed the web client. Verified end to end in the in-app browser against the real API: login, dashboard (€14,865.06 net from 36 transactions, 6-month chart), account creation (12550 minor units stored), transaction creation (-4275 minor units), session restore after reload via the httpOnly cookie, settings devices, and logout redirecting /transactions to /login. 30 unit tests, typecheck and production build green.
+
+L8: Runtime note. The subagent tool rejects the default general agent; delegation worked with the ODD workers gentle-ai-worker and gentle-ai-verify.
+
+L9: Verification counts at this point: 52 API tests (3 base + 18 auth + 22 domain + 9 sync), 30 web tests, ruff/format/mypy strict green, both Docker images build.
