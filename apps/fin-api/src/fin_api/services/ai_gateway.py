@@ -1,0 +1,648 @@
+"""AI gateway: constrained context, provider calls, citations and categorization."""
+
+from __future__ import annotations
+
+import json
+from datetime import UTC, date, datetime
+from typing import Any
+from uuid import UUID
+
+import httpx
+from py_core.ai.adapters.anthropic import AnthropicProvider
+from py_core.ai.adapters.gemini import GeminiProvider
+from py_core.ai.adapters.openai_compatible import OpenAICompatibleProvider
+from py_core.ai.provider import Provider
+from py_core.ai.types import ChatRequest, ChatResponse, Message, Role, Usage
+from py_core.config import ProviderConfig, ProviderType, builtin_providers
+from py_core.errors import AppError, ErrorCode
+from pydantic import BaseModel, Field, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fin_api.config import Settings
+from fin_api.crypto import decrypt_secret, master_key_bytes
+from fin_api.entities import transaction_payload
+from fin_api.models import Account, AIProvider, Category, Subscription, Transaction, User
+from fin_api.mutations import apply_mutation
+from fin_api.schemas import (
+    AIAskResponse,
+    AICategorizeResponse,
+    AICategorizeSource,
+    AICitationOut,
+    AIUsageOut,
+    TransactionOut,
+)
+from fin_api.services.balances import account_balance
+from fin_api.services.budgets import budget_status
+from fin_api.services.reports import forecast, monthly_report
+
+_ANSWER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["answer", "insufficient_data", "citations"],
+    "properties": {
+        "answer": {"type": "string", "minLength": 1, "maxLength": 4000},
+        "insufficient_data": {"type": "boolean"},
+        "citations": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["transaction_ids", "aggregate_ids"],
+            "properties": {
+                "transaction_ids": {"type": "array", "items": {"type": "string"}},
+                "aggregate_ids": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+    },
+}
+
+_CATEGORIZE_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["category_id", "confidence"],
+    "properties": {
+        "category_id": {"type": ["string", "null"]},
+        "confidence": {"type": "integer", "minimum": 0, "maximum": 100},
+    },
+}
+
+_ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided.
+Never invent transactions, amounts, categories or dates. Answer in the same language as
+the question. Cite every factual claim with transaction_ids from the provided transactions
+and/or aggregate_ids from the provided aggregates. If the data does not answer the question,
+set insufficient_data to true and explain what is missing. Do not give tax, legal or
+investment advice. Return JSON only."""
+
+_CATEGORIZE_SYSTEM = """You suggest one expense category for a transaction. Choose only from the
+provided categories. Return JSON only. If none fits, return category_id null and confidence 0."""
+
+
+class _AnswerCitations(BaseModel):
+    transaction_ids: list[str] = Field(default_factory=list)
+    aggregate_ids: list[str] = Field(default_factory=list)
+
+
+class _AnswerPayload(BaseModel):
+    answer: str = Field(min_length=1, max_length=4000)
+    insufficient_data: bool = False
+    citations: _AnswerCitations = Field(default_factory=_AnswerCitations)
+
+
+class _CategorizePayload(BaseModel):
+    category_id: str | None = None
+    confidence: int = Field(default=0, ge=0, le=100)
+
+
+def _adapter(config: ProviderConfig, secret: str, client: httpx.AsyncClient) -> Provider:
+    if config.type == ProviderType.ANTHROPIC:
+        return AnthropicProvider(config, secret, client=client)
+    if config.type == ProviderType.GEMINI:
+        return GeminiProvider(config, secret, client=client)
+    return OpenAICompatibleProvider(config, secret, client=client)
+
+
+def _provider_config(row: AIProvider) -> ProviderConfig:
+    catalog = builtin_providers()
+    base = catalog.get(row.provider)
+    provider_type = base.type if base is not None else ProviderType.OPENAI_COMPATIBLE
+    base_url = row.base_url or (base.base_url if base is not None else "https://api.openai.com/v1")
+    return ProviderConfig(
+        id=row.provider,
+        type=provider_type,
+        base_url=base_url,
+        api_key_env=None,
+        models=[row.model],
+        capabilities=["chat"],
+        default_model=row.model,
+    )
+
+
+async def _load_provider(
+    session: AsyncSession, user_id: UUID, provider_id: UUID | None
+) -> AIProvider:
+    if provider_id is not None:
+        row = await session.get(AIProvider, provider_id)
+        if row is None or row.user_id != user_id:
+            raise AppError(
+                ErrorCode.NOT_FOUND,
+                "AI provider not found",
+                details={"provider_id": str(provider_id)},
+            )
+    else:
+        row = await session.scalar(
+            select(AIProvider)
+            .where(AIProvider.user_id == user_id, AIProvider.enabled.is_(True))
+            .order_by(AIProvider.created_at.asc(), AIProvider.id.asc())
+            .limit(1)
+        )
+    if row is None:
+        raise AppError(
+            ErrorCode.AI_UNAVAILABLE,
+            "no AI provider is configured",
+            details={"hint": "Add a provider in Settings > AI."},
+        )
+    if not row.enabled:
+        raise AppError(
+            ErrorCode.AI_UNAVAILABLE,
+            "the selected AI provider is disabled",
+            details={"provider": row.provider},
+        )
+    return row
+
+
+async def _call_provider(
+    settings: Settings,
+    row: AIProvider,
+    messages: list[Message],
+    *,
+    model: str | None,
+    response_schema: dict[str, Any],
+    max_tokens: int,
+) -> ChatResponse:
+    key = master_key_bytes(settings)
+    if key is None:
+        raise AppError(
+            ErrorCode.AI_UNAVAILABLE,
+            "FIN_MASTER_KEY is not configured; AI providers cannot be used",
+            details={"env": "FIN_MASTER_KEY"},
+        )
+    if row.secret is None:
+        raise AppError(
+            ErrorCode.MISSING_API_KEY,
+            "the provider has no API key",
+            details={"provider": row.provider},
+        )
+    secret = decrypt_secret(key, row.secret, f"{row.user_id}|{row.provider}")
+    config = _provider_config(row)
+    request = ChatRequest(
+        model=model or row.model,
+        messages=messages,
+        temperature=0.2,
+        max_tokens=max_tokens,
+        response_schema=response_schema,
+    )
+    async with httpx.AsyncClient(timeout=config.timeout_ms / 1000) as client:
+        adapter = _adapter(config, secret, client)
+        try:
+            return await adapter.chat(request)
+        except httpx.RequestError as exc:
+            raise AppError(
+                ErrorCode.NETWORK_ERROR,
+                "the AI provider is unreachable",
+                details={"provider": row.provider},
+            ) from exc
+
+
+async def build_context(
+    session: AsyncSession, user: User
+) -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[Transaction]]:
+    """Build a bounded, real-data context. No SQL is ever delegated to a model."""
+
+    today = date.today()
+    month = today.replace(day=1)
+    accounts = list(
+        await session.scalars(
+            select(Account)
+            .where(Account.user_id == user.id, Account.deleted_at.is_(None))
+            .order_by(Account.created_at.asc(), Account.id.asc())
+        )
+    )
+    aggregates: dict[str, dict[str, Any]] = {}
+    account_rows: list[dict[str, Any]] = []
+    for account in accounts:
+        balance = await account_balance(session, user.id, account)
+        account_rows.append(
+            {
+                "account_id": str(account.id),
+                "name": account.name,
+                "currency": account.currency,
+                "balance_minor": balance,
+            }
+        )
+        aggregates[f"account.{account.id}.balance"] = {
+            "label": f"{account.name} balance",
+            "amount_minor": balance,
+            "currency": account.currency,
+        }
+
+    report = await monthly_report(session, user.id, month, user.base_currency)
+    aggregates["month.income"] = {
+        "label": "Income this month",
+        "amount_minor": report.income_minor,
+        "currency": report.currency,
+    }
+    aggregates["month.expenses"] = {
+        "label": "Expenses this month",
+        "amount_minor": report.expenses_minor,
+        "currency": report.currency,
+    }
+    aggregates["month.net"] = {
+        "label": "Net cashflow this month",
+        "amount_minor": report.net_minor,
+        "currency": report.currency,
+    }
+
+    budgets = await budget_status(session, user.id, month)
+    budget_rows = [item.model_dump(mode="json") for item in budgets]
+    for item in budgets:
+        aggregates[f"budget.{item.budget_id}.spent"] = {
+            "label": f"Spent in budget {item.category_name or 'all expenses'}",
+            "amount_minor": item.spent_minor,
+            "currency": item.currency,
+        }
+        aggregates[f"budget.{item.budget_id}.amount"] = {
+            "label": f"Limit of budget {item.category_name or 'all expenses'}",
+            "amount_minor": item.amount_minor,
+            "currency": item.currency,
+        }
+
+    forecast_data = await forecast(session, user.id, 6, user.base_currency)
+    for month_item in forecast_data.months:
+        aggregates[f"forecast.{month_item.month}.net"] = {
+            "label": f"Forecast net for {month_item.month}",
+            "amount_minor": month_item.expected_net_minor,
+            "currency": forecast_data.currency,
+        }
+
+    subscriptions = list(
+        await session.scalars(
+            select(Subscription)
+            .where(
+                Subscription.user_id == user.id,
+                Subscription.deleted_at.is_(None),
+                Subscription.status.in_(("detected", "confirmed")),
+            )
+            .order_by(Subscription.next_renewal.asc(), Subscription.id.asc())
+        )
+    )
+    subscription_rows = [
+        {
+            "subscription_id": str(item.id),
+            "merchant": item.merchant,
+            "amount_minor": item.amount_minor,
+            "currency": item.currency,
+            "cadence": item.cadence,
+            "next_renewal": item.next_renewal.isoformat(),
+            "status": item.status,
+        }
+        for item in subscriptions
+    ]
+
+    recent = list(
+        await session.scalars(
+            select(Transaction)
+            .where(Transaction.user_id == user.id, Transaction.deleted_at.is_(None))
+            .order_by(Transaction.date.desc(), Transaction.id.desc())
+            .limit(20)
+        )
+    )
+    transaction_rows = [
+        {
+            "transaction_id": str(item.id),
+            "date": item.date.isoformat(),
+            "amount_minor": item.amount_minor,
+            "currency": item.currency,
+            "counterparty": item.counterparty,
+            "description": item.description,
+            "category_id": str(item.category_id) if item.category_id else None,
+        }
+        for item in recent
+    ]
+
+    context = {
+        "as_of": today.isoformat(),
+        "currency": user.base_currency,
+        "accounts": account_rows,
+        "month": report.model_dump(mode="json"),
+        "budgets": budget_rows,
+        "subscriptions": subscription_rows,
+        "forecast": forecast_data.model_dump(mode="json"),
+        "transactions": transaction_rows,
+        "aggregates": aggregates,
+    }
+    return context, aggregates, recent
+
+
+def parse_answer(text: str) -> _AnswerPayload:
+    try:
+        return _AnswerPayload.model_validate_json(text)
+    except ValidationError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start == -1 or end <= start:
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            ) from None
+        try:
+            return _AnswerPayload.model_validate_json(text[start : end + 1])
+        except ValidationError as exc:
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            ) from exc
+
+
+async def probe_provider(settings: Settings, row: AIProvider) -> tuple[bool, str]:
+    """Check that a provider is reachable without exposing the key or its error body."""
+
+    if row.provider == "mock":
+        return True, "mock provider always available"
+    key = master_key_bytes(settings)
+    if key is None:
+        return False, "FIN_MASTER_KEY is not configured"
+    if row.secret is None:
+        return False, "the provider has no API key"
+    try:
+        secret = decrypt_secret(key, row.secret, f"{row.user_id}|{row.provider}")
+    except AppError as exc:
+        return False, exc.message
+    config = _provider_config(row)
+    async with httpx.AsyncClient(timeout=config.timeout_ms / 1000) as client:
+        adapter = _adapter(config, secret, client)
+        try:
+            models = await adapter.list_models()
+        except AppError as exc:
+            return False, exc.message
+        except httpx.RequestError:
+            return False, "the AI provider is unreachable"
+    return True, f"{len(models)} models available"
+
+
+async def ask(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    question: str,
+    provider_id: UUID | None = None,
+    model: str | None = None,
+) -> AIAskResponse:
+    row = await _load_provider(session, user.id, provider_id)
+    context, aggregates, recent = await build_context(session, user)
+    messages = [
+        Message(role=Role.SYSTEM, content=_ASK_SYSTEM),
+        Message(
+            role=Role.USER,
+            content=json.dumps(
+                {"question": question, "data": context},
+                ensure_ascii=False,
+                default=str,
+            ),
+        ),
+    ]
+    if row.provider == "mock":
+        payload = _AnswerPayload(
+            answer=f"(mock) {question}",
+            citations=_AnswerCitations(
+                transaction_ids=[str(recent[0].id)] if recent else [],
+                aggregate_ids=["month.net"],
+            ),
+        )
+        chat = ChatResponse(
+            provider="mock",
+            model=row.model,
+            text=payload.model_dump_json(),
+            usage=Usage(
+                input_tokens=len(question.split()),
+                output_tokens=len(payload.answer.split()),
+                total_tokens=len(question.split()) + len(payload.answer.split()),
+            ),
+            finish_reason="stop",
+        )
+    else:
+        chat = await _call_provider(
+            settings,
+            row,
+            messages,
+            model=model,
+            response_schema=_ANSWER_SCHEMA,
+            max_tokens=900,
+        )
+
+    parsed = parse_answer(chat.text)
+    valid_transactions = {str(item.id): item for item in recent}
+    cited_transactions = list(
+        dict.fromkeys(
+            transaction_id
+            for transaction_id in parsed.citations.transaction_ids
+            if transaction_id in valid_transactions
+        )
+    )
+    cited_aggregates = list(
+        dict.fromkeys(
+            aggregate_id
+            for aggregate_id in parsed.citations.aggregate_ids
+            if aggregate_id in aggregates
+        )
+    )
+    insufficient = parsed.insufficient_data
+    answer = parsed.answer
+    if not insufficient and not cited_transactions and not cited_aggregates:
+        insufficient = True
+        answer = "I don't have enough data in your records to answer that."
+
+    row.last_used_at = datetime.now(UTC)
+    row.last_error = None
+    return AIAskResponse(
+        answer=answer,
+        insufficient_data=insufficient,
+        citations=AICitationOut(
+            transaction_ids=[UUID(item) for item in cited_transactions],
+            aggregate_ids=cited_aggregates,
+        ),
+        cited_transactions=[
+            TransactionOut.model_validate(transaction_payload(valid_transactions[item]))
+            for item in cited_transactions
+        ],
+        provider=chat.provider,
+        model=chat.model,
+        usage=AIUsageOut(**chat.usage.model_dump()),
+        context_summary=(
+            f"{len(context['accounts'])} accounts, month {context['month']['month']}, "
+            f"{len(context['budgets'])} budgets, {len(context['subscriptions'])} subscriptions, "
+            f"{len(context['transactions'])} recent transactions."
+        ),
+    )
+
+
+async def _history_suggestion(
+    session: AsyncSession, user_id: UUID, transaction: Transaction
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    if not transaction.counterparty or not transaction.counterparty.strip():
+        return None
+    rows = (
+        await session.execute(
+            select(Transaction.category_id, func.count())
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.deleted_at.is_(None),
+                Transaction.counterparty == transaction.counterparty,
+                Transaction.category_id.is_not(None),
+                Transaction.id != transaction.id,
+            )
+            .group_by(Transaction.category_id)
+            .order_by(func.count().desc())
+        )
+    ).all()
+    if not rows:
+        return None
+    total = sum(int(count) for _, count in rows)
+    category_id, count = rows[0]
+    if category_id is None:
+        return None
+    category = await session.get(Category, category_id)
+    if category is None or category.user_id != user_id or category.deleted_at is not None:
+        return None
+    confidence = min(99, round(int(count) * 100 / total))
+    return category_id, category.name, confidence, "history"
+
+
+async def _name_suggestion(
+    session: AsyncSession, user_id: UUID, transaction: Transaction
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    text = f"{transaction.description or ''} {transaction.counterparty or ''}".casefold()
+    if not text.strip():
+        return None
+    categories = list(
+        await session.scalars(
+            select(Category).where(Category.user_id == user_id, Category.deleted_at.is_(None))
+        )
+    )
+    matches = [
+        category
+        for category in categories
+        if len(category.name) >= 3 and category.name.casefold() in text
+    ]
+    if not matches:
+        return None
+    best = max(matches, key=lambda category: len(category.name))
+    return best.id, best.name, 60, "history"
+
+
+async def _first_enabled(session: AsyncSession, user_id: UUID) -> AIProvider | None:
+    return await session.scalar(
+        select(AIProvider)
+        .where(AIProvider.user_id == user_id, AIProvider.enabled.is_(True))
+        .order_by(AIProvider.created_at.asc(), AIProvider.id.asc())
+        .limit(1)
+    )
+
+
+async def _ai_suggestion(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    provider: AIProvider,
+    transaction: Transaction,
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    kind = "expense" if transaction.amount_minor < 0 else "income"
+    categories = list(
+        await session.scalars(
+            select(Category)
+            .where(
+                Category.user_id == user.id,
+                Category.deleted_at.is_(None),
+                Category.kind == kind,
+            )
+            .order_by(Category.name.asc())
+        )
+    )
+    if not categories:
+        return None
+    by_id = {str(category.id): category for category in categories}
+    if provider.provider == "mock":
+        first = categories[0]
+        return first.id, first.name, 50, "ai"
+
+    messages = [
+        Message(role=Role.SYSTEM, content=_CATEGORIZE_SYSTEM),
+        Message(
+            role=Role.USER,
+            content=json.dumps(
+                {
+                    "counterparty": transaction.counterparty,
+                    "description": transaction.description,
+                    "amount_minor": transaction.amount_minor,
+                    "currency": transaction.currency,
+                    "categories": [
+                        {"id": str(category.id), "name": category.name} for category in categories
+                    ],
+                },
+                ensure_ascii=False,
+            ),
+        ),
+    ]
+    chat = await _call_provider(
+        settings,
+        provider,
+        messages,
+        model=provider.model,
+        response_schema=_CATEGORIZE_SCHEMA,
+        max_tokens=200,
+    )
+    try:
+        parsed = _CategorizePayload.model_validate_json(chat.text)
+    except ValidationError:
+        return None
+    if parsed.category_id is None:
+        return None
+    category = by_id.get(parsed.category_id)
+    if category is None:
+        return None
+    return category.id, category.name, parsed.confidence, "ai"
+
+
+async def categorize(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    transaction_id: UUID,
+    apply: bool,
+) -> AICategorizeResponse:
+    transaction = await session.get(Transaction, transaction_id)
+    if transaction is None or transaction.user_id != user.id or transaction.deleted_at is not None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "transaction not found",
+            details={"transaction_id": str(transaction_id)},
+        )
+
+    suggestion = await _history_suggestion(session, user.id, transaction)
+    if suggestion is None:
+        suggestion = await _name_suggestion(session, user.id, transaction)
+    if suggestion is None:
+        provider = await _first_enabled(session, user.id)
+        if provider is not None:
+            suggestion = await _ai_suggestion(session, settings, user, provider, transaction)
+
+    if suggestion is None:
+        return AICategorizeResponse(
+            transaction_id=transaction.id,
+            category_id=None,
+            category_name=None,
+            confidence=0,
+            source="none",
+            applied=False,
+        )
+
+    category_id, category_name, confidence, source = suggestion
+    applied = False
+    if apply:
+        if transaction.category_id != category_id:
+            await apply_mutation(
+                session,
+                user_id=user.id,
+                entity_name="transaction",
+                entity_id=transaction.id,
+                op="update",
+                base_version=transaction.version,
+                payload={"category_id": str(category_id)},
+            )
+        applied = True
+    return AICategorizeResponse(
+        transaction_id=transaction.id,
+        category_id=category_id,
+        category_name=category_name,
+        confidence=confidence,
+        source=source,
+        applied=applied,
+    )

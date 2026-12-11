@@ -1,0 +1,251 @@
+"""AI gateway routes: provider configuration, ask and categorization."""
+
+from __future__ import annotations
+
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Response, status
+from py_core.errors import AppError, ErrorCode
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fin_api.config import Settings
+from fin_api.crypto import encrypt_secret, master_key_bytes
+from fin_api.db import get_session
+from fin_api.deps import get_app_settings, get_current_user
+from fin_api.models import AIProvider, User
+from fin_api.schemas import (
+    AIAskRequest,
+    AIAskResponse,
+    AICategorizeRequest,
+    AICategorizeResponse,
+    AIProviderCreate,
+    AIProviderOut,
+    AIProviderTestOut,
+    AIProviderUpdate,
+    AIStatusOut,
+)
+from fin_api.services.ai_gateway import ask, categorize, probe_provider
+
+router = APIRouter(tags=["ai"])
+
+
+def _out(row: AIProvider) -> AIProviderOut:
+    return AIProviderOut(
+        id=row.id,
+        provider=row.provider,
+        model=row.model,
+        base_url=row.base_url,
+        enabled=row.enabled,
+        last_used_at=row.last_used_at,
+        last_error=row.last_error,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+    )
+
+
+async def _load(session: AsyncSession, user: User, provider_id: UUID) -> AIProvider:
+    row = await session.get(AIProvider, provider_id)
+    if row is None or row.user_id != user.id:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "AI provider not found",
+            details={"provider_id": str(provider_id)},
+        )
+    return row
+
+
+@router.get("/ai/status", response_model=AIStatusOut)
+async def ai_status(
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIStatusOut:
+    total = int(
+        await session.scalar(
+            select(func.count())
+            .select_from(AIProvider)
+            .where(AIProvider.user_id == user.id, AIProvider.enabled.is_(True))
+        )
+        or 0
+    )
+    mock = int(
+        await session.scalar(
+            select(func.count())
+            .select_from(AIProvider)
+            .where(
+                AIProvider.user_id == user.id,
+                AIProvider.enabled.is_(True),
+                AIProvider.provider == "mock",
+            )
+        )
+        or 0
+    )
+    return AIStatusOut(
+        available=total > 0 and (bool(settings.master_key) or mock > 0),
+        providers=total,
+        master_key=bool(settings.master_key),
+    )
+
+
+@router.get("/ai/providers", response_model=list[AIProviderOut])
+async def list_providers(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[AIProviderOut]:
+    rows = await session.scalars(
+        select(AIProvider)
+        .where(AIProvider.user_id == user.id)
+        .order_by(AIProvider.created_at.asc(), AIProvider.id.asc())
+    )
+    return [_out(row) for row in rows]
+
+
+@router.post("/ai/providers", response_model=AIProviderOut, status_code=status.HTTP_201_CREATED)
+async def create_provider(
+    request: AIProviderCreate,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIProviderOut:
+    existing = await session.scalar(
+        select(AIProvider).where(
+            AIProvider.user_id == user.id, AIProvider.provider == request.provider
+        )
+    )
+    if existing is not None:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "this provider is already configured",
+            details={"provider": request.provider, "provider_id": str(existing.id)},
+        )
+
+    secret: bytes | None = None
+    if request.provider != "mock":
+        key = master_key_bytes(settings)
+        if key is None:
+            raise AppError(
+                ErrorCode.AI_UNAVAILABLE,
+                "FIN_MASTER_KEY is required to store provider keys",
+                details={"env": "FIN_MASTER_KEY"},
+            )
+        if request.api_key is None:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "api_key is required for this provider",
+                details={"field": "api_key"},
+            )
+        secret = encrypt_secret(key, request.api_key, f"{user.id}|{request.provider}")
+
+    row = AIProvider(
+        user_id=user.id,
+        provider=request.provider,
+        model=request.model,
+        base_url=request.base_url,
+        secret=secret,
+        enabled=request.enabled,
+    )
+    session.add(row)
+    await session.commit()
+    await session.refresh(row)
+    return _out(row)
+
+
+@router.patch("/ai/providers/{provider_id}", response_model=AIProviderOut)
+async def update_provider(
+    provider_id: UUID,
+    request: AIProviderUpdate,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIProviderOut:
+    row = await _load(session, user, provider_id)
+    fields = request.model_dump(exclude_unset=True)
+
+    if "api_key" in fields and request.api_key is not None:
+        if row.provider == "mock":
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "the mock provider does not use an API key",
+            )
+        key = master_key_bytes(settings)
+        if key is None:
+            raise AppError(
+                ErrorCode.AI_UNAVAILABLE,
+                "FIN_MASTER_KEY is required to store provider keys",
+                details={"env": "FIN_MASTER_KEY"},
+            )
+        row.secret = encrypt_secret(key, request.api_key, f"{user.id}|{row.provider}")
+
+    if request.model is not None:
+        row.model = request.model
+    if "base_url" in fields:
+        row.base_url = request.base_url
+    if request.enabled is not None:
+        row.enabled = request.enabled
+    await session.commit()
+    await session.refresh(row)
+    return _out(row)
+
+
+@router.delete("/ai/providers/{provider_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_provider(
+    provider_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    row = await _load(session, user, provider_id)
+    await session.delete(row)
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/ai/providers/{provider_id}/test", response_model=AIProviderTestOut)
+async def test_provider(
+    provider_id: UUID,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIProviderTestOut:
+    row = await _load(session, user, provider_id)
+    ok, message = await probe_provider(settings, row)
+    row.last_error = None if ok else message[:255]
+    await session.commit()
+    return AIProviderTestOut(provider=row.provider, ok=ok, message=message)
+
+
+@router.post("/ai/ask", response_model=AIAskResponse)
+async def ask_ai(
+    request: AIAskRequest,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIAskResponse:
+    response = await ask(
+        session,
+        settings,
+        user,
+        request.question,
+        request.provider_id,
+        request.model,
+    )
+    await session.commit()
+    return response
+
+
+@router.post("/ai/categorize", response_model=AICategorizeResponse)
+async def categorize_transaction(
+    request: AICategorizeRequest,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AICategorizeResponse:
+    response = await categorize(
+        session,
+        settings,
+        user,
+        request.transaction_id,
+        request.apply,
+    )
+    await session.commit()
+    return response

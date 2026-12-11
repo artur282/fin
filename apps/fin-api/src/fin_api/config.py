@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
     log_level: str = "INFO"
     docs_enabled: bool = True
+    # Base64-encoded 32-byte AES-256-GCM master key for per-user AI provider keys.
+    # Optional: the deterministic core works without it; only AI provider storage needs it.
+    master_key: str | None = None
 
     @field_validator("base_currency")
     @classmethod

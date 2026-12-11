@@ -16,6 +16,7 @@ from fin_api.db import Database
 from fin_api.errors import install_error_handlers
 from fin_api.routes import (
     accounts,
+    ai,
     auth,
     budgets,
     categories,
@@ -80,6 +81,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(goals.router, prefix="/v1")
     app.include_router(reports.router, prefix="/v1")
     app.include_router(imports.router, prefix="/v1")
+    app.include_router(ai.router, prefix="/v1")
     return app
 
 

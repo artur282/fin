@@ -16,9 +16,11 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     String,
     Text,
+    UniqueConstraint,
     Uuid,
     func,
     text,
@@ -285,6 +287,34 @@ class Import(Base):
         Index("ix_imports_user_created", "user_id", "created_at"),
         CheckConstraint("status in ('previewed', 'committed', 'failed')", name="status_valid"),
         CheckConstraint("source_format in ('csv', 'pdf')", name="source_format_valid"),
+    )
+
+
+class AIProvider(Base, TimestampMixin):
+    """Per-user AI provider configuration. The secret is AES-256-GCM encrypted."""
+
+    __tablename__ = "ai_providers"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    model: Mapped[str] = mapped_column(String(120), nullable=False)
+    base_url: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    secret: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("user_id", "provider", name="uq_ai_providers_user_provider"),
+        CheckConstraint(
+            "provider in ('mock', 'openai', 'anthropic', 'gemini', 'openrouter', "
+            "'groq', 'deepseek', 'mistral', 'together')",
+            name="provider_valid",
+        ),
+        CheckConstraint("provider = 'mock' or secret is not null", name="secret_required"),
     )
 
 

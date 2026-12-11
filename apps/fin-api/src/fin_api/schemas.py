@@ -15,6 +15,18 @@ EntityName = Literal["account", "category", "transaction", "subscription", "budg
 SubscriptionCadence = Literal["weekly", "monthly", "quarterly", "yearly"]
 SubscriptionStatus = Literal["detected", "confirmed", "ignored", "cancelled"]
 BudgetPeriod = Literal["month", "quarter", "year"]
+AIProviderName = Literal[
+    "mock",
+    "openai",
+    "anthropic",
+    "gemini",
+    "openrouter",
+    "groq",
+    "deepseek",
+    "mistral",
+    "together",
+]
+AICategorizeSource = Literal["history", "ai", "none"]
 MutationOp = Literal["create", "update", "delete"]
 
 
@@ -503,6 +515,103 @@ class ForecastResponse(BaseModel):
     method: str
     based_on_months: int
     months: list[ForecastMonth]
+
+
+# --- AI gateway -----------------------------------------------------------
+
+
+def normalize_base_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = value.strip().rstrip("/")
+    if not normalized.startswith(("http://", "https://")):
+        raise ValueError("base_url must start with http:// or https://")
+    return normalized
+
+
+class AIProviderCreate(APIModel):
+    provider: AIProviderName
+    model: str = Field(min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, min_length=1, max_length=4096)
+    base_url: str | None = Field(default=None, max_length=255)
+    enabled: bool = True
+
+    _normalize_base_url = field_validator("base_url")(normalize_base_url)
+
+
+class AIProviderUpdate(APIModel):
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+    api_key: str | None = Field(default=None, min_length=1, max_length=4096)
+    base_url: str | None = Field(default=None, max_length=255)
+    enabled: bool | None = None
+
+    _normalize_base_url = field_validator("base_url")(normalize_base_url)
+
+
+class AIProviderOut(BaseModel):
+    id: UUID
+    provider: str
+    model: str
+    base_url: str | None
+    enabled: bool
+    last_used_at: datetime | None
+    last_error: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class AIStatusOut(BaseModel):
+    available: bool
+    providers: int
+    master_key: bool
+
+
+class AIUsageOut(BaseModel):
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+
+
+class AICitationOut(BaseModel):
+    transaction_ids: list[UUID] = Field(default_factory=list)
+    aggregate_ids: list[str] = Field(default_factory=list)
+
+
+class AIAskRequest(APIModel):
+    question: str = Field(min_length=1, max_length=2000)
+    provider_id: UUID | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class AIAskResponse(BaseModel):
+    answer: str
+    insufficient_data: bool
+    citations: AICitationOut
+    cited_transactions: list[TransactionOut]
+    provider: str
+    model: str
+    usage: AIUsageOut
+    context_summary: str
+
+
+class AICategorizeRequest(APIModel):
+    transaction_id: UUID
+    apply: bool = False
+
+
+class AICategorizeResponse(BaseModel):
+    transaction_id: UUID
+    category_id: UUID | None
+    category_name: str | None
+    confidence: int
+    source: AICategorizeSource
+    applied: bool
+
+
+class AIProviderTestOut(BaseModel):
+    provider: str
+    ok: bool
+    message: str
 
 
 # --- sync -----------------------------------------------------------------
