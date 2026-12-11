@@ -35,7 +35,7 @@ S7. Quality. Ruff, mypy strict and pytest pass for the API; the web app typechec
 | T4 | S4 | delegated | done | 9 tests incl. two-client proof and cross-user isolation, commit e36e93c |
 | T5 | S5 | delegated | done | deploy/fin/** + Dockerfile, commit 710a121; compose config + image build + in-image migrate verified |
 | T6 | S6 | delegated | done | 30 web tests, typecheck and build, commit 5aca1d8; browser E2E verified |
-| T7 | S7 | inline | in progress | CI commit 2366ee3; docs updated; independent verification running |
+| T7 | S7 | inline | done | CI 2366ee3, docs 491bcd0/20d616f, verification fixes e8984ae |
 
 ## Log
 
@@ -56,3 +56,7 @@ L7: T6 landed the web client. Verified end to end in the in-app browser against 
 L8: Runtime note. The subagent tool rejects the default general agent; delegation worked with the ODD workers gentle-ai-worker and gentle-ai-verify.
 
 L9: Verification counts at this point: 52 API tests (3 base + 18 auth + 22 domain + 9 sync), 30 web tests, ruff/format/mypy strict green, both Docker images build.
+
+L10: Independent verification (gentle-ai-verify) returned S1 and S2 met, and three blockers. B1: a category kind update bypassed the parent/child kind invariant and cycles were accepted. B2: a duplicate transaction external_id produced a 500 on REST and aborted a sync batch. B3: the deployed API kept development settings, so the refresh cookie was not Secure. Fixed in entities.prepare_category (kind invariant plus ancestor-cycle walk), mutations._flush (IntegrityError -> typed conflict with reason duplicate_external_id) and docker-compose (FIN_ENVIRONMENT=production). Validation errors no longer echo the submitted input or ctx, so a rejected password never reaches a response or log. The verifier's 7 regression tests are committed in tests/test_verify_regressions.py; the full API suite is now 59 tests green.
+
+L11: Advisories accepted without change: /ready returns a plain degraded body on 503 (probe endpoint, not an API error); pull accepts limit up to 500 (superset of the plan's 200, used by tests); PushRequest.device_id is accepted but the authenticated device wins. The API image build and an in-image migration against real PostgreSQL were verified manually after the CLI and Dockerfile changes.

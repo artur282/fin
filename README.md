@@ -30,7 +30,7 @@ The product rules are deliberately boring:
 - Accounts, hierarchical categories and transactions with integer minor units, optimistic `version`, soft delete, filters and cursor pagination.
 - Server-authoritative sync: `push` with idempotency by `mutation_id` and explicit conflicts, `pull` with a monotonic `seq` cursor, and `bootstrap` snapshots.
 - One mutation service for REST and sync, so every write appends to the change log (ADR 0002).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 52 tests.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 59 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
