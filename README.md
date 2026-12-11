@@ -6,9 +6,10 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Status: Phase 1](https://img.shields.io/badge/status-phase%201%20%C2%B7%20api%20%2B%20web-yellow)](ROADMAP.md)
 
-> **Status: Phase 1.** The API and the first web client work: auth, accounts, categories,
-> transactions, server-authoritative sync and a Docker Compose deployment. Desktop, Android,
-> subscriptions, budgets, reports, imports and the AI gateway are not implemented yet.
+> **Status: Phase 1.** The API and the web client cover auth, accounts, categories,
+> transactions, server-authoritative sync, subscriptions, budgets, goals, monthly reports,
+> cashflow forecast, CSV imports and a Docker Compose deployment. Desktop, Android, PDF
+> import and the AI gateway are not implemented yet.
 
 ## Why Fin
 
@@ -30,13 +31,18 @@ The product rules are deliberately boring:
 - Accounts, hierarchical categories and transactions with integer minor units, optimistic `version`, soft delete, filters and cursor pagination.
 - Server-authoritative sync: `push` with idempotency by `mutation_id` and explicit conflicts, `pull` with a monotonic `seq` cursor, and `bootstrap` snapshots.
 - One mutation service for REST and sync, so every write appends to the change log (ADR 0002).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 59 tests.
+- Subscriptions detected deterministically from recurring expenses (cadence, next renewal, confidence) with detected/confirmed/ignored/cancelled statuses.
+- Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
+- Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
+- CSV import preview/commit with column mapping, per-row errors, duplicate detection and idempotent re-commit (ADR 0004).
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 139 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
 - Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
+- Subscriptions, budgets, goals, monthly reports, forecast and CSV import screens backed by real API data.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 30 unit tests.
+- PWA install metadata (no service worker yet) and 50 unit tests.
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 

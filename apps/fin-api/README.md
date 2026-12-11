@@ -1,7 +1,8 @@
 # Fin API
 
-FastAPI service for Fin: authentication, accounts, categories, transactions and
-server-authoritative sync. Money is stored as integer minor units plus an ISO-4217
+FastAPI service for Fin: authentication, accounts, categories, transactions,
+server-authoritative sync, subscriptions, budgets, goals, monthly reports, cashflow
+forecast and CSV imports. Money is stored as integer minor units plus an ISO-4217
 currency; every mutation is appended to a change log so devices can pull changes with
 a monotonic cursor.
 
@@ -57,6 +58,9 @@ cd apps/fin-api && uv run pytest -q
 - `/v1/auth/*` — register, login, refresh, logout
 - `/v1/me`, `/v1/devices`
 - `/v1/accounts`, `/v1/categories`, `/v1/transactions`
+- `/v1/subscriptions` (list, detect, patch, delete), `/v1/budgets` (+ `/status`), `/v1/goals`
+- `/v1/reports/monthly`, `/v1/forecast`
+- `/v1/imports/preview`, `/v1/imports/{id}/commit`, `/v1/imports`
 - `/v1/sync/push`, `/v1/sync/pull`, `/v1/sync/bootstrap`
 
 The OpenAPI schema is generated at `/openapi.json` when docs are enabled.
@@ -64,6 +68,8 @@ The OpenAPI schema is generated at `/openapi.json` when docs are enabled.
 ## Limitations
 
 - Single-user self-hosted mode is the default; registration is a bootstrap path.
-- Transfers between accounts, FX legs, imports, subscriptions, budgets and reports are
-  later milestones (issues #19 and following).
-- Rate limiting and the AI gateway are not in this slice.
+- Reports, forecasts and budgets are single-currency; FX conversion is a later milestone
+  (ADR 0003).
+- PDF import, transfers between accounts and FX legs are later milestones.
+- Rate limiting, the AI gateway and MCP server are not in this slice; the Compose stack has
+  not been deployed to a real VPS yet.
