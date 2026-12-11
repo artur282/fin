@@ -237,7 +237,9 @@
 .device[data-device="web"] .app[data-style="atelier"] .app-topbar .avatar.small,
 .device[data-device="desktop"] .app[data-style="atelier"] .app-topbar .avatar.small { display: none; }
 
-/* Device-specific guards that must beat the theme layout rules. */
+/* Device-specific guards that must beat the base device grid. */
+.device[data-device="desktop"] .app[data-style="atelier"] { grid-template-columns: 1fr; }
+.device[data-device="desktop"] .app[data-style="terminal"] { grid-template-columns: 64px minmax(0, 1fr); }
 .device[data-device="mobile"] .app[data-style="terminal"] { grid-template-columns: 1fr; }
 .device[data-device="mobile"] .app[data-style="atelier"] .app-topnav { display: none; }
 .device[data-device="mobile"] .app[data-style="atelier"] .app-main { padding: 14px 14px 74px; max-width: none; }
