@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -24,6 +24,23 @@ from fin_api.schemas import (
 )
 
 Prepare = Callable[[AsyncSession, UUID, dict[str, Any], Any], Awaitable[dict[str, Any]]]
+
+_NOT_NULLABLE = {
+    "account": ("name", "type", "currency", "opening_balance_minor"),
+    "category": ("name", "kind"),
+    "transaction": ("account_id", "date", "amount_minor", "currency"),
+}
+
+
+def _reject_nulls(entity: str, data: dict[str, Any]) -> dict[str, Any]:
+    for field in _NOT_NULLABLE[entity]:
+        if field in data and data[field] is None:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                f"{field} cannot be null",
+                details={"field": field},
+            )
+    return data
 
 
 def iso(value: datetime | date | None) -> str | None:
@@ -83,6 +100,10 @@ def transaction_payload(row: Transaction) -> dict[str, Any]:
 async def prepare_account(
     session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Account | None
 ) -> dict[str, Any]:
+    data = _reject_nulls("account", data)
+    if "archived" in data:
+        archived = data.pop("archived")
+        data["archived_at"] = datetime.now(UTC) if archived else None
     new_currency = data.get("currency")
     if current is not None and new_currency is not None and new_currency != current.currency:
         count = await session.scalar(
@@ -105,6 +126,7 @@ async def prepare_account(
 async def prepare_category(
     session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Category | None
 ) -> dict[str, Any]:
+    data = _reject_nulls("category", data)
     parent_id = data.get("parent_id")
     if parent_id is None:
         return data

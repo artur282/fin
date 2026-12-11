@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from uuid import UUID
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from py_core.errors import AppError, ErrorCode
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -51,3 +51,16 @@ async def get_current_user(
     if user is None or user.deleted_at is not None:
         raise AppError(ErrorCode.UNAUTHORIZED, "user is not available")
     return user
+
+
+async def idempotency_key(
+    value: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> UUID | None:
+    """Map the Idempotency-Key header to a sync mutation id."""
+
+    if value is None or not value.strip():
+        return None
+    try:
+        return UUID(value.strip())
+    except ValueError as exc:
+        raise AppError(ErrorCode.INVALID_INPUT, "Idempotency-Key must be a UUID") from exc
