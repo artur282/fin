@@ -1,0 +1,231 @@
+"""Entity registry: validation, cross-entity checks and canonical payloads."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Any
+from uuid import UUID
+
+from py_core.errors import AppError, ErrorCode
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fin_api.models import Account, Category, Transaction
+from fin_api.schemas import (
+    AccountCreate,
+    AccountUpdate,
+    CategoryCreate,
+    CategoryUpdate,
+    TransactionCreate,
+    TransactionUpdate,
+)
+
+Prepare = Callable[[AsyncSession, UUID, dict[str, Any], Any], Awaitable[dict[str, Any]]]
+
+
+def iso(value: datetime | date | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+def account_payload(row: Account) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "type": row.type,
+        "currency": row.currency,
+        "institution": row.institution,
+        "opening_balance_minor": row.opening_balance_minor,
+        "archived_at": iso(row.archived_at),
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def category_payload(row: Category) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "parent_id": str(row.parent_id) if row.parent_id else None,
+        "name": row.name,
+        "kind": row.kind,
+        "color": row.color,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def transaction_payload(row: Transaction) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "account_id": str(row.account_id),
+        "date": row.date.isoformat(),
+        "amount_minor": row.amount_minor,
+        "currency": row.currency,
+        "counterparty": row.counterparty,
+        "description": row.description,
+        "category_id": str(row.category_id) if row.category_id else None,
+        "notes": row.notes,
+        "source": row.source,
+        "external_id": row.external_id,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+async def prepare_account(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Account | None
+) -> dict[str, Any]:
+    new_currency = data.get("currency")
+    if current is not None and new_currency is not None and new_currency != current.currency:
+        count = await session.scalar(
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.account_id == current.id,
+                Transaction.deleted_at.is_(None),
+            )
+        )
+        if count:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "cannot change the currency of an account that has transactions",
+                details={"account_id": str(current.id)},
+            )
+    return data
+
+
+async def prepare_category(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Category | None
+) -> dict[str, Any]:
+    parent_id = data.get("parent_id")
+    if parent_id is None:
+        return data
+    parent = await session.get(Category, parent_id)
+    if parent is None or parent.user_id != user_id or parent.deleted_at is not None:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "parent category not found",
+            details={"parent_id": str(parent_id)},
+        )
+    if current is not None and parent.id == current.id:
+        raise AppError(ErrorCode.INVALID_INPUT, "a category cannot be its own parent")
+    effective_kind = data.get("kind", current.kind if current is not None else "expense")
+    if effective_kind != parent.kind:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "child category kind must match the parent kind",
+            details={"parent_kind": parent.kind, "kind": effective_kind},
+        )
+    return data
+
+
+async def prepare_transaction(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Transaction | None
+) -> dict[str, Any]:
+    account_id = (
+        data.get("account_id")
+        if "account_id" in data
+        else (current.account_id if current is not None else None)
+    )
+    if account_id is None:
+        raise AppError(ErrorCode.INVALID_INPUT, "account_id is required")
+    account = await session.get(Account, account_id)
+    if account is None or account.user_id != user_id or account.deleted_at is not None:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "account not found",
+            details={"account_id": str(account_id)},
+        )
+    effective_currency = data.get("currency")
+    if effective_currency is None:
+        effective_currency = current.currency if current is not None else account.currency
+    if effective_currency != account.currency:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "transaction currency must match the account currency",
+            details={"account_currency": account.currency, "currency": effective_currency},
+        )
+    data["currency"] = effective_currency
+    category_id = data.get("category_id")
+    if category_id is not None:
+        category = await session.get(Category, category_id)
+        if category is None or category.user_id != user_id or category.deleted_at is not None:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "category not found",
+                details={"category_id": str(category_id)},
+            )
+    return data
+
+
+@dataclass(frozen=True)
+class EntitySpec:
+    name: str
+    model: type[Any]
+    create_schema: type[BaseModel]
+    update_schema: type[BaseModel]
+    prepare: Prepare
+    serialize: Callable[[Any], dict[str, Any]]
+
+
+ENTITY_SPECS: dict[str, EntitySpec] = {
+    "account": EntitySpec(
+        name="account",
+        model=Account,
+        create_schema=AccountCreate,
+        update_schema=AccountUpdate,
+        prepare=prepare_account,
+        serialize=account_payload,
+    ),
+    "category": EntitySpec(
+        name="category",
+        model=Category,
+        create_schema=CategoryCreate,
+        update_schema=CategoryUpdate,
+        prepare=prepare_category,
+        serialize=category_payload,
+    ),
+    "transaction": EntitySpec(
+        name="transaction",
+        model=Transaction,
+        create_schema=TransactionCreate,
+        update_schema=TransactionUpdate,
+        prepare=prepare_transaction,
+        serialize=transaction_payload,
+    ),
+}
+
+
+def spec_for(entity: str) -> EntitySpec:
+    try:
+        return ENTITY_SPECS[entity]
+    except KeyError as exc:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            f"unsupported entity: {entity}",
+            details={"entity": entity, "available": sorted(ENTITY_SPECS)},
+        ) from exc
+
+
+def validated_payload(
+    spec: EntitySpec, payload: dict[str, Any], *, partial: bool
+) -> dict[str, Any]:
+    schema = spec.update_schema if partial else spec.create_schema
+    try:
+        model = schema.model_validate(payload)
+    except ValidationError as exc:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            f"invalid {spec.name} payload",
+            details={"errors": exc.errors(include_url=False)},
+        ) from exc
+    dumped: dict[str, Any] = model.model_dump(exclude_unset=partial)
+    return dumped

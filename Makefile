@@ -1,25 +1,61 @@
-.RECIPEPREFIX = >
-.PHONY: install test lint format type check build clean
+RECIPEPREFIX = >
+.PHONY: install test lint format type check build clean core-check core-test api-install api-check api-lint api-type api-test web-install web-check db-up db-down
 
-install:
+install: core-install api-install
+> @echo "install complete"
+
+core-install:
 > cd packages/py-core && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -e ".[dev]"
 
-test:
+api-install:
+> cd apps/fin-api && uv sync --extra dev
+
+core-test:
 > cd packages/py-core && .venv/bin/pytest -q
 
-lint:
-> cd packages/py-core && .venv/bin/ruff check .
+core-check:
+> cd packages/py-core && .venv/bin/ruff check . && .venv/bin/ruff format --check . && .venv/bin/mypy src && .venv/bin/pytest -q
+
+api-lint:
+> cd apps/fin-api && uv run ruff check . && uv run ruff format --check .
+
+api-type:
+> cd apps/fin-api && uv run mypy src
+
+api-test: db-up
+> cd apps/fin-api && uv run pytest -q
+
+api-check: api-lint api-type api-test
+
+web-install:
+> cd apps/fin-web && npm ci
+
+web-check:
+> cd apps/fin-web && npm run typecheck && npm run build
+
+db-up:
+> ./scripts/test-db.sh start
+
+db-down:
+> ./scripts/test-db.sh stop
+
+test: core-test api-test
+
+lint: core-check
 
 format:
 > cd packages/py-core && .venv/bin/ruff format .
 
 type:
-> cd packages/py-core && .venv/bin/mypy src
+> cd apps/fin-api && uv run mypy src
 
-check: lint type test
+check: core-check api-check
+> @echo "all checks passed"
 
 build:
 > cd packages/py-core && .venv/bin/python -m build
+> cd apps/fin-api && uv run python -m build
 
 clean:
 > rm -rf packages/py-core/dist packages/py-core/build packages/py-core/.pytest_cache packages/py-core/.mypy_cache packages/py-core/.ruff_cache
+> rm -rf apps/fin-api/dist apps/fin-api/.pytest_cache apps/fin-api/.mypy_cache apps/fin-api/.ruff_cache apps/fin-web/dist

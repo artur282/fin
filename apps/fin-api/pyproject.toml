@@ -1,0 +1,68 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fin-api"
+version = "0.1.0"
+description = "Fin API: auth, accounts, transactions, categories and server-authoritative sync."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+  "alembic>=1.13,<2",
+  "argon2-cffi>=23.1,<26",
+  "asyncpg>=0.29,<1",
+  "email-validator>=2.1,<3",
+  "fastapi>=0.115,<1",
+  "py-core",
+  "pydantic>=2.7,<3",
+  "pydantic-settings>=2.3,<3",
+  "pyjwt>=2.8,<3",
+  "sqlalchemy[asyncio]>=2.0.30,<3",
+  "typer>=0.12,<1",
+  "uvicorn[standard]>=0.30,<1",
+]
+
+[project.optional-dependencies]
+dev = [
+  "httpx>=0.27,<1",
+  "mypy>=1.11,<2",
+  "pytest>=8.2,<9",
+  "pytest-asyncio>=0.24,<2",
+  "ruff>=0.6,<1",
+]
+
+[project.scripts]
+fin-api = "fin_api.cli:app"
+
+[tool.uv.sources]
+py-core = { path = "../../packages/py-core", editable = true }
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/fin_api"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
+ignore = ["B008"]
+
+[tool.mypy]
+python_version = "3.12"
+files = ["src"]
+strict = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+show_error_codes = true
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+testpaths = ["tests"]
+addopts = "-ra"
