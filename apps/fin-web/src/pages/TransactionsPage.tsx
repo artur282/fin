@@ -1,0 +1,443 @@
+import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+
+import { TransactionTable } from "../components/TransactionTable";
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  SelectField,
+  Spinner,
+  TextField,
+} from "../components/ui";
+import { api, describeError, type ErrorInfo } from "../lib/api";
+import {
+  DEFAULT_TRANSACTION_PAGE_SIZE,
+  TRANSACTION_PAGE_SIZES,
+} from "../lib/constants";
+import { todayIsoDate } from "../lib/format";
+import { isValidCurrencyCode, parseAmountToMinor } from "../lib/money";
+import { queryKeys, useAccounts, useCategories } from "../lib/queries";
+import type { TransactionCreateInput } from "../lib/types";
+
+interface AppliedFilters {
+  from: string;
+  to: string;
+  account: string;
+  q: string;
+  limit: number;
+}
+
+const DEFAULT_FILTERS: AppliedFilters = {
+  from: "",
+  to: "",
+  account: "",
+  q: "",
+  limit: DEFAULT_TRANSACTION_PAGE_SIZE,
+};
+
+function readFilters(params: URLSearchParams): AppliedFilters {
+  const parsedLimit = Number(params.get("limit"));
+  const limit = TRANSACTION_PAGE_SIZES.some((size) => size === parsedLimit)
+    ? parsedLimit
+    : DEFAULT_TRANSACTION_PAGE_SIZE;
+  return {
+    from: params.get("from") ?? "",
+    to: params.get("to") ?? "",
+    account: params.get("account") ?? "",
+    q: params.get("q") ?? "",
+    limit,
+  };
+}
+
+const linkButtonClass =
+  "inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800";
+
+export function TransactionsPage() {
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const applied = readFilters(searchParams);
+  const [draft, setDraft] = useState<AppliedFilters>(applied);
+
+  useEffect(() => {
+    setDraft(readFilters(searchParams));
+  }, [searchParams]);
+
+  const accountsQuery = useAccounts();
+  const categoriesQuery = useCategories();
+  const accounts = accountsQuery.data ?? [];
+  const categories = categoriesQuery.data ?? [];
+
+  const activeAccounts = useMemo(
+    () => accounts.filter((account) => !account.archived_at),
+    [accounts],
+  );
+  const sortedCategories = useMemo(
+    () => [...categories].sort((left, right) => left.name.localeCompare(right.name)),
+    [categories],
+  );
+
+  const listQuery = useInfiniteQuery({
+    queryKey: queryKeys.transactionList({
+      from: applied.from,
+      to: applied.to,
+      account_id: applied.account,
+      q: applied.q,
+      limit: applied.limit,
+    }),
+    queryFn: ({ pageParam }) =>
+      api.transactions({
+        from: applied.from || undefined,
+        to: applied.to || undefined,
+        account_id: applied.account || undefined,
+        q: applied.q || undefined,
+        limit: applied.limit,
+        ...(pageParam ? { cursor: pageParam } : {}),
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.next_cursor ?? null,
+  });
+
+  const transactions = listQuery.data?.pages.flatMap((page) => page.items) ?? [];
+
+  const [form, setForm] = useState({
+    account_id: "",
+    date: todayIsoDate(),
+    amount: "",
+    counterparty: "",
+    description: "",
+    category_id: "",
+  });
+  const [formError, setFormError] = useState<ErrorInfo | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  const selectedAccount = activeAccounts.find(
+    (account) => account.id === form.account_id,
+  );
+
+  useEffect(() => {
+    const selectionIsActive = activeAccounts.some(
+      (account) => account.id === form.account_id,
+    );
+    if (!selectionIsActive) {
+      const nextAccountId = activeAccounts[0]?.id ?? "";
+      if (nextAccountId !== form.account_id) {
+        setForm((previous) => ({
+          ...previous,
+          account_id: nextAccountId,
+        }));
+      }
+    }
+  }, [activeAccounts, form.account_id]);
+
+  const createMutation = useMutation({
+    mutationFn: api.createTransaction,
+    onSuccess: () => {
+      setForm((previous) => ({
+        ...previous,
+        amount: "",
+        counterparty: "",
+        description: "",
+        category_id: "",
+      }));
+      setFormError(null);
+      setSaved(true);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
+    },
+    onError: (caught) => {
+      setSaved(false);
+      setFormError(describeError(caught));
+    },
+  });
+
+  function applyFilters(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const next = new URLSearchParams();
+    if (draft.from) next.set("from", draft.from);
+    if (draft.to) next.set("to", draft.to);
+    if (draft.account) next.set("account", draft.account);
+    if (draft.q.trim()) next.set("q", draft.q.trim());
+    if (draft.limit !== DEFAULT_TRANSACTION_PAGE_SIZE) {
+      next.set("limit", String(draft.limit));
+    }
+    setSearchParams(next);
+  }
+
+  function clearFilters() {
+    setDraft({ ...DEFAULT_FILTERS });
+    setSearchParams(new URLSearchParams());
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setSaved(false);
+    setFormError(null);
+
+    const account = activeAccounts.find((candidate) => candidate.id === form.account_id);
+    if (!account) {
+      setFormError({ message: "Choose an account.", requestId: null });
+      return;
+    }
+    if (!form.date) {
+      setFormError({ message: "Choose a date.", requestId: null });
+      return;
+    }
+    if (!isValidCurrencyCode(account.currency)) {
+      setFormError({
+        message: "The selected account has an invalid currency code.",
+        requestId: null,
+      });
+      return;
+    }
+
+    let amountMinor: number;
+    try {
+      amountMinor = parseAmountToMinor(form.amount, account.currency);
+    } catch (caught) {
+      setFormError(describeError(caught));
+      return;
+    }
+    if (amountMinor === 0) {
+      setFormError({ message: "Amount must not be zero.", requestId: null });
+      return;
+    }
+
+    const payload: TransactionCreateInput = {
+      account_id: account.id,
+      date: form.date,
+      amount_minor: amountMinor,
+      currency: account.currency,
+      counterparty: form.counterparty.trim() || null,
+      description: form.description.trim() || null,
+      category_id: form.category_id || null,
+    };
+    createMutation.mutate(payload);
+  }
+
+  const supportingError = accountsQuery.error ?? categoriesQuery.error ?? null;
+  const supportingErrorInfo = supportingError ? describeError(supportingError) : null;
+  const listError = listQuery.error;
+  const listErrorInfo = listError ? describeError(listError) : null;
+
+  return (
+    <>
+      <PageHeader
+        title="Transactions"
+        description="Filter the ledger, page through results and record new transactions."
+      />
+
+      {supportingErrorInfo ? (
+        <div className="mb-4">
+          <ErrorBanner
+            message={supportingErrorInfo.message}
+            requestId={supportingErrorInfo.requestId}
+          />
+        </div>
+      ) : null}
+
+      <div className="space-y-4">
+        <Card title="Filters" description="Filters are kept in the URL so they survive reloads.">
+          <form className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4" onSubmit={applyFilters}>
+            <TextField
+              label="From"
+              type="date"
+              value={draft.from}
+              onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+            />
+            <TextField
+              label="To"
+              type="date"
+              value={draft.to}
+              onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+            />
+            <SelectField
+              label="Account"
+              value={draft.account}
+              onChange={(event) => setDraft({ ...draft, account: event.target.value })}
+            >
+              <option value="">All accounts</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name}
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Search text"
+              placeholder="Counterparty or description"
+              value={draft.q}
+              onChange={(event) => setDraft({ ...draft, q: event.target.value })}
+            />
+            <SelectField
+              label="Rows per page"
+              value={String(draft.limit)}
+              onChange={(event) =>
+                setDraft({ ...draft, limit: Number(event.target.value) })
+              }
+            >
+              {TRANSACTION_PAGE_SIZES.map((size) => (
+                <option key={size} value={size}>
+                  {size}
+                </option>
+              ))}
+            </SelectField>
+            <div className="flex flex-wrap items-end gap-2 sm:col-span-2 lg:col-span-3">
+              <Button type="submit">Apply filters</Button>
+              <Button variant="secondary" onClick={clearFilters}>
+                Clear
+              </Button>
+            </div>
+          </form>
+        </Card>
+
+        <Card
+          title="Ledger"
+          description={
+            listQuery.hasNextPage
+              ? "More transactions are available."
+              : "All matching transactions are loaded."
+          }
+        >
+          {listErrorInfo ? (
+            <div className="mb-4">
+              <ErrorBanner
+                message={listErrorInfo.message}
+                requestId={listErrorInfo.requestId}
+              />
+            </div>
+          ) : null}
+
+          {listQuery.isPending ? <Spinner label="Loading transactions" /> : null}
+
+          {!listQuery.isPending && !listError && transactions.length === 0 ? (
+            <EmptyState
+              title="No transactions match these filters"
+              description="Adjust the filters or add a transaction below."
+            />
+          ) : null}
+
+          {transactions.length > 0 ? (
+            <TransactionTable
+              transactions={transactions}
+              accounts={accounts}
+              categories={categories}
+            />
+          ) : null}
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              Showing {transactions.length} loaded transaction
+              {transactions.length === 1 ? "" : "s"}.
+            </p>
+            {listQuery.hasNextPage ? (
+              <Button
+                variant="secondary"
+                onClick={() => void listQuery.fetchNextPage()}
+                disabled={listQuery.isFetchingNextPage}
+              >
+                {listQuery.isFetchingNextPage ? "Loading…" : "Load more"}
+              </Button>
+            ) : null}
+          </div>
+        </Card>
+
+        <Card
+          title="Add transaction"
+          description="Amounts become integer minor units using the account currency."
+        >
+          {activeAccounts.length === 0 ? (
+            <EmptyState
+              title="No active account available"
+              description="Create a new account first; archived accounts cannot receive new transactions."
+              action={
+                <Link className={linkButtonClass} to="/accounts">
+                  Go to accounts
+                </Link>
+              }
+            />
+          ) : (
+            <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleSubmit}>
+              <SelectField
+                label="Account"
+                required
+                value={form.account_id}
+                onChange={(event) => setForm({ ...form, account_id: event.target.value })}
+              >
+                {activeAccounts.map((account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name} ({account.currency})
+                  </option>
+                ))}
+              </SelectField>
+              <TextField
+                label="Date"
+                type="date"
+                required
+                value={form.date}
+                onChange={(event) => setForm({ ...form, date: event.target.value })}
+              />
+              <TextField
+                label="Amount"
+                inputMode="decimal"
+                required
+                placeholder="-12.34"
+                hint="Use a minus sign for expenses. Rounded at the currency precision."
+                value={form.amount}
+                onChange={(event) => setForm({ ...form, amount: event.target.value })}
+              />
+              <TextField
+                label="Currency"
+                readOnly
+                hint="Taken from the selected account."
+                value={selectedAccount?.currency ?? ""}
+              />
+              <TextField
+                label="Counterparty"
+                maxLength={160}
+                value={form.counterparty}
+                onChange={(event) => setForm({ ...form, counterparty: event.target.value })}
+              />
+              <TextField
+                label="Description"
+                value={form.description}
+                onChange={(event) => setForm({ ...form, description: event.target.value })}
+              />
+              <SelectField
+                label="Category"
+                value={form.category_id}
+                onChange={(event) => setForm({ ...form, category_id: event.target.value })}
+              >
+                <option value="">Uncategorized</option>
+                {sortedCategories.map((category) => (
+                  <option key={category.id} value={category.id}>
+                    {category.name}
+                  </option>
+                ))}
+              </SelectField>
+              <div className="flex items-end">
+                <Button type="submit" disabled={createMutation.isPending}>
+                  {createMutation.isPending ? "Saving…" : "Add transaction"}
+                </Button>
+              </div>
+
+              <div className="space-y-2 sm:col-span-2">
+                <ErrorBanner
+                  message={formError?.message ?? null}
+                  requestId={formError?.requestId}
+                />
+                {saved ? (
+                  <p role="status" className="text-sm font-medium text-teal-800">
+                    Transaction saved.
+                  </p>
+                ) : null}
+              </div>
+            </form>
+          )}
+        </Card>
+      </div>
+    </>
+  );
+}

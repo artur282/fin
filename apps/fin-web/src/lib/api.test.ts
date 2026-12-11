@@ -1,0 +1,173 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { ApiError, api, setAccessToken, subscribeSession } from "./api";
+import type { Account, AuthResponse, TokenPair, User } from "./types";
+
+const user: User = {
+  id: "0190f000-0000-7000-8000-000000000001",
+  email: "demo@example.com",
+  base_currency: "EUR",
+  created_at: "2026-01-01T00:00:00Z",
+};
+
+const tokens: TokenPair = {
+  access_token: "access-token-1",
+  refresh_token: "refresh-token-1",
+  token_type: "bearer",
+  expires_in: 900,
+};
+
+const authResponse: AuthResponse = { user, tokens };
+
+const account: Account = {
+  id: "0190f000-0000-7000-8000-000000000002",
+  name: "Everyday",
+  type: "checking",
+  currency: "EUR",
+  institution: "Bank",
+  opening_balance_minor: 10000,
+  archived_at: null,
+  version: 1,
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function errorResponse(
+  status: number,
+  code: string,
+  message: string,
+  requestId: string | null = null,
+): Response {
+  return jsonResponse(
+    { error: { code, message, details: {}, request_id: requestId } },
+    status,
+  );
+}
+
+function initOf(call: unknown[]): RequestInit {
+  return (call[1] ?? {}) as RequestInit;
+}
+
+function headerOf(init: RequestInit, name: string): string | null {
+  return new Headers(init.headers).get(name);
+}
+
+describe("api client", () => {
+  beforeEach(() => {
+    setAccessToken(null);
+    localStorage.clear();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("logs in, keeps the access token in memory and sends device metadata", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(authResponse));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await api.login({ email: "demo@example.com", password: "secret" });
+    expect(result.user.email).toBe("demo@example.com");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/v1/auth/login");
+    expect(init.credentials).toBe("include");
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      email: "demo@example.com",
+      password: "secret",
+      platform: "web",
+      device_name: "Web browser",
+    });
+
+    fetchMock.mockResolvedValueOnce(jsonResponse([account]));
+    await api.accounts();
+    const accountsInit = initOf(fetchMock.mock.calls[1] as unknown[]);
+    expect(headerOf(accountsInit, "Authorization")).toBe("Bearer access-token-1");
+
+    expect(localStorage.length).toBe(0);
+    expect(localStorage.getItem("access_token")).toBeNull();
+    expect(localStorage.getItem("refresh_token")).toBeNull();
+  });
+
+  it("refreshes once on a 401 and retries the original request", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(401, "unauthorized", "access token expired"))
+      .mockResolvedValueOnce(jsonResponse(tokens))
+      .mockResolvedValueOnce(jsonResponse([account]));
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("stale-token");
+
+    const accounts = await api.accounts();
+    expect(accounts).toHaveLength(1);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+
+    const [refreshUrl, refreshInit] = fetchMock.mock.calls[1] as unknown as [string, RequestInit];
+    expect(refreshUrl).toBe("/v1/auth/refresh");
+    expect(refreshInit.method).toBe("POST");
+    expect(refreshInit.body).toBeUndefined();
+    expect(refreshInit.credentials).toBe("include");
+
+    const retriedInit = initOf(fetchMock.mock.calls[2] as unknown[]);
+    expect(headerOf(retriedInit, "Authorization")).toBe("Bearer access-token-1");
+  });
+
+  it("clears the session when the refresh fails and never retries twice", async () => {
+    const listener = vi.fn();
+    const unsubscribe = subscribeSession(listener);
+
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(errorResponse(401, "unauthorized", "access token expired"))
+      .mockResolvedValueOnce(errorResponse(401, "unauthorized", "refresh token revoked"));
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("stale-token");
+    listener.mockClear();
+
+    await expect(api.accounts()).rejects.toBeInstanceOf(ApiError);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledWith(null);
+
+    fetchMock.mockResolvedValueOnce(jsonResponse([account]));
+    await api.accounts();
+    const afterInit = initOf(fetchMock.mock.calls[2] as unknown[]);
+    expect(headerOf(afterInit, "Authorization")).toBeNull();
+    unsubscribe();
+  });
+
+  it("does not refresh when the 401 has a different error code", async () => {
+    const fetchMock = vi.fn(async () =>
+      errorResponse(401, "invalid_token", "token is not valid", "req-42"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("stale-token");
+
+    await expect(api.accounts()).rejects.toMatchObject({
+      status: 401,
+      code: "invalid_token",
+      requestId: "req-42",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("surfaces server errors verbatim, including closed registration", async () => {
+    const fetchMock = vi.fn(async () =>
+      errorResponse(403, "forbidden", "registration is closed on this instance"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.register({ email: "new@example.com", password: "password123", base_currency: "EUR" }),
+    ).rejects.toThrow("registration is closed on this instance");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,0 +1,191 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
+import {
+  Badge,
+  Button,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Spinner,
+} from "../components/ui";
+import { api, describeError } from "../lib/api";
+import { useAuth } from "../lib/auth";
+import { formatDateTime } from "../lib/format";
+import { queryKeys, useDevices, useMe } from "../lib/queries";
+import type { Device } from "../lib/types";
+
+export function SettingsPage() {
+  const { signOut } = useAuth();
+  const queryClient = useQueryClient();
+  const meQuery = useMe();
+  const devicesQuery = useDevices();
+
+  const revokeMutation = useMutation({
+    mutationFn: api.revokeDevice,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.devices });
+    },
+  });
+
+  function handleRevoke(device: Device) {
+    const confirmed = window.confirm(
+      `Revoke "${device.name}"? Its tokens stop working immediately.`,
+    );
+    if (!confirmed) {
+      return;
+    }
+    revokeMutation.mutate(device.id);
+  }
+
+  const user = meQuery.data;
+  const devices = devicesQuery.data ?? [];
+  const queryError = meQuery.error ?? devicesQuery.error ?? null;
+  const queryErrorInfo = queryError ? describeError(queryError) : null;
+  const mutationError = revokeMutation.error;
+  const mutationErrorInfo = mutationError ? describeError(mutationError) : null;
+
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        description="Your profile, devices and session. Only what the API supports is enabled."
+      />
+
+      {queryErrorInfo ? (
+        <div className="mb-4">
+          <ErrorBanner
+            message={queryErrorInfo.message}
+            requestId={queryErrorInfo.requestId}
+          />
+        </div>
+      ) : null}
+
+      {mutationErrorInfo ? (
+        <div className="mb-4">
+          <ErrorBanner
+            message={mutationErrorInfo.message}
+            requestId={mutationErrorInfo.requestId}
+          />
+        </div>
+      ) : null}
+
+      <div className="space-y-4">
+        <Card title="Profile">
+          {meQuery.isLoading ? (
+            <Spinner label="Loading profile" />
+          ) : user ? (
+            <dl className="grid gap-4 sm:grid-cols-2">
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Email
+                </dt>
+                <dd className="mt-1 break-all text-sm text-slate-900">{user.email}</dd>
+              </div>
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Base currency
+                </dt>
+                <dd className="mt-1 text-sm text-slate-900">{user.base_currency}</dd>
+                <p className="mt-1 text-xs text-slate-500">
+                  Changing the base currency is not available yet.
+                </p>
+              </div>
+              <div>
+                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Member since
+                </dt>
+                <dd className="mt-1 text-sm text-slate-900">
+                  {formatDateTime(user.created_at)}
+                </dd>
+              </div>
+            </dl>
+          ) : (
+            <EmptyState title="Profile unavailable" description="The API returned no profile." />
+          )}
+        </Card>
+
+        <Card
+          title="Devices"
+          description="Revoking a device invalidates its refresh tokens immediately."
+        >
+          {devicesQuery.isLoading ? (
+            <Spinner label="Loading devices" />
+          ) : devices.length === 0 ? (
+            <EmptyState
+              title="No devices"
+              description="Devices appear here after a successful sign-in."
+            />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {devices.map((device) => (
+                <li
+                  key={device.id}
+                  className="flex flex-wrap items-center justify-between gap-3 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-slate-900">
+                      {device.name}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      {device.platform} · Created {formatDateTime(device.created_at)} ·
+                      Last seen {formatDateTime(device.last_seen_at)}
+                    </p>
+                    {device.revoked_at ? (
+                      <p className="mt-0.5 text-xs text-amber-800">
+                        Revoked {formatDateTime(device.revoked_at)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {device.revoked_at ? (
+                      <Badge tone="warning">Revoked</Badge>
+                    ) : (
+                      <>
+                        <Badge tone="success">Active</Badge>
+                        <Button
+                          variant="secondary"
+                          onClick={() => handleRevoke(device)}
+                          disabled={revokeMutation.isPending}
+                        >
+                          Revoke
+                        </Button>
+                      </>
+                    )}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-slate-500">
+            The API does not identify which device made this request, so revoking the browser
+            you are using may sign you out before your next refresh.
+          </p>
+        </Card>
+
+        <Card title="Your data">
+          <div className="space-y-3">
+            <div className="flex flex-wrap gap-2">
+              <Button variant="secondary" disabled>
+                Export data
+              </Button>
+              <Button variant="danger" disabled>
+                Delete all data
+              </Button>
+            </div>
+            <p className="text-sm text-slate-600">
+              Not available yet. The API in this slice does not expose data export or account
+              deletion, so these actions stay disabled instead of pretending to work.
+            </p>
+          </div>
+        </Card>
+
+        <Card title="Session" description="Clear the in-memory access token and the refresh cookie.">
+          <Button variant="danger" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </Card>
+      </div>
+    </>
+  );
+}

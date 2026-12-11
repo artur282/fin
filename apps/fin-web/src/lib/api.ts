@@ -1,0 +1,323 @@
+/**
+ * HTTP client for the Fin API.
+ *
+ * The access token lives in a module variable only: never localStorage,
+ * sessionStorage or a cookie readable from JavaScript. The refresh token is an
+ * httpOnly cookie set by the server; this file asks for a new access token with
+ * `POST /v1/auth/refresh` (`credentials: "include"`) and never sees the token.
+ */
+
+import type {
+  Account,
+  AccountCreateInput,
+  ApiErrorEnvelope,
+  AuthResponse,
+  Category,
+  Device,
+  RegisterResult,
+  TokenPair,
+  Transaction,
+  TransactionCreateInput,
+  TransactionFilters,
+  TransactionPage,
+  User,
+} from "./types";
+
+const configuredBase = import.meta.env.VITE_API_URL ?? "";
+
+/** Same origin by default, so `/v1/...` goes through Caddy or the Vite proxy. */
+export const API_BASE_URL = configuredBase.replace(/\/+$/, "");
+
+const SESSION_EXPIRED_CODE = "unauthorized";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly details: Record<string, unknown>;
+  readonly requestId: string | null;
+
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details: Record<string, unknown> = {},
+    requestId: string | null = null,
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+    this.requestId = requestId;
+  }
+}
+
+export function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return "Something went wrong. Please try again.";
+}
+
+export interface ErrorInfo {
+  message: string;
+  requestId: string | null;
+}
+
+export function describeError(error: unknown): ErrorInfo {
+  return {
+    message: errorMessage(error),
+    requestId: error instanceof ApiError ? error.requestId : null,
+  };
+}
+
+// --- in-memory session ----------------------------------------------------
+
+type SessionListener = (accessToken: string | null) => void;
+
+let accessToken: string | null = null;
+const sessionListeners = new Set<SessionListener>();
+
+export function getAccessToken(): string | null {
+  return accessToken;
+}
+
+export function setAccessToken(token: string | null): void {
+  if (accessToken === token) {
+    return;
+  }
+  accessToken = token;
+  for (const listener of [...sessionListeners]) {
+    listener(token);
+  }
+}
+
+export function subscribeSession(listener: SessionListener): () => void {
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+  };
+}
+
+let refreshPromise: Promise<string> | null = null;
+
+/** Ask the server for a new access token using the httpOnly refresh cookie. */
+export function refreshAccessToken(): Promise<string> {
+  refreshPromise ??= (async () => {
+    // No body: the server reads the httpOnly fin_refresh cookie when the body is
+    // absent, so JavaScript never sees the refresh token.
+    const response = await fetch(`${API_BASE_URL}/v1/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (!response.ok) {
+      setAccessToken(null);
+      throw await readError(response);
+    }
+    const tokens = (await response.json()) as TokenPair;
+    setAccessToken(tokens.access_token);
+    return tokens.access_token;
+  })().finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
+}
+
+let restorePromise: Promise<User | null> | null = null;
+
+/** Restore a session on page load from the refresh cookie. Runs once per load. */
+export function restoreSession(): Promise<User | null> {
+  restorePromise ??= (async () => {
+    try {
+      await refreshAccessToken();
+      return await request<User>("/v1/me", { retryAuth: false });
+    } catch {
+      setAccessToken(null);
+      return null;
+    }
+  })();
+  return restorePromise;
+}
+
+// --- request pipeline -----------------------------------------------------
+
+interface RequestOptions {
+  method?: string;
+  body?: unknown;
+  headers?: HeadersInit;
+  signal?: AbortSignal;
+  /** Set to false for auth calls that must not trigger the refresh flow. */
+  retryAuth?: boolean;
+}
+
+async function readError(response: Response): Promise<ApiError> {
+  let payload: ApiErrorEnvelope | null = null;
+  try {
+    payload = (await response.json()) as ApiErrorEnvelope;
+  } catch {
+    payload = null;
+  }
+  const detail = payload?.error;
+  return new ApiError(
+    response.status,
+    detail?.code ?? "internal_error",
+    detail?.message ?? `Request failed with status ${response.status}`,
+    detail?.details ?? {},
+    detail?.request_id ?? null,
+  );
+}
+
+async function send(
+  path: string,
+  options: RequestOptions,
+  token: string | null,
+): Promise<Response> {
+  const { body, headers, method, signal } = options;
+  const requestHeaders = new Headers(headers);
+  if (body !== undefined) {
+    requestHeaders.set("Content-Type", "application/json");
+  }
+  if (token !== null) {
+    requestHeaders.set("Authorization", `Bearer ${token}`);
+  }
+  return fetch(`${API_BASE_URL}${path}`, {
+    method,
+    headers: requestHeaders,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    credentials: "include",
+    signal,
+  });
+}
+
+async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const { retryAuth = true } = options;
+  let response = await send(path, options, accessToken);
+
+  if (response.status === 401 && retryAuth) {
+    const failure = await readError(response);
+    if (failure.code !== SESSION_EXPIRED_CODE) {
+      throw failure;
+    }
+    try {
+      const token = await refreshAccessToken();
+      response = await send(path, options, token);
+    } catch (error) {
+      setAccessToken(null);
+      throw error;
+    }
+  }
+
+  if (!response.ok) {
+    throw await readError(response);
+  }
+  if (response.status === 204) {
+    return undefined as T;
+  }
+  const text = await response.text();
+  if (text === "") {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
+}
+
+function queryString(filters: TransactionFilters): string {
+  const params = new URLSearchParams();
+  if (filters.from) params.set("from", filters.from);
+  if (filters.to) params.set("to", filters.to);
+  if (filters.account_id) params.set("account_id", filters.account_id);
+  if (filters.category_id) params.set("category_id", filters.category_id);
+  if (filters.q) params.set("q", filters.q);
+  if (filters.limit !== undefined) params.set("limit", String(filters.limit));
+  if (filters.cursor) params.set("cursor", filters.cursor);
+  const value = params.toString();
+  return value === "" ? "" : `?${value}`;
+}
+
+// --- endpoints ------------------------------------------------------------
+
+export const api = {
+  restoreSession,
+
+  async login(input: { email: string; password: string }): Promise<AuthResponse> {
+    const result = await request<AuthResponse>("/v1/auth/login", {
+      method: "POST",
+      body: {
+        email: input.email,
+        password: input.password,
+        device_name: "Web browser",
+        platform: "web",
+      },
+      retryAuth: false,
+    });
+    setAccessToken(result.tokens.access_token);
+    return result;
+  },
+
+  async register(input: {
+    email: string;
+    password: string;
+    base_currency: string;
+  }): Promise<RegisterResult> {
+    const result = await request<AuthResponse | User>("/v1/auth/register", {
+      method: "POST",
+      body: input,
+      retryAuth: false,
+    });
+    if ("tokens" in result && result.tokens.access_token) {
+      setAccessToken(result.tokens.access_token);
+      return { user: result.user, authenticated: true };
+    }
+    const user = result as User;
+    return { user, authenticated: false };
+  },
+
+  async logout(): Promise<void> {
+    try {
+      await request<void>("/v1/auth/logout", { method: "POST" });
+    } finally {
+      setAccessToken(null);
+    }
+  },
+
+  me(): Promise<User> {
+    return request<User>("/v1/me");
+  },
+
+  devices(): Promise<Device[]> {
+    return request<Device[]>("/v1/devices");
+  },
+
+  revokeDevice(id: string): Promise<void> {
+    return request<void>(`/v1/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  accounts(): Promise<Account[]> {
+    return request<Account[]>("/v1/accounts?include_archived=true");
+  },
+
+  createAccount(input: AccountCreateInput): Promise<Account> {
+    return request<Account>("/v1/accounts", { method: "POST", body: input });
+  },
+
+  archiveAccount(id: string): Promise<Account> {
+    return request<Account>(`/v1/accounts/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: { archived: true },
+    });
+  },
+
+  categories(): Promise<Category[]> {
+    return request<Category[]>("/v1/categories");
+  },
+
+  transactions(filters: TransactionFilters = {}): Promise<TransactionPage> {
+    return request<TransactionPage>(`/v1/transactions${queryString(filters)}`);
+  },
+
+  createTransaction(input: TransactionCreateInput): Promise<Transaction> {
+    return request<Transaction>("/v1/transactions", { method: "POST", body: input });
+  },
+};
