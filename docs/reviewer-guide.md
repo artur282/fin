@@ -23,7 +23,7 @@ make demo-reset     # seeded demo at http://127.0.0.1:5173
 
 Sign in with `demo@example.com` / `demo-password-123`. Follow the tour in
 [`docs/demo.md`](demo.md); press Ctrl+C to stop. If you prefer not to run it now,
-[`docs/demo.webm`](demo.webm) is a recorded 58.96-second run.
+[`docs/demo.webm`](demo.webm) is a recorded 58.92-second run.
 
 ## 3. Inspect the risky parts (4 minutes)
 

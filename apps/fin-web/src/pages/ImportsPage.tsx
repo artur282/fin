@@ -276,7 +276,7 @@ export function ImportsPage() {
                     type="file"
                     accept=".csv,.pdf,text/csv,application/pdf"
                     onChange={(event) => void handleFileChange(event)}
-                    className="block w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700"
+                    className="block w-full cursor-pointer rounded-none border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#111] file:mr-3 file:rounded-none file:border-2 file:border-[#111] file:bg-[#f4f4f4] file:px-3 file:py-1.5 file:text-[10px] file:font-bold file:uppercase file:tracking-[0.08em] file:text-[#111]"
                   />
                   <p className="text-xs text-slate-500">
                     {fileInfo
@@ -426,7 +426,7 @@ export function ImportsPage() {
                       </td>
                       <td
                         className={`whitespace-nowrap py-2 pr-4 text-right font-medium tabular-nums ${
-                          (row.amount_minor ?? 0) < 0 ? "text-red-700" : "text-teal-700"
+                          (row.amount_minor ?? 0) < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]"
                         }`}
                       >
                         {row.amount_minor !== null && row.currency
@@ -483,7 +483,7 @@ export function ImportsPage() {
             {commitResult ? (
               <p
                 role="status"
-                className="mt-3 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800"
+                className="mt-3 border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]"
               >
                 Created {commitResult.created}, skipped {commitResult.skipped}, errors{" "}
                 {commitResult.errors}. Status: {commitResult.status}.

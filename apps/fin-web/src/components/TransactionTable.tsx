@@ -16,10 +16,10 @@ export function TransactionTable({
 
   return (
     <div className="overflow-x-auto">
-      <table className="min-w-full divide-y divide-slate-200 text-sm">
+      <table className="min-w-full divide-y divide-[#111] text-sm">
         <caption className="sr-only">Transactions</caption>
         <thead>
-          <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+          <tr className="text-left text-[9px] font-bold uppercase tracking-[0.12em] text-[#5f5f5f]">
             <th scope="col" className="whitespace-nowrap py-2 pr-4">
               Date
             </th>
@@ -37,7 +37,7 @@ export function TransactionTable({
             </th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
+        <tbody className="divide-y divide-[#e3e3e3]">
           {transactions.map((transaction) => {
             const primary = transaction.counterparty ?? transaction.description ?? "No description";
             const secondary =
@@ -49,27 +49,28 @@ export function TransactionTable({
               : "—";
             return (
               <tr key={transaction.id} className="align-top">
-                <td className="whitespace-nowrap py-2 pr-4 text-slate-600">
+                <td className="whitespace-nowrap py-2 pr-4 text-[11px] text-[#5f5f5f]">
                   {formatDate(transaction.date)}
                 </td>
                 <td className="py-2 pr-4">
-                  <span className="block max-w-[18rem] truncate font-medium text-slate-900">
+                  <span className="block max-w-[18rem] truncate font-medium text-[#111]">
                     {primary}
                   </span>
                   {secondary ? (
-                    <span className="block max-w-[18rem] truncate text-xs text-slate-500">
+                    <span className="block max-w-[18rem] truncate text-xs text-[#5f5f5f]">
                       {secondary}
                     </span>
                   ) : null}
                 </td>
-                <td className="hidden py-2 pr-4 text-slate-600 sm:table-cell">
+                <td className="hidden py-2 pr-4 text-[#5f5f5f] sm:table-cell">
                   {accountNames.get(transaction.account_id) ?? "Unknown account"}
                 </td>
-                <td className="hidden py-2 pr-4 text-slate-600 md:table-cell">{categoryName}</td>
+                <td className="hidden py-2 pr-4 text-[#5f5f5f] md:table-cell">{categoryName}</td>
                 <td
-                  className={`whitespace-nowrap py-2 pl-4 text-right font-medium tabular-nums ${
-                    transaction.amount_minor < 0 ? "text-red-700" : "text-teal-700"
-                  }`}
+                  className={[
+                    "whitespace-nowrap py-2 pl-4 text-right font-semibold tabular-nums",
+                    transaction.amount_minor < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]",
+                  ].join(" ")}
                 >
                   {formatMinor(transaction.amount_minor, transaction.currency)}
                 </td>

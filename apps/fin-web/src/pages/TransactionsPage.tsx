@@ -54,7 +54,7 @@ function readFilters(params: URLSearchParams): AppliedFilters {
 }
 
 const linkButtonClass =
-  "inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
 
 export function TransactionsPage() {
   const queryClient = useQueryClient();
@@ -429,7 +429,7 @@ export function TransactionsPage() {
                   requestId={formError?.requestId}
                 />
                 {saved ? (
-                  <p role="status" className="text-sm font-medium text-teal-800">
+                  <p role="status" className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]">
                     Transaction saved.
                   </p>
                 ) : null}

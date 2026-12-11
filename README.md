@@ -43,6 +43,7 @@ The product rules are deliberately boring:
 
 - Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
 - Subscriptions, budgets, goals, monthly reports, forecast and CSV/PDF import screens backed by real API data.
+- Señal design system: white paper, black ink and one signal red; Archivo, square 2 px surfaces, no shadows, a black desktop sidebar and a mobile bottom nav + drawer. Tokens live in [`design/senal/`](design/senal/).
 - Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
 - PWA install metadata (no service worker yet) and 76 unit tests.
@@ -110,7 +111,7 @@ data and serves the web at <http://127.0.0.1:5173> and the API docs at
 <http://127.0.0.1:8000/docs>. Log in with `demo@example.com` / `demo-password-123`.
 The [60-second tour](docs/demo.md) walks through every screen; the measured numbers
 are in [docs/evidence.md](docs/evidence.md). A recorded run is in
-[`docs/demo.webm`](docs/demo.webm) (58.96 s, 5.6 MB).
+[`docs/demo.webm`](docs/demo.webm) (58.92 s, 5.7 MB).
 
 ## Screenshots
 
@@ -121,6 +122,10 @@ are in [docs/evidence.md](docs/evidence.md). A recorded run is in
 | Imports preview | Ask (mock provider) |
 |---|---|
 | ![Imports](docs/screenshots/imports.png) | ![Ask](docs/screenshots/ask.png) |
+
+| Mobile dashboard | Mobile menu |
+|---|---|
+| ![Mobile dashboard](docs/screenshots/mobile-dashboard.png) | ![Mobile menu](docs/screenshots/mobile-drawer.png) |
 
 More screens in [docs/screenshots/](docs/screenshots/): transactions, subscriptions,
 budgets, goals, forecast and AI settings. See the
@@ -179,7 +184,8 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
       docs/plans/             Complete product and platform plan
       docs/decisions/         Architecture decision records 0001-0006
       docs/learning/          Two Spanish learning notes
-      docs/screenshots/       Real seeded screenshots used by the README
+      docs/screenshots/       Real seeded desktop and mobile screenshots
+      design/                 Five design directions; Señal tokens in design/senal/
       odd/tasks/              Implementation tracking for the active feature
       .github/                CI, release, Dependabot and issue/PR templates
       ROADMAP.md              Now / Next / Later

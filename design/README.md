@@ -4,6 +4,9 @@ Cinco sistemas visuales completos para la misma aplicación: el mismo dashboard,
 los mismos reportes, el mismo Ask y los mismos datos reales del seed. Cada uno
 está pensado para verse igual de terminado en web, desktop y móvil.
 
+> **Elegido: Señal (02).** La app web ya usa estos tokens; desktop y Android
+> reutilizarán `design/senal/tokens.json` cuando se construyan.
+
 ## Abrir la galería
 
 Abrí `design/index.html` en un navegador (no necesita servidor ni build).
@@ -33,9 +36,11 @@ Los screenshots de referencia están en `design/screens/`.
 - **Señal** es la opción más memorable y también la más agresiva.
 - **Atelier** es la más editorial y premium; pide menos densidad y más aire.
 
-Mi recomendación para Fin: **Libro mayor** como dirección principal, con la
-claridad de **Marea** en las pantallas de uso diario. Si hay que elegir una sola,
-Libro mayor da marca y confianza sin sacrificar tablas ni números.
+La recomendación original era **Libro mayor** como dirección principal, con la
+claridad de **Marea** en las pantallas de uso diario. El usuario eligió **Señal**:
+es la opción más memorable y la que mejor conecta con un producto que se usa a
+diario para leer números, no para decorarlos. Los tokens están en
+`design/senal/tokens.json` y la implementación web en `apps/fin-web`.
 
 ## Lo que comparten las cinco
 

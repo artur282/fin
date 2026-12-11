@@ -9,14 +9,18 @@ import type {
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
+const BUTTON_BASE =
+  "inline-flex items-center justify-center gap-2 rounded-none border-2 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] transition disabled:cursor-not-allowed";
+
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-teal-700 text-white shadow-sm hover:bg-teal-800 disabled:bg-slate-300 disabled:text-slate-500",
+    "border-[#111] bg-[#e23b2e] text-white hover:bg-[#111] hover:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
   secondary:
-    "border border-slate-300 bg-white text-slate-800 shadow-sm hover:bg-slate-100 disabled:text-slate-400",
+    "border-[#111] bg-white text-[#111] hover:bg-[#111] hover:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
   danger:
-    "bg-red-600 text-white shadow-sm hover:bg-red-700 disabled:bg-red-200 disabled:text-red-500",
-  ghost: "text-slate-700 hover:bg-slate-100 disabled:text-slate-400",
+    "border-[#111] bg-[#111] text-white hover:border-[#e23b2e] hover:bg-[#e23b2e] disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
+  ghost:
+    "border-transparent bg-transparent text-[#111] hover:border-[#111] disabled:text-[#8a8a8a]",
 };
 
 export function Button({
@@ -28,14 +32,17 @@ export function Button({
   return (
     <button
       type={type}
-      className={`inline-flex items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium transition disabled:cursor-not-allowed ${BUTTON_VARIANTS[variant]} ${className}`}
+      className={[BUTTON_BASE, BUTTON_VARIANTS[variant], className].join(" ")}
       {...props}
     />
   );
 }
 
+const LABEL_CLASS = "block text-[10px] font-bold uppercase tracking-[0.14em] text-[#111]";
+const HINT_CLASS = "text-[10px] leading-relaxed text-[#5f5f5f]";
+const ERROR_CLASS = "text-[10px] font-bold uppercase tracking-[0.06em] text-[#c7261b]";
 const INPUT_CLASS =
-  "block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 disabled:cursor-not-allowed disabled:bg-slate-100";
+  "block w-full rounded-none border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#111] placeholder:text-[#8a8a8a] focus:outline-none focus:ring-2 focus:ring-[#e23b2e] focus:ring-offset-0 disabled:cursor-not-allowed disabled:bg-[#f4f4f4]";
 
 interface FieldExtras {
   label: string;
@@ -53,25 +60,25 @@ export function TextField({
 }: InputHTMLAttributes<HTMLInputElement> & FieldExtras) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
-  const descriptionId = `${fieldId}-description`;
+  const descriptionId = fieldId + "-description";
   return (
     <div className="space-y-1.5">
-      <label htmlFor={fieldId} className="block text-sm font-medium text-slate-800">
+      <label htmlFor={fieldId} className={LABEL_CLASS}>
         {label}
       </label>
       <input
         id={fieldId}
-        className={`${INPUT_CLASS} ${error ? "border-red-400" : ""} ${className}`}
+        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
       />
       {error ? (
-        <p id={descriptionId} className="text-xs font-medium text-red-700" role="alert">
+        <p id={descriptionId} className={ERROR_CLASS} role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p id={descriptionId} className="text-xs text-slate-500">
+        <p id={descriptionId} className={HINT_CLASS}>
           {hint}
         </p>
       ) : null}
@@ -89,25 +96,25 @@ export function TextAreaField({
 }: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldExtras) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
-  const descriptionId = `${fieldId}-description`;
+  const descriptionId = fieldId + "-description";
   return (
     <div className="space-y-1.5">
-      <label htmlFor={fieldId} className="block text-sm font-medium text-slate-800">
+      <label htmlFor={fieldId} className={LABEL_CLASS}>
         {label}
       </label>
       <textarea
         id={fieldId}
-        className={`${INPUT_CLASS} ${error ? "border-red-400" : ""} ${className}`}
+        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
       />
       {error ? (
-        <p id={descriptionId} className="text-xs font-medium text-red-700" role="alert">
+        <p id={descriptionId} className={ERROR_CLASS} role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p id={descriptionId} className="text-xs text-slate-500">
+        <p id={descriptionId} className={HINT_CLASS}>
           {hint}
         </p>
       ) : null}
@@ -126,15 +133,15 @@ export function SelectField({
 }: SelectHTMLAttributes<HTMLSelectElement> & FieldExtras) {
   const generatedId = useId();
   const fieldId = id ?? generatedId;
-  const descriptionId = `${fieldId}-description`;
+  const descriptionId = fieldId + "-description";
   return (
     <div className="space-y-1.5">
-      <label htmlFor={fieldId} className="block text-sm font-medium text-slate-800">
+      <label htmlFor={fieldId} className={LABEL_CLASS}>
         {label}
       </label>
       <select
         id={fieldId}
-        className={`${INPUT_CLASS} ${error ? "border-red-400" : ""} ${className}`}
+        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
@@ -142,11 +149,11 @@ export function SelectField({
         {children}
       </select>
       {error ? (
-        <p id={descriptionId} className="text-xs font-medium text-red-700" role="alert">
+        <p id={descriptionId} className={ERROR_CLASS} role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p id={descriptionId} className="text-xs text-slate-500">
+        <p id={descriptionId} className={HINT_CLASS}>
           {hint}
         </p>
       ) : null}
@@ -168,14 +175,12 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section
-      className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 ${className}`}
-    >
+    <section className={["rounded-none border-2 border-[#111] bg-white p-4 sm:p-5", className].join(" ")}>
       {title || actions ? (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            {title ? <h2 className="text-base font-semibold text-slate-900">{title}</h2> : null}
-            {description ? <p className="mt-1 text-sm text-slate-600">{description}</p> : null}
+            {title ? <h2 className="text-[13px] font-bold tracking-tight text-[#111]">{title}</h2> : null}
+            {description ? <p className="mt-1 text-xs text-[#5f5f5f]">{description}</p> : null}
           </div>
           {actions}
         </div>
@@ -195,10 +200,10 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-8 text-center">
-      <p className="text-sm font-medium text-slate-800">{title}</p>
+    <div className="rounded-none border-2 border-dashed border-[#111] bg-white px-6 py-10 text-center">
+      <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#111]">{title}</p>
       {description ? (
-        <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">{description}</p>
+        <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-[#5f5f5f]">{description}</p>
       ) : null}
       {action ? <div className="mt-4 flex justify-center">{action}</div> : null}
     </div>
@@ -218,12 +223,12 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+      className="rounded-none border-2 border-[#e23b2e] bg-[#fff1ef] px-3 py-2 text-sm text-[#111]"
     >
       <p>{message}</p>
       {requestId ? (
-        <p className="mt-1 text-xs text-red-700">
-          Request ID: <code className="break-all">{requestId}</code>
+        <p className="mt-1 text-[10px] text-[#c7261b]">
+          Request ID: <code className="break-all font-mono">{requestId}</code>
         </p>
       ) : null}
     </div>
@@ -232,10 +237,10 @@ export function ErrorBanner({
 
 export function Spinner({ label = "Loading" }: { label?: string }) {
   return (
-    <div className="flex items-center gap-2 text-sm text-slate-600" role="status">
+    <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.12em] text-[#5f5f5f]" role="status">
       <span
         aria-hidden="true"
-        className="h-4 w-4 animate-spin rounded-full border-2 border-slate-300 border-t-teal-700"
+        className="h-4 w-4 animate-spin rounded-full border-2 border-[#111] border-t-[#e23b2e]"
       />
       <span>{label}</span>
     </div>
@@ -250,14 +255,17 @@ export function Badge({
   children: ReactNode;
 }) {
   const tones = {
-    neutral: "bg-slate-100 text-slate-700",
-    warning: "bg-amber-100 text-amber-800",
-    success: "bg-teal-100 text-teal-800",
-    danger: "bg-red-100 text-red-800",
+    neutral: "border-[#111] bg-white text-[#111]",
+    warning: "border-[#b36b00] bg-[#f7e9cf] text-[#b36b00]",
+    success: "border-[#0a6b3d] bg-[#e2f0e7] text-[#0a6b3d]",
+    danger: "border-[#c7261b] bg-[#fff1ef] text-[#c7261b]",
   } as const;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ${tones[tone]}`}
+      className={[
+        "inline-flex items-center rounded-none border-2 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em]",
+        tones[tone],
+      ].join(" ")}
     >
       {children}
     </span>
@@ -276,8 +284,12 @@ export function PageHeader({
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
-        {description ? <p className="mt-1 text-sm text-slate-600">{description}</p> : null}
+        <h1 className="text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">
+          {title}
+        </h1>
+        {description ? (
+          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#5f5f5f]">{description}</p>
+        ) : null}
       </div>
       {actions}
     </div>

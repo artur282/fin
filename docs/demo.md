@@ -1,10 +1,11 @@
 # 60-second Fin demo
 
 The demo runs locally with disposable PostgreSQL, deterministic seed data and the
-real API + web client. Every number on screen comes from those rows; nothing is
-mocked except the optional AI provider (`mock`), which is labelled as such.
+real API + web client, styled with the **Señal** system. Every number on screen
+comes from those rows; nothing is mocked except the optional AI provider (`mock`),
+which is labelled as such.
 
-A recorded run (58.96 seconds) is in [`demo.webm`](demo.webm).
+A recorded run (58.92 seconds) is in [`demo.webm`](demo.webm).
 
 ## Requirements
 

@@ -1,8 +1,8 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
-import { Button, Spinner } from "./ui";
+import { Spinner } from "./ui";
 
 const NAV_ITEMS = [
   { to: "/", label: "Dashboard", end: true },
@@ -18,12 +18,39 @@ const NAV_ITEMS = [
   { to: "/settings", label: "Settings", end: false },
 ];
 
+const PRIMARY_MOBILE = new Set(["/", "/transactions", "/budgets", "/reports", "/ask"]);
+const MOBILE_LABELS: Record<string, string> = {
+  "/": "Home",
+  "/transactions": "Moves",
+  "/budgets": "Budgets",
+  "/reports": "Reports",
+  "/ask": "Ask",
+};
+
+function desktopNavClass(isActive: boolean): string {
+  return [
+    "flex items-center justify-between px-3 py-2 text-[12px] font-semibold transition",
+    isActive
+      ? "bg-[#e23b2e] text-white"
+      : "text-white/65 hover:bg-white/10 hover:text-white",
+  ].join(" ");
+}
+
+function mobileNavClass(isActive: boolean): string {
+  return [
+    "flex flex-col items-center justify-center gap-1 py-2.5 text-[9px] font-bold uppercase tracking-[0.06em]",
+    isActive ? "text-[#e23b2e]" : "text-[#5f5f5f]",
+  ].join(" ");
+}
+
 function LoadingScreen() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+    <div className="flex min-h-screen items-center justify-center bg-white px-4">
       <div className="text-center">
-        <p className="text-2xl font-bold tracking-tight text-teal-800">Fin</p>
-        <div className="mt-3 flex justify-center">
+        <p className="text-3xl font-black tracking-[-0.05em] text-[#111]">
+          Fin<span className="text-[#e23b2e]">.</span>
+        </p>
+        <div className="mt-4 flex justify-center">
           <Spinner label="Checking your session" />
         </div>
       </div>
@@ -60,51 +87,188 @@ export function RequireAuth() {
 
 function AppShell() {
   const { user, signOut } = useAuth();
+  const location = useLocation();
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  useEffect(() => {
+    setMenuOpen(false);
+  }, [location.pathname]);
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return undefined;
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setMenuOpen(false);
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [menuOpen]);
+
+  const current =
+    NAV_ITEMS.find((item) => item.to === location.pathname)?.label ??
+    (location.pathname.startsWith("/settings/ai") ? "AI settings" : "Settings");
+  const initial = (user?.email?.[0] ?? "F").toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50">
-      <a
-        href="#main"
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-teal-800 focus:shadow"
-      >
-        Skip to content
-      </a>
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
-          <Link to="/" className="text-lg font-bold tracking-tight text-teal-800">
-            Fin
+    <>
+      <div className="flex min-h-screen bg-white">
+        <a
+          href="#main"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:border-2 focus:border-[#111] focus:bg-white focus:px-3 focus:py-2 focus:text-[10px] focus:font-bold focus:uppercase focus:tracking-[0.12em] focus:text-[#111]"
+        >
+          Skip to content
+        </a>
+
+        <aside className="hidden w-60 shrink-0 flex-col border-r-2 border-[#111] bg-[#111] px-4 py-5 text-white md:flex">
+          <Link to="/" className="text-2xl font-black tracking-[-0.05em] text-white">
+            Fin<span className="text-[#e23b2e]">.</span>
           </Link>
-          <nav aria-label="Main" className="flex flex-1 flex-wrap items-center gap-1">
+          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+            Personal ledger
+          </p>
+          <nav aria-label="Main" className="mt-6 flex flex-1 flex-col gap-0.5">
             {NAV_ITEMS.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
                 end={item.end}
+                className={({ isActive }) => desktopNavClass(isActive)}
+              >
+                {item.label}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="border-t border-white/15 pt-4">
+            <p className="truncate text-[10px] text-white/45">{user?.email}</p>
+            <button
+              type="button"
+              onClick={() => void signOut()}
+              className="mt-2 w-full border-2 border-white/30 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.12em] text-white transition hover:border-white hover:bg-white hover:text-[#111]"
+            >
+              Sign out
+            </button>
+          </div>
+        </aside>
+
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b-2 border-[#111] bg-white px-4 py-3 md:px-6">
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setMenuOpen(true)}
+                aria-label="Open menu"
+                aria-expanded={menuOpen}
+                aria-controls="mobile-menu"
+                className="flex h-9 w-9 flex-col items-center justify-center gap-1 border-2 border-[#111] md:hidden"
+              >
+                <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
+                <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
+                <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
+              </button>
+              <Link to="/" className="text-lg font-black tracking-[-0.05em] text-[#111] md:hidden">
+                Fin<span className="text-[#e23b2e]">.</span>
+              </Link>
+              <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[#5f5f5f]">
+                Personal <span className="mx-2 text-[#e23b2e]">/</span>{" "}
+                <span className="text-[#111]">{current}</span>
+              </p>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="hidden max-w-[16rem] truncate text-[10px] font-medium text-[#5f5f5f] sm:block">
+                {user?.email}
+              </span>
+              <span
+                aria-hidden="true"
+                className="flex h-8 w-8 items-center justify-center border-2 border-[#111] bg-[#111] text-[10px] font-bold uppercase text-white"
+              >
+                {initial}
+              </span>
+            </div>
+          </header>
+
+          <main
+            id="main"
+            className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 md:px-6 md:py-8 md:pb-8"
+          >
+            <Outlet />
+          </main>
+        </div>
+      </div>
+
+      <nav
+        aria-label="Primary mobile"
+        className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t-2 border-[#111] bg-white md:hidden"
+      >
+        {NAV_ITEMS.filter((item) => PRIMARY_MOBILE.has(item.to)).map((item) => (
+          <NavLink
+            key={item.to}
+            to={item.to}
+            end={item.end}
+            className={({ isActive }) => mobileNavClass(isActive)}
+          >
+            {({ isActive }) => (
+              <>
+                <span
+                  aria-hidden="true"
+                  className={["h-1.5 w-1.5", isActive ? "bg-[#e23b2e]" : "bg-[#111]"].join(" ")}
+                />
+                {MOBILE_LABELS[item.to] ?? item.label}
+              </>
+            )}
+          </NavLink>
+        ))}
+      </nav>
+
+      {menuOpen ? (
+        <div
+          id="mobile-menu"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Menu"
+          className="fixed inset-0 z-50 flex flex-col bg-[#111] p-5 text-white md:hidden"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-2xl font-black tracking-[-0.05em]">
+              Fin<span className="text-[#e23b2e]">.</span>
+            </span>
+            <button
+              type="button"
+              onClick={() => setMenuOpen(false)}
+              className="border-2 border-white/30 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.12em] text-white transition hover:border-white hover:bg-white hover:text-[#111]"
+            >
+              Close
+            </button>
+          </div>
+          <nav aria-label="Mobile main" className="mt-6 flex-1 overflow-y-auto">
+            {NAV_ITEMS.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                end={item.end}
+                onClick={() => setMenuOpen(false)}
                 className={({ isActive }) =>
-                  `rounded-md px-3 py-1.5 text-sm font-medium transition ${
-                    isActive
-                      ? "bg-teal-700 text-white"
-                      : "text-slate-700 hover:bg-slate-100 hover:text-slate-900"
-                  }`
+                  [
+                    "block border-b border-white/10 py-3 text-sm font-semibold transition",
+                    isActive ? "text-[#e23b2e]" : "text-white/75 hover:text-white",
+                  ].join(" ")
                 }
               >
                 {item.label}
               </NavLink>
             ))}
           </nav>
-          <div className="flex items-center gap-2">
-            <span className="hidden max-w-[16rem] truncate text-sm text-slate-600 md:inline">
-              {user?.email}
-            </span>
-            <Button variant="secondary" onClick={() => void signOut()}>
-              Sign out
-            </Button>
-          </div>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-4 w-full border-2 border-white/30 px-3 py-3 text-[10px] font-bold uppercase tracking-[0.12em] text-white transition hover:border-white hover:bg-white hover:text-[#111]"
+          >
+            Sign out
+          </button>
         </div>
-      </header>
-      <main id="main" className="mx-auto max-w-6xl px-4 py-6 sm:py-8">
-        <Outlet />
-      </main>
-    </div>
+      ) : null}
+    </>
   );
 }

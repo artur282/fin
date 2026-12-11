@@ -20,6 +20,7 @@ built.
 - [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).
 - [x] Phase 7: optional AI gateway with encrypted per-user keys, grounded ask with citations and deterministic-first categorization (issue #17).
 - [x] Phase 1: reproducible 60-second local demo with real screenshots, measured evidence, six ADRs, two Spanish learning notes and a reviewer guide (issue #20; local only).
+- [x] Phase 1: Señal design system applied to the web client (desktop sidebar, mobile bottom nav/drawer, self-hosted Archivo) with reusable tokens for desktop/Android (issue #25).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next

@@ -187,7 +187,7 @@ export function SettingsPage() {
         >
           <Link
             to="/settings/ai"
-            className="inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800"
+            className="inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white"
           >
             Manage AI providers
           </Link>

@@ -1,24 +1,133 @@
 @import "tailwindcss";
 
+/* Self-hosted Archivo (variable). No third-party font requests. */
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 400 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url("/fonts/archivo-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 400 900;
+  font-stretch: 100%;
+  font-display: swap;
+  src: url("/fonts/archivo-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+/* Señal: white paper, black ink, one signal red. Flat, square, Swiss grid. */
 @theme {
-  --font-sans:
-    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial,
-    sans-serif;
+  --font-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-slate-50: #ffffff;
+  --color-slate-100: #f4f4f4;
+  --color-slate-200: #111111;
+  --color-slate-300: #111111;
+  --color-slate-400: #8a8a8a;
+  --color-slate-500: #6b6b6b;
+  --color-slate-600: #5f5f5f;
+  --color-slate-700: #111111;
+  --color-slate-800: #111111;
+  --color-slate-900: #111111;
+
+  --color-teal-50: #fff1ef;
+  --color-teal-100: #ffe0dc;
+  --color-teal-200: #e23b2e;
+  --color-teal-600: #c7261b;
+  --color-teal-700: #e23b2e;
+  --color-teal-800: #111111;
+
+  --color-emerald-100: #e2f0e7;
+  --color-emerald-700: #0a6b3d;
+  --color-emerald-800: #0a6b3d;
+
+  --color-red-50: #fff1ef;
+  --color-red-100: #ffe0dc;
+  --color-red-200: #e23b2e;
+  --color-red-400: #e23b2e;
+  --color-red-500: #c7261b;
+  --color-red-600: #c7261b;
+  --color-red-700: #c7261b;
+  --color-red-800: #111111;
+
+  --color-amber-50: #fdf6e7;
+  --color-amber-100: #f7e9cf;
+  --color-amber-200: #b36b00;
+  --color-amber-500: #b36b00;
+  --color-amber-700: #b36b00;
+  --color-amber-800: #b36b00;
+  --color-amber-900: #111111;
+
+  --radius: 0px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
+  --radius-lg: 0px;
+  --radius-xl: 0px;
+  --radius-2xl: 0px;
+  --radius-3xl: 0px;
+
+  --shadow-2xs: none;
+  --shadow-xs: none;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
+  --shadow-xl: none;
+  --shadow-2xl: none;
 }
 
 @layer base {
   html {
-    background-color: var(--color-slate-50);
-    color: var(--color-slate-900);
+    background-color: #ffffff;
+    color: #111111;
+    font-family: var(--font-sans);
   }
 
   body {
     min-height: 100vh;
+    background-color: #ffffff;
     -webkit-font-smoothing: antialiased;
   }
 
+  h1,
+  h2,
+  h3 {
+    letter-spacing: -0.03em;
+  }
+
+  ::selection {
+    background-color: #111111;
+    color: #ffffff;
+  }
+
   :focus-visible {
-    outline: 2px solid var(--color-teal-700);
+    outline: 2px solid #e23b2e;
     outline-offset: 2px;
+  }
+
+  input[type="checkbox"] {
+    accent-color: #e23b2e;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

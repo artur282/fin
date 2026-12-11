@@ -1,9 +1,9 @@
 import { clampPercent } from "../lib/progress";
 
 const TONE_CLASSES = {
-  teal: "bg-teal-600",
-  amber: "bg-amber-500",
-  red: "bg-red-600",
+  teal: "bg-[#111111]",
+  amber: "bg-[#b36b00]",
+  red: "bg-[#e23b2e]",
 } as const;
 
 export function ProgressBar({
@@ -24,11 +24,11 @@ export function ProgressBar({
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={Math.round(width)}
-      className="h-2 w-full overflow-hidden rounded-full bg-slate-100"
+      className="h-2 w-full overflow-hidden rounded-none bg-[#f4f4f4]"
     >
       <div
-        className={`h-full rounded-full transition-[width] ${TONE_CLASSES[tone]}`}
-        style={{ width: `${width}%` }}
+        className={["h-full rounded-none transition-[width]", TONE_CLASSES[tone]].join(" ")}
+        style={{ width: width + "%" }}
       />
     </div>
   );

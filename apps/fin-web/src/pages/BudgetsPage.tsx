@@ -171,7 +171,7 @@ export function BudgetsPage() {
       {notice ? (
         <p
           role="status"
-          className="mb-4 rounded-md border border-teal-200 bg-teal-50 px-3 py-2 text-sm text-teal-800"
+          className="mb-4 border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]"
         >
           {notice}
         </p>
@@ -196,7 +196,7 @@ export function BudgetsPage() {
                 return (
                   <div
                     key={status.budget_id}
-                    className="rounded-lg border border-slate-200 p-4"
+                    className="border-2 border-[#111] p-4"
                   >
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">

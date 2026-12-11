@@ -134,7 +134,7 @@ export function ReportsPage() {
             <>
               <div className="grid gap-4 sm:grid-cols-3">
                 <Card title="Income">
-                  <p className="text-2xl font-semibold tabular-nums text-teal-700">
+                  <p className="text-2xl font-semibold tabular-nums text-[#0a6b3d]">
                     {formatMinor(report.income_minor, report.currency)}
                   </p>
                 </Card>
@@ -146,7 +146,7 @@ export function ReportsPage() {
                 <Card title="Net">
                   <p
                     className={`text-2xl font-semibold tabular-nums ${
-                      report.net_minor < 0 ? "text-red-700" : "text-teal-700"
+                      report.net_minor < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]"
                     }`}
                   >
                     {formatMinor(report.net_minor, report.currency)}

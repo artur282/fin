@@ -22,7 +22,7 @@ screenshots in this commit are the only additions after it).
 | Metric | Value | How measured |
 |---|---|---|
 | Cold start | 5 s | `make demo-reset` printed 'Fin demo is ready in 5s' (database creation, migrations, seed, API and web healthy; dependencies already installed) |
-| Demo video | 58.96 s, 5.6 MB | `ffprobe docs/demo.webm` (5,881,225 bytes) |
+| Demo video | 58.92 s, 5.7 MB | `ffprobe docs/demo.webm` (5,884,762 bytes) |
 | Accounts | 2 | `select count(*) from accounts` on `fin_demo` |
 | Categories | 6 | `select count(*) from categories` |
 | Transactions | 36 | `select count(*) from transactions` |
@@ -37,22 +37,26 @@ to run twice (the second run reports that the user already exists).
 
 ## Screenshots
 
-All screenshots come from the seeded `fin_demo` database at a 1280x900 Playwright
-viewport, with real API data. `transactions.png` is the viewport; the rest are
-full-page captures.
+All screenshots come from the seeded `fin_demo` database with real API data. The
+desktop captures use a 1280x900 Playwright viewport; `transactions.png` is the
+viewport and the rest are full-page. The mobile captures use a 390x844 viewport.
+Archivo is self-hosted from `public/fonts/`; the app makes no third-party font
+requests (verified in Playwright).
 
 | File | Dimensions | Size |
 |---|---|---|
-| `dashboard.png` | 1280x1267 | 151 KiB |
-| `transactions.png` | 1280x900 | 103 KiB |
-| `subscriptions.png` | 1280x900 | 56 KiB |
-| `budgets.png` | 1280x900 | 93 KiB |
-| `goals.png` | 1280x900 | 74 KiB |
-| `reports.png` | 1280x1118 | 119 KiB |
-| `forecast.png` | 1280x1568 | 145 KiB |
-| `imports.png` | 1280x1335 | 138 KiB |
-| `ask.png` | 1280x1000 | 86 KiB |
-| `ai-settings.png` | 1280x1061 | 101 KiB |
+| `dashboard.png` | 1280x1221 | 127 KiB |
+| `transactions.png` | 1280x900 | 89 KiB |
+| `subscriptions.png` | 1280x900 | 50 KiB |
+| `budgets.png` | 1280x900 | 71 KiB |
+| `goals.png` | 1280x900 | 59 KiB |
+| `reports.png` | 1280x1062 | 94 KiB |
+| `forecast.png` | 1280x1511 | 123 KiB |
+| `imports.png` | 1280x1278 | 100 KiB |
+| `ask.png` | 1280x961 | 69 KiB |
+| `ai-settings.png` | 1280x1011 | 78 KiB |
+| `mobile-dashboard.png` | 390x844 | 38 KiB |
+| `mobile-drawer.png` | 390x844 | 18 KiB |
 
 The screenshots show the numbers that the API returned at capture time: the
 dashboard net cashflow is **€14,865.06** from **36 transactions**; the December

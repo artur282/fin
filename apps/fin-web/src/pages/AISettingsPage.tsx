@@ -54,7 +54,7 @@ function ProviderCard({
   const label = providerLabel(provider.provider);
 
   return (
-    <li className="rounded-lg border border-slate-200 p-3 sm:p-4">
+    <li className="border-2 border-[#111] p-3 sm:p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
@@ -85,7 +85,7 @@ function ProviderCard({
             <p
               role="status"
               className={`mt-1 text-xs font-medium ${
-                testResult.ok ? "text-teal-800" : "text-red-700"
+                testResult.ok ? "text-[#0a6b3d]" : "text-[#c7261b]"
               }`}
             >
               {testResult.message}
@@ -251,7 +251,7 @@ export function AISettingsPage() {
         title="AI settings"
         description="Configure the providers used by Ask. Keys are encrypted on the server and never returned."
         actions={
-          <Link to="/settings" className="text-sm font-medium text-teal-700 hover:underline">
+          <Link to="/settings" className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]">
             Back to settings
           </Link>
         }
@@ -430,7 +430,7 @@ export function AISettingsPage() {
                 requestId={formError?.requestId}
               />
               {savedMessage ? (
-                <p role="status" className="text-sm font-medium text-teal-800">
+                <p role="status" className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]">
                   {savedMessage}
                 </p>
               ) : null}

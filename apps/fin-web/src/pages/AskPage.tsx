@@ -20,7 +20,7 @@ import { useAIStatus } from "../lib/queries";
 import type { AIAskResponse, Transaction } from "../lib/types";
 
 const linkButtonClass =
-  "inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
 
 function CitedTransactionRow({ transaction }: { transaction: Transaction }) {
   return (
@@ -40,7 +40,7 @@ function CitedTransactionRow({ transaction }: { transaction: Transaction }) {
       </td>
       <td
         className={`whitespace-nowrap py-2 pl-4 text-right font-medium tabular-nums ${
-          transaction.amount_minor < 0 ? "text-red-700" : "text-teal-700"
+          transaction.amount_minor < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]"
         }`}
       >
         {formatMinor(transaction.amount_minor, transaction.currency)}
@@ -112,7 +112,7 @@ function AnswerCard({ answer }: { answer: AIAskResponse }) {
             <ul className="mt-2 flex flex-wrap gap-2">
               {answer.citations.aggregate_ids.map((aggregateId) => (
                 <li key={aggregateId}>
-                  <code className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
+                  <code className="bg-[#f4f4f4] px-2 py-0.5 font-mono text-[10px] text-[#111]">
                     {aggregateId}
                   </code>
                 </li>

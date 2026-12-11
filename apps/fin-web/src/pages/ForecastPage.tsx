@@ -53,7 +53,7 @@ function monthRows(months: readonly ForecastMonth[], currency: string) {
           {months.map((month) => (
             <tr key={month.month}>
               <td className="py-2 pr-4 text-slate-700">{monthLabel(month.month)}</td>
-              <td className="py-2 pr-4 text-right tabular-nums text-teal-700">
+              <td className="py-2 pr-4 text-right tabular-nums text-[#0a6b3d]">
                 {formatMinor(month.expected_income_minor, currency)}
               </td>
               <td className="py-2 pr-4 text-right tabular-nums text-red-700">
@@ -61,7 +61,7 @@ function monthRows(months: readonly ForecastMonth[], currency: string) {
               </td>
               <td
                 className={`py-2 pr-4 text-right font-medium tabular-nums ${
-                  month.expected_net_minor < 0 ? "text-red-700" : "text-teal-700"
+                  month.expected_net_minor < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]"
                 }`}
               >
                 {formatMinor(month.expected_net_minor, currency)}
@@ -122,7 +122,7 @@ export function ForecastPage() {
 
       {forecast ? (
         <div className="space-y-4">
-          <div className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700">
+          <div className="border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#5f5f5f]">
             <p>
               Method: {forecast.method.replace(/_/g, " ")} · Based on{" "}
               {forecast.based_on_months} month

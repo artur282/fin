@@ -28,7 +28,7 @@ const CashflowChart = lazy(() =>
 );
 
 const linkButtonClass =
-  "inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -109,7 +109,7 @@ export function DashboardPage() {
           {otherCurrencyCount > 0 ? (
             <p
               role="note"
-              className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-700"
+              className="border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#5f5f5f]"
             >
               {otherCurrencyCount} transaction{otherCurrencyCount === 1 ? "" : "s"} in other
               currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow. FX
@@ -140,7 +140,7 @@ export function DashboardPage() {
                 <>
                   <p
                     className={`text-3xl font-semibold tabular-nums ${
-                      netMinor < 0 ? "text-red-700" : "text-teal-700"
+                      netMinor < 0 ? "text-[#c7261b]" : "text-[#0a6b3d]"
                     }`}
                   >
                     {formatMinor(netMinor, currency)}
@@ -170,7 +170,7 @@ export function DashboardPage() {
               title="Accounts"
               description="Opening balance plus real transactions."
               actions={
-                <Link className="text-sm font-medium text-teal-700 underline" to="/accounts">
+                <Link className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/accounts">
                   Manage
                 </Link>
               }
@@ -212,7 +212,7 @@ export function DashboardPage() {
               title="Latest transactions"
               description="The 10 most recent transactions."
               actions={
-                <Link className="text-sm font-medium text-teal-700 underline" to="/transactions">
+                <Link className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/transactions">
                   View all
                 </Link>
               }
