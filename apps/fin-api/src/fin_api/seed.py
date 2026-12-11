@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.config import Settings
 from fin_api.db import Database
-from fin_api.models import User
+from fin_api.models import AIProvider, User
 from fin_api.mutations import apply_mutation
 from fin_api.security import hash_password
 
@@ -256,6 +256,16 @@ async def seed_demo_data(
                     "status": "confirmed",
                     "confidence": 100,
                 },
+            )
+
+            # The mock provider makes /ask usable in a fresh demo without a key.
+            session.add(
+                AIProvider(
+                    user_id=user.id,
+                    provider="mock",
+                    model="mock-1",
+                    enabled=True,
+                )
             )
             await session.commit()
             return True

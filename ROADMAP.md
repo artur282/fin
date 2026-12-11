@@ -19,6 +19,7 @@ built.
 - [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
 - [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).
 - [x] Phase 7: optional AI gateway with encrypted per-user keys, grounded ask with citations and deterministic-first categorization (issue #17).
+- [x] Phase 1: reproducible 60-second local demo with real screenshots, measured evidence, six ADRs, two Spanish learning notes and a reviewer guide (issue #20; local only).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
@@ -32,7 +33,8 @@ built.
 - [ ] AI master-key rotation, embeddings, OCR and per-request cost caps.
 - [ ] Receipt OCR.
 - [ ] Signed desktop packages and an Android release.
-- [ ] Public demo with seeded data.
+- [ ] Hosted public demo (requires the VPS deployment in #14).
+- [ ] Commit-order-safe sync change log (issue #24).
 
 ## Out of scope for v1
 

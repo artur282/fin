@@ -95,6 +95,37 @@ Full check (py-core + API + CLI + web):
 make check
 ```
 
+## Demo
+
+From a clean checkout with dependencies installed:
+
+```bash
+make install
+make web-install
+make demo-reset
+```
+
+The demo drops and recreates a disposable `fin_demo` database, seeds deterministic
+data and serves the web at <http://127.0.0.1:5173> and the API docs at
+<http://127.0.0.1:8000/docs>. Log in with `demo@example.com` / `demo-password-123`.
+The [60-second tour](docs/demo.md) walks through every screen; the measured numbers
+are in [docs/evidence.md](docs/evidence.md). A recorded run is in
+[`docs/demo.webm`](docs/demo.webm) (58.96 s, 5.6 MB).
+
+## Screenshots
+
+| Dashboard | Monthly report |
+|---|---|
+| ![Dashboard](docs/screenshots/dashboard.png) | ![Monthly report](docs/screenshots/reports.png) |
+
+| Imports preview | Ask (mock provider) |
+|---|---|
+| ![Imports](docs/screenshots/imports.png) | ![Ask](docs/screenshots/ask.png) |
+
+More screens in [docs/screenshots/](docs/screenshots/): transactions, subscriptions,
+budgets, goals, forecast and AI settings. See the
+[reviewer guide](docs/reviewer-guide.md).
+
 Deployment stack:
 
 ```bash
@@ -116,6 +147,13 @@ The complete working plan lives in [`docs/plans/`](docs/plans/):
 - [`portfolio-2027.md`](docs/plans/portfolio-2027.md) — the two-product portfolio and the market evidence.
 - [`IMPLEMENTATION-NOTE.md`](docs/plans/IMPLEMENTATION-NOTE.md) — why this repository is standalone and where the shared core lives.
 
+Project documentation:
+
+- [`docs/demo.md`](docs/demo.md) — the 60-second tour and the seeded numbers.
+- [`docs/evidence.md`](docs/evidence.md) — measured tests, CI, seed counts and screenshots.
+- [`docs/reviewer-guide.md`](docs/reviewer-guide.md) — a ten-minute review path.
+- [`docs/learning/`](docs/learning/) — two Spanish notes on server-authoritative sync and integer money.
+
 Architecture decisions live in [`docs/decisions/`](docs/decisions/).
 
 ## Architecture
@@ -125,7 +163,7 @@ Architecture decisions live in [`docs/decisions/`](docs/decisions/).
     Web PWA (React/TypeScript) ──────────────────┘             │
                                                               ├── change log (sync)
                                                               ├── AI gateway (optional)
-                                                              ├── MCP server (later)
+                                                              ├── MCP stdio proxy (fin mcp)
                                                               └── Caddy + Docker Compose on a VPS
 
 Sync is server-authoritative: every mutation is appended to a change log, `push` is idempotent by `mutation_id`, `pull` uses a monotonic cursor, and a stale `base_version` produces a visible conflict. It is not a CRDT: finance needs auditability and deterministic resolution.
@@ -139,7 +177,9 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
       deploy/fin/             Docker Compose, Caddyfile, backup script
       packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
       docs/plans/             Complete product and platform plan
-      docs/decisions/         Architecture decision records
+      docs/decisions/         Architecture decision records 0001-0006
+      docs/learning/          Two Spanish learning notes
+      docs/screenshots/       Real seeded screenshots used by the README
       odd/tasks/              Implementation tracking for the active feature
       .github/                CI, release, Dependabot and issue/PR templates
       ROADMAP.md              Now / Next / Later
@@ -167,7 +207,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## CI and releases
 
-- Every push and pull request to `main` runs three jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build) and fin-web (typecheck, Vitest, build).
+- Every push and pull request to `main` runs five jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build) and workflow-lint.
 - Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
@@ -184,6 +224,8 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 ## Limitations
 
 - Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop/Android clients are not built yet.
+- The 60-second demo is local and seeded; there is no hosted demo.
+- CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
 - No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.

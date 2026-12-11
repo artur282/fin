@@ -1,4 +1,4 @@
-.PHONY: install test lint format type check build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check db-up db-down
+.PHONY: install test lint format type check build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check db-up db-down demo demo-reset
 
 install: core-install api-install cli-install
 	@echo "install complete"
@@ -51,6 +51,12 @@ db-up:
 
 db-down:
 	./scripts/test-db.sh stop
+
+demo:
+	./scripts/demo.sh
+
+demo-reset:
+	./scripts/demo.sh --reset
 
 test: core-test api-test
 	@echo "tests passed"
