@@ -42,6 +42,69 @@ jobs:
       - name: Build
         run: python -m build
 
+  api:
+    name: Fin API (lint, type, test, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/fin-api
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: fin
+          POSTGRES_PASSWORD: fin
+          POSTGRES_DB: fin_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fin -d fin_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FIN_TEST_DATABASE_URL: postgresql+asyncpg://fin:fin@127.0.0.1:5432/fin_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: Install
+        run: uv sync --frozen --extra dev
+      - name: Ruff
+        run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Mypy
+        run: uv run mypy src
+      - name: Pytest
+        run: uv run pytest -q
+      - name: Build
+        run: uv run python -m build
+
+  web:
+    name: Fin web (typecheck, test, build)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/fin-web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: apps/fin-web/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm run test
+      - name: Build
+        run: npm run build
+
   workflow-lint:
     name: Workflow YAML
     runs-on: ubuntu-24.04

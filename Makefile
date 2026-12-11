@@ -31,7 +31,7 @@ web-install:
 > cd apps/fin-web && npm ci
 
 web-check:
-> cd apps/fin-web && npm run typecheck && npm run build
+> cd apps/fin-web && npm run typecheck && npm run test && npm run build
 
 db-up:
 > ./scripts/test-db.sh start
@@ -49,7 +49,7 @@ format:
 type:
 > cd apps/fin-api && uv run mypy src
 
-check: core-check api-check
+check: core-check api-check web-check
 > @echo "all checks passed"
 
 build:
