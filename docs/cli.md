@@ -37,8 +37,8 @@ keyring. Tokens are never printed, including with `--json`.
 | `--json` | Print the raw API JSON (stable for scripts). Never includes tokens. |
 | `--api-url` | API base URL; overrides the saved URL and `FIN_CLI_API_URL`. |
 | `--no-ai` | Never call an AI provider. The deterministic commands are unaffected. |
-| `--provider` | AI provider name, reserved for the AI gateway (#17). |
-| `--model` | AI model name, reserved for the AI gateway (#17). |
+| `--provider` | AI provider name for `fin ask`; resolved to the configured provider id. |
+| `--model` | AI model override for `fin ask`. |
 
 ## Commands
 
@@ -53,9 +53,32 @@ keyring. Tokens are never printed, including with `--json`.
 | `fin import FILE --account ID [--preview] [--commit]` | CSV or PDF preview/commit with mapping flags. |
 | `fin import --import-id ID --commit` | Commit an existing preview. |
 | `fin sync` | Bootstrap snapshot counts and `last_seq` (the CLI is stateless). |
-| `fin providers list` | Configured AI providers (none until #17). |
-| `fin ask QUESTION` | Exit 3 until the AI gateway exists. |
+| `fin providers list` | Configured AI providers with ids, models, enabled state and last error. |
+| `fin providers add PROVIDER --model MODEL [--api-key KEY] [--base-url URL]` | Store a provider configuration. The key is prompted hidden when omitted and is never printed; `mock` needs no key. |
+| `fin providers test ID` | Probe one provider and print the result. |
+| `fin providers remove ID` | Delete a provider configuration (no confirmation prompt; adding it again restores it). |
+| `fin ask QUESTION` | Ask a question grounded in your data; shows citations, provider/model and the context summary. |
+| `fin categorize TRANSACTION_ID [--apply]` | Suggest a category from history, description or AI; `--apply` writes it. |
 | `fin mcp [--allow-write] [--yes]` | Start the MCP stdio server. |
+
+### AI gateway
+
+`fin ask` and `fin categorize` call the server-side AI gateway. The API builds a
+bounded context from your real data; the model never writes SQL. Answers cite
+transaction ids and aggregate ids, and an answer the context cannot support is
+marked "Insufficient data". `--no-ai` and a missing provider both exit 3.
+
+Provider keys are encrypted by the API with `FIN_MASTER_KEY`. The CLI sends a key
+only when adding or rotating a provider (prompted hidden when `--api-key` is
+omitted) and never prints it. `--json` returns the raw payload, which never
+contains a key either.
+
+```bash
+fin providers add mock --model mock-1
+fin --provider mock ask "how much did I spend?"
+fin categorize <transaction-id>
+fin categorize <transaction-id> --apply
+```
 
 ### Import mapping
 

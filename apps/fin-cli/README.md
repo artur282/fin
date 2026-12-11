@@ -37,11 +37,19 @@ fin import --import-id <id> --commit
 fin sync
 fin mcp --allow-write
 fin providers list
+fin providers add openai --model gpt-4.1-mini
+fin providers test <id>
+fin providers remove <id>
 fin ask "how much did I spend?"
+fin categorize <transaction-id> --apply
 ```
 
 Every command accepts `--json`. The global flags are `--api-url`, `--no-ai`,
 `--provider` and `--model`.
+
+AI is optional. `fin ask` and `fin categorize` need a configured provider;
+`--no-ai` or a missing provider exits 3. Provider keys are prompted hidden when
+`--api-key` is omitted and are never printed, including with `--json`.
 
 ## Exit codes
 

@@ -61,14 +61,20 @@ def _app(
     secret_store = store if store is not None else _store()
 
     @app.callback()
-    def root(ctx: typer.Context, json_output: bool = typer.Option(False, "--json")) -> None:
+    def root(
+        ctx: typer.Context,
+        json_output: bool = typer.Option(False, "--json"),
+        no_ai: bool = typer.Option(False, "--no-ai"),
+        provider: str | None = typer.Option(None, "--provider"),
+        model: str | None = typer.Option(None, "--model"),
+    ) -> None:
         auth = AuthSession(secret_store)
         ctx.obj = CliContext(
             api_url=API_URL,
             json_output=json_output,
-            no_ai=False,
-            provider=None,
-            model=None,
+            no_ai=no_ai,
+            provider=provider,
+            model=model,
             auth=auth,
             client=ApiClient(API_URL, auth, transport=httpx.MockTransport(handler)),
         )
@@ -632,36 +638,336 @@ def test_sync_reports_counts_and_last_seq() -> None:
     assert json.loads(machine.output) == BOOTSTRAP
 
 
-def test_providers_list_reports_empty() -> None:
-    human = RUNNER.invoke(_app({}, []), ["providers", "list"])
-    assert human.exit_code == 0, human.output
-    assert "No providers configured; the AI gateway is not implemented yet." in human.output
+PROVIDER = {
+    "id": "11111111-1111-1111-1111-111111111111",
+    "provider": "openai",
+    "model": "gpt-4.1-mini",
+    "base_url": "https://api.openai.com/v1",
+    "enabled": True,
+    "last_used_at": "2026-12-10T09:30:00+00:00",
+    "last_error": None,
+    "created_at": "2026-12-01T08:00:00+00:00",
+    "updated_at": "2026-12-10T09:30:00+00:00",
+}
 
-    machine = RUNNER.invoke(_app({}, []), ["--json", "providers", "list"])
-    assert machine.exit_code == 0, machine.output
-    assert json.loads(machine.output) == {"providers": []}
+MOCK_PROVIDER = {
+    "id": "22222222-2222-2222-2222-222222222222",
+    "provider": "mock",
+    "model": "mock-1",
+    "base_url": None,
+    "enabled": True,
+    "last_used_at": None,
+    "last_error": None,
+    "created_at": "2026-12-01T08:00:00+00:00",
+    "updated_at": "2026-12-01T08:00:00+00:00",
+}
+
+CITED_TRANSACTION = {
+    "id": "t-1",
+    "account_id": "acc-1",
+    "date": "2026-12-02",
+    "amount_minor": -1250,
+    "currency": "EUR",
+    "counterparty": "Cafe Central",
+    "description": None,
+    "category_id": None,
+    "notes": None,
+    "source": "manual",
+    "external_id": None,
+    "version": 1,
+    "created_at": "2026-12-02T10:00:00+00:00",
+    "updated_at": "2026-12-02T10:00:00+00:00",
+}
+
+ASK_RESPONSE = {
+    "answer": "(mock) How much did I spend?",
+    "insufficient_data": False,
+    "citations": {"transaction_ids": ["t-1"], "aggregate_ids": ["month.net"]},
+    "cited_transactions": [CITED_TRANSACTION],
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {"input_tokens": 5, "output_tokens": 6, "total_tokens": 11},
+    "context_summary": "accounts=1, categories=2, transactions=20, forecasts=6",
+}
+
+INSUFFICIENT_RESPONSE = {
+    "answer": "I don't have enough data in your records to answer that.",
+    "insufficient_data": True,
+    "citations": {"transaction_ids": [], "aggregate_ids": []},
+    "cited_transactions": [],
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {"input_tokens": 4, "output_tokens": 8, "total_tokens": 12},
+    "context_summary": "accounts=0, categories=2, transactions=0, forecasts=6",
+}
+
+CATEGORIZE = {
+    "transaction_id": "t-1",
+    "category_id": "c-1",
+    "category_name": "Groceries",
+    "confidence": 99,
+    "source": "history",
+    "applied": False,
+}
+
+CATEGORIZE_APPLIED = {**CATEGORIZE, "applied": True}
 
 
-def test_providers_add_is_unavailable() -> None:
+def test_ask_human_shows_answer_citations_and_context() -> None:
     calls: list[httpx.Request] = []
-    app = _app({}, calls)
-
-    result = RUNNER.invoke(app, ["providers", "add", "openai"])
-
-    assert result.exit_code == 3
-    assert calls == []
-    assert "issue #17" in result.output
-
-
-def test_ask_returns_ai_unavailable() -> None:
-    calls: list[httpx.Request] = []
-    app = _app({}, calls)
+    app = _app({("POST", "/v1/ai/ask"): ASK_RESPONSE}, calls)
 
     result = RUNNER.invoke(app, ["ask", "How much did I spend?"])
 
+    assert result.exit_code == 0, result.output
+    assert _json_body(calls[0]) == {"question": "How much did I spend?"}
+    assert "(mock) How much did I spend?" in result.output
+    assert "t-1" in result.output
+    assert "2026-12-02" in result.output
+    assert "-12.50 EUR" in result.output
+    assert "month.net" in result.output
+    assert "Provider: mock (mock-1)" in result.output
+    assert "accounts=1, categories=2, transactions=20, forecasts=6" in result.output
+
+
+def test_ask_json_passes_the_payload_through() -> None:
+    app = _app({("POST", "/v1/ai/ask"): ASK_RESPONSE}, [])
+
+    result = RUNNER.invoke(app, ["--json", "ask", "How much did I spend?"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == ASK_RESPONSE
+
+
+def test_ask_marks_an_insufficient_answer() -> None:
+    app = _app({("POST", "/v1/ai/ask"): INSUFFICIENT_RESPONSE}, [])
+
+    result = RUNNER.invoke(app, ["ask", "What is my tax rate?"])
+
+    assert result.exit_code == 0, result.output
+    assert "Insufficient data" in result.output
+
+
+def test_ask_sends_the_provider_id_and_model_from_the_global_flags() -> None:
+    calls: list[httpx.Request] = []
+    app = _app(
+        {
+            ("GET", "/v1/ai/providers"): [PROVIDER],
+            ("POST", "/v1/ai/ask"): ASK_RESPONSE,
+        },
+        calls,
+    )
+
+    result = RUNNER.invoke(
+        app,
+        [
+            "--json",
+            "--provider",
+            "openai",
+            "--model",
+            "gpt-4.1",
+            "ask",
+            "Where did my money go?",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert [(call.method, call.url.path) for call in calls] == [
+        ("GET", "/v1/ai/providers"),
+        ("POST", "/v1/ai/ask"),
+    ]
+    assert _json_body(calls[1]) == {
+        "question": "Where did my money go?",
+        "provider_id": PROVIDER["id"],
+        "model": "gpt-4.1",
+    }
+
+
+def test_ask_with_an_unknown_provider_exits_3() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("GET", "/v1/ai/providers"): [PROVIDER]}, calls)
+
+    result = RUNNER.invoke(app, ["--provider", "gemini", "ask", "hello"])
+
+    assert result.exit_code == 3
+    assert "gemini" in result.output
+    assert [(call.method, call.url.path) for call in calls] == [("GET", "/v1/ai/providers")]
+
+
+def test_ask_with_no_ai_exits_3_without_calling_the_api() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({}, calls)
+
+    result = RUNNER.invoke(app, ["--no-ai", "ask", "How much did I spend?"])
+
     assert result.exit_code == 3
     assert calls == []
-    assert "the AI gateway is not available yet (issue #17)" in result.output
+    assert "--no-ai" in result.output
+
+
+def test_ask_503_maps_to_exit_3() -> None:
+    failure = httpx.Response(
+        503,
+        json={"error": {"code": "ai_unavailable", "message": "no AI provider is configured"}},
+    )
+
+    human = RUNNER.invoke(_app({("POST", "/v1/ai/ask"): failure}, []), ["ask", "hello"])
+    assert human.exit_code == 3, human.output
+    assert "no AI provider is configured" in human.output
+
+    machine = RUNNER.invoke(_app({("POST", "/v1/ai/ask"): failure}, []), ["--json", "ask", "hello"])
+    assert machine.exit_code == 3, machine.output
+    error = json.loads(machine.output)["error"]
+    assert error["code"] == "ai_unavailable"
+    assert error["exit_code"] == 3
+
+
+def test_providers_list_table_and_json() -> None:
+    human = RUNNER.invoke(
+        _app({("GET", "/v1/ai/providers"): [PROVIDER]}, []), ["providers", "list"]
+    )
+    assert human.exit_code == 0, human.output
+    assert "openai" in human.output
+    assert "gpt-4.1-mini" in human.output
+    assert "yes" in human.output
+    assert "2026-12-10" in human.output
+    assert "09:30" in human.output
+
+    machine = RUNNER.invoke(
+        _app({("GET", "/v1/ai/providers"): [PROVIDER]}, []), ["--json", "providers", "list"]
+    )
+    assert machine.exit_code == 0, machine.output
+    assert json.loads(machine.output) == [PROVIDER]
+
+
+def test_providers_list_reports_no_providers() -> None:
+    human = RUNNER.invoke(_app({("GET", "/v1/ai/providers"): []}, []), ["providers", "list"])
+    assert human.exit_code == 0, human.output
+    assert "AI providers" in human.output
+
+    machine = RUNNER.invoke(
+        _app({("GET", "/v1/ai/providers"): []}, []), ["--json", "providers", "list"]
+    )
+    assert machine.exit_code == 0, machine.output
+    assert json.loads(machine.output) == []
+
+
+def test_providers_add_sends_the_key_and_never_prints_it() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/providers"): PROVIDER}, calls)
+
+    result = RUNNER.invoke(
+        app,
+        [
+            "providers",
+            "add",
+            "openai",
+            "--model",
+            "gpt-4.1-mini",
+            "--api-key",
+            "sk-super-secret",
+            "--base-url",
+            "https://api.openai.com/v1",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "sk-super-secret" not in result.output
+    assert "Provider stored: openai (gpt-4.1-mini)" in result.output
+    assert _json_body(calls[0]) == {
+        "provider": "openai",
+        "model": "gpt-4.1-mini",
+        "api_key": "sk-super-secret",
+        "base_url": "https://api.openai.com/v1",
+    }
+
+
+def test_providers_add_prompts_hidden_for_the_key() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/providers"): PROVIDER}, calls)
+
+    result = RUNNER.invoke(
+        app,
+        ["providers", "add", "openai", "--model", "gpt-4.1-mini"],
+        input="sk-prompted\n",
+    )
+
+    assert result.exit_code == 0, result.output
+    assert "sk-prompted" not in result.output
+    assert _json_body(calls[0])["api_key"] == "sk-prompted"
+
+
+def test_providers_add_mock_needs_no_key() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/providers"): MOCK_PROVIDER}, calls)
+
+    result = RUNNER.invoke(app, ["providers", "add", "mock", "--model", "mock-1"])
+
+    assert result.exit_code == 0, result.output
+    assert _json_body(calls[0]) == {"provider": "mock", "model": "mock-1"}
+
+
+def test_providers_test_reports_the_probe() -> None:
+    probe = {"provider": "openai", "ok": True, "message": "1 model available"}
+    calls: list[httpx.Request] = []
+    path = f"/v1/ai/providers/{PROVIDER['id']}/test"
+    app = _app({("POST", path): probe}, calls)
+
+    result = RUNNER.invoke(app, ["providers", "test", PROVIDER["id"]])
+
+    assert result.exit_code == 0, result.output
+    assert "openai test: ok" in result.output
+    assert "1 model available" in result.output
+    assert [(call.method, call.url.path) for call in calls] == [("POST", path)]
+
+
+def test_providers_remove_deletes_without_a_prompt() -> None:
+    calls: list[httpx.Request] = []
+    path = f"/v1/ai/providers/{PROVIDER['id']}"
+    app = _app({("DELETE", path): httpx.Response(204)}, calls)
+
+    result = RUNNER.invoke(app, ["providers", "remove", PROVIDER["id"]])
+
+    assert result.exit_code == 0, result.output
+    assert "removed" in result.output
+    assert [(call.method, call.url.path) for call in calls] == [("DELETE", path)]
+
+    machine = RUNNER.invoke(
+        _app({("DELETE", path): httpx.Response(204)}, []),
+        ["--json", "providers", "remove", PROVIDER["id"]],
+    )
+    assert machine.exit_code == 0, machine.output
+    assert json.loads(machine.output) == {"ok": True}
+
+
+def test_categorize_shows_the_suggestion_without_applying() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/categorize"): CATEGORIZE}, calls)
+
+    result = RUNNER.invoke(app, ["categorize", "t-1"])
+
+    assert result.exit_code == 0, result.output
+    assert _json_body(calls[0]) == {"transaction_id": "t-1", "apply": False}
+    assert "Category: Groceries (history, 99%)" in result.output
+    assert "not applied" in result.output.lower()
+
+
+def test_categorize_apply_sends_apply_and_passes_json_through() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/categorize"): CATEGORIZE_APPLIED}, calls)
+
+    result = RUNNER.invoke(app, ["--json", "categorize", "t-1", "--apply"])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == CATEGORIZE_APPLIED
+    assert _json_body(calls[0]) == {"transaction_id": "t-1", "apply": True}
+
+    human = RUNNER.invoke(
+        _app({("POST", "/v1/ai/categorize"): CATEGORIZE_APPLIED}, []),
+        ["categorize", "t-1", "--apply"],
+    )
+    assert human.exit_code == 0, human.output
+    assert "Applied." in human.output
 
 
 # --- error handling and exit codes -----------------------------------------

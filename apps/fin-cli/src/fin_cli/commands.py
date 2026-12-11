@@ -72,16 +72,18 @@ def _errors(ctx: typer.Context) -> Iterator[CliContext]:
     try:
         yield cli
     except ApiError as exc:
+        # A 503 from the AI gateway means "AI unavailable", not a server fault.
+        exit_code = EXIT_AI_UNAVAILABLE if exc.status == 503 else exc.exit_code
         _report_error(
             cli,
             exc.message,
-            exit_code=exc.exit_code,
+            exit_code=exit_code,
             code=exc.code,
             status=exc.status,
             request_id=exc.request_id,
             details=exc.details,
         )
-        raise typer.Exit(exc.exit_code) from exc
+        raise typer.Exit(exit_code) from exc
     except httpx.RequestError as exc:
         _report_error(
             cli,
@@ -583,40 +585,183 @@ def sync(ctx: typer.Context) -> None:
         )
 
 
+def _format_moment(value: Any) -> str:
+    """Render an API timestamp for a table; '-' when the field is null."""
+
+    if not value:
+        return "-"
+    return str(value).replace("T", " ")[:16]
+
+
+def _provider_id_by_name(cli: CliContext, name: str) -> str:
+    """Resolve the global --provider name to the configured provider id."""
+
+    providers = cli.client.request("GET", "/v1/ai/providers")
+    for row in providers:
+        if str(row.get("provider", "")) == name:
+            return str(row.get("id", ""))
+    raise CliError(
+        f"no AI provider named {name!r} is configured; run 'fin providers list'",
+        exit_code=EXIT_AI_UNAVAILABLE,
+    )
+
+
 def list_providers(ctx: typer.Context) -> None:
-    """List configured AI providers (none until the gateway ships)."""
+    """List the configured AI providers; keys are never part of the payload."""
 
     with _errors(ctx) as cli:
+        data = cli.client.request("GET", "/v1/ai/providers")
         if cli.json_output:
-            emit_json({"providers": []})
+            emit_json(data)
             return
-        typer.echo("No providers configured; the AI gateway is not implemented yet.")
+        rows = [
+            (
+                str(row.get("id", "")),
+                str(row.get("provider", "")),
+                str(row.get("model", "")),
+                "yes" if row.get("enabled") else "no",
+                _format_moment(row.get("last_used_at")),
+                str(row.get("last_error") or "-"),
+            )
+            for row in data
+        ]
+        render_table(
+            "AI providers",
+            ["ID", "Provider", "Model", "Enabled", "Last used", "Last error"],
+            rows,
+        )
 
 
 def add_provider(
     ctx: typer.Context,
-    name: str = typer.Argument(..., help="Provider name, for example openai."),
+    provider: str = typer.Argument(
+        ..., help="Provider name: mock, openai, anthropic, gemini, openrouter, ..."
+    ),
+    model: str = typer.Option(..., "--model", help="Model name for this provider."),
+    api_key: str | None = typer.Option(
+        None,
+        "--api-key",
+        help="API key; prompted hidden when omitted. Not used by the mock provider.",
+    ),
+    base_url: str | None = typer.Option(None, "--base-url", help="Override the provider base URL."),
 ) -> None:
-    """Configure an AI provider; unavailable until issue #17 ships."""
+    """Store an AI provider configuration. The key is never printed."""
 
-    with _errors(ctx):
-        raise CliError(
-            f"cannot add provider {name!r}: the AI gateway is not available yet (issue #17)",
-            exit_code=EXIT_AI_UNAVAILABLE,
+    with _errors(ctx) as cli:
+        body: dict[str, Any] = {"provider": provider, "model": model}
+        if provider != "mock":
+            body["api_key"] = (
+                api_key if api_key is not None else typer.prompt("API key", hide_input=True)
+            )
+        if base_url is not None:
+            body["base_url"] = base_url
+        data = cli.client.request("POST", "/v1/ai/providers", json=body)
+        if cli.json_output:
+            emit_json(data)
+            return
+        typer.echo(
+            f"Provider stored: {data.get('provider', provider)} ({data.get('model', model)})"
         )
+        typer.echo(f"ID: {data.get('id', '')}")
+
+
+def test_provider(
+    ctx: typer.Context,
+    provider_id: str = typer.Argument(..., help="Provider id from 'fin providers list'."),
+) -> None:
+    """Probe one configured provider and print the result."""
+
+    with _errors(ctx) as cli:
+        data = cli.client.request("POST", f"/v1/ai/providers/{provider_id}/test")
+        if cli.json_output:
+            emit_json(data)
+            return
+        state = "ok" if data.get("ok") else "failed"
+        typer.echo(f"{data.get('provider', '')} test: {state}")
+        typer.echo(str(data.get("message", "")))
+
+
+def remove_provider(
+    ctx: typer.Context,
+    provider_id: str = typer.Argument(..., help="Provider id from 'fin providers list'."),
+) -> None:
+    """Delete a provider configuration; adding it again restores it."""
+
+    with _errors(ctx) as cli:
+        cli.client.request("DELETE", f"/v1/ai/providers/{provider_id}")
+        if cli.json_output:
+            emit_json({"ok": True})
+            return
+        typer.echo(f"Provider {provider_id} removed.")
 
 
 def ask(
     ctx: typer.Context,
     question: str = typer.Argument(..., help="Question for the assistant."),
 ) -> None:
-    """Ask a natural-language finance question; unavailable until issue #17 ships."""
+    """Ask a question grounded in your Fin data, with citations."""
 
-    with _errors(ctx):
-        raise CliError(
-            "the AI gateway is not available yet (issue #17)",
-            exit_code=EXIT_AI_UNAVAILABLE,
+    with _errors(ctx) as cli:
+        if cli.no_ai:
+            raise CliError(
+                "AI is disabled by --no-ai; unset the flag to use the AI gateway",
+                exit_code=EXIT_AI_UNAVAILABLE,
+            )
+        body: dict[str, Any] = {"question": question}
+        if cli.provider is not None:
+            body["provider_id"] = _provider_id_by_name(cli, cli.provider)
+        if cli.model is not None:
+            body["model"] = cli.model
+        data = cli.client.request("POST", "/v1/ai/ask", json=body)
+        if cli.json_output:
+            emit_json(data)
+            return
+        typer.echo(str(data.get("answer", "")))
+        if data.get("insufficient_data"):
+            typer.echo("Insufficient data: the answer could not be grounded in your records.")
+        citations = data.get("citations") or {}
+        aggregate_ids = [str(item) for item in citations.get("aggregate_ids") or []]
+        cited = data.get("cited_transactions") or []
+        if cited:
+            render_table(
+                "Cited transactions",
+                ["ID", "Date", "Amount"],
+                [
+                    (
+                        str(item.get("id", "")),
+                        str(item.get("date", "")),
+                        format_money(int(item["amount_minor"]), str(item.get("currency", ""))),
+                    )
+                    for item in cited
+                ],
+            )
+        if aggregate_ids:
+            typer.echo("Aggregate ids: " + ", ".join(aggregate_ids))
+        typer.echo(f"Provider: {data.get('provider', '')} ({data.get('model', '')})")
+        typer.echo(f"Context: {data.get('context_summary', '')}")
+
+
+def categorize(
+    ctx: typer.Context,
+    transaction_id: str = typer.Argument(..., help="Transaction id to categorize."),
+    apply: bool = typer.Option(False, "--apply", help="Write the suggested category."),
+) -> None:
+    """Suggest a category for one transaction, optionally applying it."""
+
+    with _errors(ctx) as cli:
+        data = cli.client.request(
+            "POST",
+            "/v1/ai/categorize",
+            json={"transaction_id": transaction_id, "apply": apply},
         )
+        if cli.json_output:
+            emit_json(data)
+            return
+        category = data.get("category_name") or "No suggestion"
+        typer.echo(
+            f"Category: {category} ({data.get('source', 'none')}, {data.get('confidence', 0)}%)"
+        )
+        typer.echo("Applied." if data.get("applied") else "Not applied; pass --apply to write it.")
 
 
 def mcp(
@@ -665,7 +810,10 @@ def register(app: typer.Typer) -> None:
     providers = typer.Typer(help="AI providers.")
     providers.command("list")(list_providers)
     providers.command("add")(add_provider)
+    providers.command("test")(test_provider)
+    providers.command("remove")(remove_provider)
     app.add_typer(providers, name="providers")
 
     app.command()(ask)
+    app.command()(categorize)
     app.command()(mcp)
