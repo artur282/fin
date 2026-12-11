@@ -58,6 +58,7 @@ class ToolRegistry:
                 "name": tool.spec.name,
                 "description": tool.spec.description,
                 "inputSchema": tool.spec.input_schema,
+                "examples": tool.spec.examples,
             }
             for tool in self._tools.values()
         ]

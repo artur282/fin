@@ -42,6 +42,24 @@ def test_tool_spec_validation() -> None:
         ToolSpec(name="ok", description="x", input_schema={"type": "string"})
 
 
+def test_specs_include_examples() -> None:
+    registry = ToolRegistry()
+    examples = [{"text": "hello"}]
+    registry.register(
+        ToolSpec(
+            name="echo",
+            description="Echo text",
+            input_schema={"type": "object"},
+            examples=examples,
+        ),
+        lambda arguments: arguments,
+    )
+
+    spec = registry.specs()[0]
+    assert spec["examples"] == examples
+    assert spec["inputSchema"]["type"] == "object"
+
+
 def test_duplicate_tool_is_rejected() -> None:
     registry = ToolRegistry()
     spec = ToolSpec(name="echo", description="x", input_schema={"type": "object"})
