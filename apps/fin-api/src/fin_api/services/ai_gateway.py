@@ -149,6 +149,20 @@ async def _load_provider(
     return row
 
 
+def _safe_provider_error(exc: AppError, provider: str) -> AppError:
+    """Keep the typed code but never echo a provider response body.
+
+    Provider 4xx bodies can quote the submitted key, so only the provider id
+    and HTTP status may leave the gateway.
+    """
+
+    details: dict[str, Any] = {"provider": provider}
+    status = exc.details.get("status")
+    if isinstance(status, int):
+        details["status"] = status
+    return AppError(exc.code, exc.message, details=details, request_id=exc.request_id)
+
+
 async def _call_provider(
     settings: Settings,
     row: AIProvider,
@@ -184,6 +198,8 @@ async def _call_provider(
         adapter = _adapter(config, secret, client)
         try:
             return await adapter.chat(request)
+        except AppError as exc:
+            raise _safe_provider_error(exc, row.provider) from exc
         except httpx.RequestError as exc:
             raise AppError(
                 ErrorCode.NETWORK_ERROR,
@@ -612,7 +628,12 @@ async def categorize(
     if suggestion is None:
         provider = await _first_enabled(session, user.id)
         if provider is not None:
-            suggestion = await _ai_suggestion(session, settings, user, provider, transaction)
+            try:
+                suggestion = await _ai_suggestion(session, settings, user, provider, transaction)
+            except AppError as exc:
+                # Categorization is a suggestion: a provider failure degrades to none.
+                provider.last_error = exc.message[:255]
+                suggestion = None
 
     if suggestion is None:
         return AICategorizeResponse(

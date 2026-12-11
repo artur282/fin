@@ -8,15 +8,34 @@ from collections.abc import AsyncIterator, Callable
 import httpx
 import pytest
 from fastapi import FastAPI
-from py_core.errors import AppError
+from py_core.errors import AppError, ErrorCode
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from fin_api.crypto import decrypt_secret, encrypt_secret, master_key_bytes
-from fin_api.services.ai_gateway import parse_answer
+from fin_api.services.ai_gateway import _safe_provider_error, parse_answer
 from tests.helpers import auth_headers, create_account, create_category, create_transaction
 
 TEST_MASTER_KEY = base64.b64encode(b"a" * 32).decode()
+
+
+def test_provider_error_details_drop_the_response_body() -> None:
+    exc = AppError(
+        ErrorCode.AI_UNAVAILABLE,
+        "openai rejected the request",
+        details={
+            "provider": "openai",
+            "status": 400,
+            "body": "Incorrect API key: sk-secret",
+        },
+    )
+
+    safe = _safe_provider_error(exc, "openai")
+
+    assert safe.code == ErrorCode.AI_UNAVAILABLE
+    assert safe.details == {"provider": "openai", "status": 400}
+    assert "sk-secret" not in str(safe.to_dict())
+    assert "body" not in safe.details
 
 
 @pytest.fixture
@@ -304,6 +323,41 @@ async def test_categorize_ai_fallback_with_mock(ai_client: httpx.AsyncClient) ->
     assert body["category_id"] == category["id"]
     assert body["confidence"] == 50
     assert body["applied"] is False
+
+
+async def test_categorize_degrades_when_the_provider_fails(
+    ai_client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(ai_client)
+    account = await create_account(ai_client, headers)
+    await create_category(ai_client, headers, name="Misc")
+    pending = await create_transaction(
+        ai_client,
+        headers,
+        account["id"],
+        counterparty="Unknown shop",
+        description="Something",
+    )
+    created = await ai_client.post(
+        "/v1/ai/providers",
+        json={
+            "provider": "openai",
+            "model": "gpt-4.1-mini",
+            "api_key": "sk-test",
+            "base_url": "http://127.0.0.1:1",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+
+    response = await ai_client.post(
+        "/v1/ai/categorize",
+        json={"transaction_id": pending["id"]},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["source"] == "none"
+    assert response.json()["applied"] is False
 
 
 async def test_categorize_foreign_transaction_is_not_found(
