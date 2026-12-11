@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -20,11 +23,13 @@ from fin_api.schemas import (
     ImportCommitResponse,
     ImportMapping,
     ImportOut,
+    ImportPreviewPdfRequest,
     ImportPreviewRequest,
     ImportPreviewResponse,
     ImportRow,
 )
-from fin_api.services.csv_import import ParsedRow, parse_csv
+from fin_api.services.csv_import import MAX_CONTENT_BYTES, ParsedRow, parse_csv
+from fin_api.services.pdf_import import pdf_to_csv
 
 router = APIRouter(tags=["imports"])
 
@@ -98,6 +103,8 @@ def _import_out(record: Import) -> ImportOut:
         id=record.id,
         account_id=record.account_id,
         filename=record.filename,
+        file_hash=record.file_hash,
+        source_format=record.source_format,
         status=record.status,
         rows_ok=record.rows_ok,
         rows_error=record.rows_error,
@@ -119,28 +126,30 @@ def _transaction_payload(row: ParsedRow, account: Account) -> dict[str, Any]:
     }
 
 
-@router.post(
-    "/imports/preview",
-    response_model=ImportPreviewResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def preview_import(
-    request: ImportPreviewRequest,
-    principal: Principal = Depends(get_principal),
-    session: AsyncSession = Depends(get_session),
+async def _store_preview(
+    session: AsyncSession,
+    *,
+    user_id: UUID,
+    account: Account,
+    filename: str,
+    content: str,
+    mapping: ImportMapping,
+    parsed: list[ParsedRow],
+    file_hash: str,
+    source_format: str,
 ) -> ImportPreviewResponse:
-    account = await _load_account(session, principal, request.account_id)
-    parsed = parse_csv(request.content, request.mapping, account.currency)
     existing = await _existing_external_ids(session, account.id)
     rows, duplicates = _preview_rows(parsed, existing)
     rows_error = sum(1 for row in parsed if row.error is not None)
     rows_ok = len(parsed) - rows_error
     record = Import(
-        user_id=principal.user_id,
+        user_id=user_id,
         account_id=account.id,
-        filename=request.filename,
-        content=request.content,
-        mapping=request.mapping.model_dump(mode="json"),
+        filename=filename,
+        content=content,
+        mapping=mapping.model_dump(mode="json"),
+        file_hash=file_hash,
+        source_format=source_format,
         status="previewed",
         rows_ok=rows_ok,
         rows_error=rows_error,
@@ -158,6 +167,67 @@ async def preview_import(
         rows_ok=rows_ok,
         rows_error=rows_error,
         duplicates=duplicates,
+    )
+
+
+@router.post(
+    "/imports/preview",
+    response_model=ImportPreviewResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def preview_import(
+    request: ImportPreviewRequest,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> ImportPreviewResponse:
+    account = await _load_account(session, principal, request.account_id)
+    parsed = parse_csv(request.content, request.mapping, account.currency)
+    return await _store_preview(
+        session,
+        user_id=principal.user_id,
+        account=account,
+        filename=request.filename,
+        content=request.content,
+        mapping=request.mapping,
+        parsed=parsed,
+        file_hash=hashlib.sha256(request.content.encode("utf-8")).hexdigest(),
+        source_format="csv",
+    )
+
+
+@router.post(
+    "/imports/preview-pdf",
+    response_model=ImportPreviewResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def preview_pdf_import(
+    request: ImportPreviewPdfRequest,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> ImportPreviewResponse:
+    try:
+        raw = base64.b64decode(request.content_base64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise AppError(ErrorCode.INVALID_INPUT, "content_base64 is not valid base64") from exc
+    if len(raw) > MAX_CONTENT_BYTES:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "import is too large",
+            details={"bytes": len(raw), "max_bytes": MAX_CONTENT_BYTES},
+        )
+    account = await _load_account(session, principal, request.account_id)
+    canonical = pdf_to_csv(raw, request.mapping)
+    parsed = parse_csv(canonical, request.mapping, account.currency)
+    return await _store_preview(
+        session,
+        user_id=principal.user_id,
+        account=account,
+        filename=request.filename,
+        content=canonical,
+        mapping=request.mapping,
+        parsed=parsed,
+        file_hash=hashlib.sha256(raw).hexdigest(),
+        source_format="pdf",
     )
 
 

@@ -268,6 +268,10 @@ class Import(Base):
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     mapping: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    file_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    source_format: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="csv", server_default="csv"
+    )
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="previewed")
     rows_ok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     rows_error: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -280,6 +284,7 @@ class Import(Base):
     __table_args__ = (
         Index("ix_imports_user_created", "user_id", "created_at"),
         CheckConstraint("status in ('previewed', 'committed', 'failed')", name="status_valid"),
+        CheckConstraint("source_format in ('csv', 'pdf')", name="source_format_valid"),
     )
 
 

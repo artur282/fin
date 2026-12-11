@@ -393,6 +393,13 @@ class ImportPreviewRequest(APIModel):
     mapping: ImportMapping
 
 
+class ImportPreviewPdfRequest(APIModel):
+    account_id: UUID
+    filename: str = Field(min_length=1, max_length=255)
+    content_base64: str = Field(min_length=1)
+    mapping: ImportMapping
+
+
 class ImportRow(BaseModel):
     row_index: int
     date: DateOnly | None = None
@@ -425,6 +432,8 @@ class ImportOut(BaseModel):
     id: UUID
     account_id: UUID
     filename: str
+    file_hash: str | None
+    source_format: str
     status: str
     rows_ok: int
     rows_error: int

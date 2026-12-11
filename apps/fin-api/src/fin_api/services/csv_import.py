@@ -122,9 +122,8 @@ def parse_csv(content: str, mapping: ImportMapping, account_currency: str) -> li
 
     text = content[1:] if content.startswith("\ufeff") else content
     reader: csv.DictReader[str] = csv.DictReader(io.StringIO(text), delimiter=mapping.delimiter)
-    required = _required_columns(mapping)
     header = set(reader.fieldnames or [])
-    missing = [column for column in required if column not in header]
+    missing = [column for column in mapped_columns(mapping) if column not in header]
     if missing:
         raise AppError(
             ErrorCode.INVALID_INPUT,
@@ -144,7 +143,9 @@ def parse_csv(content: str, mapping: ImportMapping, account_currency: str) -> li
     return rows
 
 
-def _required_columns(mapping: ImportMapping) -> list[str]:
+def mapped_columns(mapping: ImportMapping) -> list[str]:
+    """Return every column the mapping reads, required first and de-duplicated."""
+
     columns = [mapping.date_column, mapping.amount_column]
     optional = (
         mapping.description_column,

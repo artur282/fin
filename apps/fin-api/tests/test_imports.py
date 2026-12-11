@@ -228,6 +228,8 @@ async def test_import_history_lists_newest_first_without_content(
     assert detail["rows_error"] == 0
     assert detail["committed_at"] is None
     assert "content" not in detail
+    assert detail["source_format"] == "csv"
+    assert detail["file_hash"] == hashlib.sha256(b"Date,Amount\n2026-12-01,-1.00\n").hexdigest()
 
     response = await client.get(f"/v1/imports/{uuid4()}", headers=headers)
     assert response.status_code == 404
