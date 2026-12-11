@@ -1,7 +1,300 @@
-"""Auth routes (pending implementation)."""
+"""Auth and device routes: registration, login, refresh rotation and revocation."""
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from datetime import UTC, datetime
+from uuid import UUID
+
+from fastapi import APIRouter, Body, Cookie, Depends, Response, status
+from py_core.errors import AppError, ErrorCode
+from py_core.ids import uuid7
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fin_api.config import Settings
+from fin_api.db import get_session
+from fin_api.deps import Principal, get_app_settings, get_current_user, get_principal
+from fin_api.models import Device, RefreshToken, User
+from fin_api.schemas import (
+    AuthResponse,
+    DeviceOut,
+    LoginRequest,
+    RefreshRequest,
+    RegisterRequest,
+    TokenPair,
+    UserOut,
+)
+from fin_api.security import (
+    create_access_token,
+    generate_refresh_token,
+    hash_password,
+    hash_refresh_token,
+    password_needs_rehash,
+    refresh_token_expiry,
+    verify_password,
+)
 
 router = APIRouter(tags=["auth"])
+
+_INVALID_CREDENTIALS = "invalid credentials"
+_INVALID_REFRESH = "invalid refresh token"
+_REFRESH_COOKIE = "fin_refresh"
+_REFRESH_COOKIE_PATH = "/v1/auth"
+
+
+def _set_refresh_cookie(response: Response, settings: Settings, token: str) -> None:
+    """Web clients keep the refresh token in an httpOnly cookie; native clients use the body."""
+
+    response.set_cookie(
+        _REFRESH_COOKIE,
+        token,
+        max_age=settings.refresh_token_days * 86_400,
+        path=_REFRESH_COOKIE_PATH,
+        httponly=True,
+        secure=settings.environment == "production",
+        samesite="lax",
+    )
+
+
+def _clear_refresh_cookie(response: Response) -> None:
+    response.delete_cookie(_REFRESH_COOKIE, path=_REFRESH_COOKIE_PATH)
+
+
+def _normalize_email(value: str) -> str:
+    return value.strip().lower()
+
+
+def _user_out(user: User) -> UserOut:
+    return UserOut(
+        id=user.id,
+        email=user.email,
+        base_currency=user.base_currency,
+        created_at=user.created_at,
+    )
+
+
+def _device_out(device: Device) -> DeviceOut:
+    return DeviceOut(
+        id=device.id,
+        name=device.name,
+        platform=device.platform,
+        created_at=device.created_at,
+        last_seen_at=device.last_seen_at,
+        revoked_at=device.revoked_at,
+    )
+
+
+def _issue_refresh_token(
+    session: AsyncSession, settings: Settings, user_id: UUID, device_id: UUID
+) -> str:
+    """Store only the hash of a new refresh token and return the opaque value."""
+
+    value = generate_refresh_token()
+    session.add(
+        RefreshToken(
+            user_id=user_id,
+            device_id=device_id,
+            token_hash=hash_refresh_token(value),
+            expires_at=refresh_token_expiry(settings),
+        )
+    )
+    return value
+
+
+async def _revoke_device(session: AsyncSession, device: Device, now: datetime) -> None:
+    device.revoked_at = now
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.device_id == device.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+
+
+@router.post(
+    "/auth/register",
+    response_model=AuthResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def register(
+    payload: RegisterRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthResponse:
+    if settings.single_user:
+        existing_users = await session.scalar(select(func.count()).select_from(User))
+        if existing_users:
+            raise AppError(ErrorCode.FORBIDDEN, "registration is closed")
+
+    email = _normalize_email(payload.email)
+    if await session.scalar(select(User.id).where(User.email == email)) is not None:
+        raise AppError(ErrorCode.CONFLICT, "email is already registered", details={"email": email})
+
+    user = User(
+        email=email,
+        password_hash=hash_password(payload.password),
+        base_currency=payload.base_currency,
+    )
+    session.add(user)
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise AppError(
+            ErrorCode.CONFLICT, "email is already registered", details={"email": email}
+        ) from exc
+
+    device = Device(user_id=user.id, name="Registration", platform="other")
+    session.add(device)
+    await session.flush()
+
+    refresh_token = _issue_refresh_token(session, settings, user.id, device.id)
+    access_token, expires_in = create_access_token(settings, user.id, device.id)
+    await session.commit()
+    _set_refresh_cookie(response, settings, refresh_token)
+
+    return AuthResponse(
+        user=_user_out(user),
+        tokens=TokenPair(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=expires_in,
+        ),
+    )
+
+
+@router.post("/auth/login", response_model=AuthResponse)
+async def login(
+    payload: LoginRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> AuthResponse:
+    user = await session.scalar(select(User).where(User.email == _normalize_email(payload.email)))
+    if user is None or user.deleted_at is not None:
+        raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_CREDENTIALS)
+    if not verify_password(user.password_hash, payload.password):
+        raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_CREDENTIALS)
+    if password_needs_rehash(user.password_hash):
+        user.password_hash = hash_password(payload.password)
+
+    device = Device(user_id=user.id, name=payload.device_name, platform=payload.platform)
+    session.add(device)
+    await session.flush()
+
+    refresh_token = _issue_refresh_token(session, settings, user.id, device.id)
+    access_token, expires_in = create_access_token(settings, user.id, device.id)
+    await session.commit()
+    _set_refresh_cookie(response, settings, refresh_token)
+
+    return AuthResponse(
+        user=_user_out(user),
+        tokens=TokenPair(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            expires_in=expires_in,
+        ),
+    )
+
+
+@router.post("/auth/refresh", response_model=TokenPair)
+async def refresh(
+    response: Response,
+    payload: RefreshRequest | None = Body(default=None),
+    refresh_cookie: str | None = Cookie(default=None, alias=_REFRESH_COOKIE),
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> TokenPair:
+    now = datetime.now(UTC)
+    present = payload.refresh_token if payload is not None else None
+    raw = present or refresh_cookie
+    if not raw:
+        raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_REFRESH)
+    stored = await session.scalar(
+        select(RefreshToken).where(RefreshToken.token_hash == hash_refresh_token(raw))
+    )
+    if stored is None:
+        raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_REFRESH)
+
+    device = await session.get(Device, stored.device_id)
+    user = await session.get(User, stored.user_id)
+    if device is None or user is None or user.deleted_at is not None:
+        raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_REFRESH)
+
+    if stored.revoked_at is not None:
+        # Reuse of a rotated token: assume the token leaked and revoke the device.
+        await _revoke_device(session, device, now)
+        await session.commit()
+        raise AppError(ErrorCode.UNAUTHORIZED, "refresh token has been revoked")
+    if device.revoked_at is not None:
+        raise AppError(ErrorCode.UNAUTHORIZED, "device is revoked")
+    if stored.expires_at <= now:
+        raise AppError(ErrorCode.UNAUTHORIZED, "refresh token has expired")
+
+    opaque = generate_refresh_token()
+    replacement = RefreshToken(
+        id=uuid7(),
+        user_id=stored.user_id,
+        device_id=stored.device_id,
+        token_hash=hash_refresh_token(opaque),
+        expires_at=refresh_token_expiry(settings),
+    )
+    session.add(replacement)
+    stored.revoked_at = now
+    stored.replaced_by_id = replacement.id
+
+    access_token, expires_in = create_access_token(settings, stored.user_id, device.id)
+    await session.commit()
+    _set_refresh_cookie(response, settings, opaque)
+    return TokenPair(access_token=access_token, refresh_token=opaque, expires_in=expires_in)
+
+
+@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(
+    response: Response,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    device = await session.get(Device, principal.device_id)
+    if device is None:
+        raise AppError(ErrorCode.UNAUTHORIZED, "device is revoked or unknown")
+    await _revoke_device(session, device, datetime.now(UTC))
+    await session.commit()
+    _clear_refresh_cookie(response)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+@router.get("/me", response_model=UserOut)
+async def read_me(user: User = Depends(get_current_user)) -> UserOut:
+    return _user_out(user)
+
+
+@router.get("/devices", response_model=list[DeviceOut])
+async def list_devices(
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> list[DeviceOut]:
+    devices = await session.scalars(
+        select(Device)
+        .where(Device.user_id == principal.user_id)
+        .order_by(Device.created_at.desc(), Device.id.desc())
+    )
+    return [_device_out(device) for device in devices]
+
+
+@router.delete("/devices/{device_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_device(
+    device_id: UUID,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    device = await session.get(Device, device_id)
+    if device is None or device.user_id != principal.user_id:
+        raise AppError(
+            ErrorCode.NOT_FOUND, "device not found", details={"device_id": str(device_id)}
+        )
+    await _revoke_device(session, device, datetime.now(UTC))
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
