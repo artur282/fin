@@ -1,0 +1,17 @@
+# Build context hygiene for the API and web images.
+.git
+.gitignore
+.atl
+.venv
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/dist
+**/build
+apps/fin-web/node_modules
+apps/fin-web/dist
+deploy/fin/backups
+deploy/fin/.env

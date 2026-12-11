@@ -1,0 +1,38 @@
+# Caddy terminates TLS for ${DOMAIN} and splits traffic between the API and the
+# web app. The admin API is disabled: there is no management endpoint to expose.
+{
+	admin off
+}
+
+{$DOMAIN} {
+	encode gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	# API surface: versioned routes, health probes and the OpenAPI docs.
+	handle /v1/* {
+		reverse_proxy api:8000
+	}
+	handle /health {
+		reverse_proxy api:8000
+	}
+	handle /ready {
+		reverse_proxy api:8000
+	}
+	handle /docs* {
+		reverse_proxy api:8000
+	}
+	handle /openapi.json {
+		reverse_proxy api:8000
+	}
+
+	# Everything else is the web app (static SPA served on port 80).
+	handle {
+		reverse_proxy web:80
+	}
+}

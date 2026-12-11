@@ -17,8 +17,12 @@ app = typer.Typer(help="Fin API commands.", no_args_is_help=True)
 
 
 def _alembic_config(settings: Settings) -> Config:
+    """Work from a source checkout or a non-editable wheel install."""
+
+    package_dir = Path(__file__).resolve().parent
     ini = Path(__file__).resolve().parents[2] / "alembic.ini"
-    config = Config(str(ini))
+    config = Config(str(ini)) if ini.exists() else Config()
+    config.set_main_option("script_location", str(package_dir / "alembic"))
     config.set_main_option("sqlalchemy.url", settings.database_url)
     return config
 
