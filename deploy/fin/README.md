@@ -26,6 +26,12 @@ only inside the compose network.
   certificate for `DOMAIN`.
 - `openssl` available on the host to generate secrets.
 
+## Production mode
+
+The Compose file sets `FIN_ENVIRONMENT=production` on the API service. That makes the
+refresh cookie `Secure` and requires a `FIN_JWT_SECRET` of at least 32 characters that is
+not the development default.
+
 ## First deploy
 
 Run these steps from the `deploy/fin` directory of a clean checkout.

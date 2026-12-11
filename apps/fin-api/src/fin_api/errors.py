@@ -53,11 +53,16 @@ def install_error_handlers(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def _handle_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # Drop "input" and "ctx": a rejected password must never be echoed or logged.
+        cleaned = [
+            {key: value for key, value in error.items() if key not in ("input", "ctx", "url")}
+            for error in exc.errors()
+        ]
         return _envelope(
             request,
             ErrorCode.INVALID_INPUT,
             "request validation failed",
-            details={"errors": jsonable_encoder(exc.errors())},
+            details={"errors": jsonable_encoder(cleaned)},
         )
 
     @app.exception_handler(StarletteHTTPException)

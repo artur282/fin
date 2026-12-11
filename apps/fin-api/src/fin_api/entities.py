@@ -123,29 +123,74 @@ async def prepare_account(
     return data
 
 
-async def prepare_category(
-    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Category | None
-) -> dict[str, Any]:
-    data = _reject_nulls("category", data)
-    parent_id = data.get("parent_id")
-    if parent_id is None:
-        return data
-    parent = await session.get(Category, parent_id)
+async def _load_parent_category(
+    session: AsyncSession, user_id: UUID, category_id: UUID
+) -> Category:
+    parent = await session.get(Category, category_id)
     if parent is None or parent.user_id != user_id or parent.deleted_at is not None:
         raise AppError(
             ErrorCode.INVALID_INPUT,
             "parent category not found",
-            details={"parent_id": str(parent_id)},
+            details={"parent_id": str(category_id)},
         )
-    if current is not None and parent.id == current.id:
-        raise AppError(ErrorCode.INVALID_INPUT, "a category cannot be its own parent")
-    effective_kind = data.get("kind", current.kind if current is not None else "expense")
-    if effective_kind != parent.kind:
-        raise AppError(
-            ErrorCode.INVALID_INPUT,
-            "child category kind must match the parent kind",
-            details={"parent_kind": parent.kind, "kind": effective_kind},
+    return parent
+
+
+async def prepare_category(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Category | None
+) -> dict[str, Any]:
+    data = _reject_nulls("category", data)
+
+    if current is None:
+        effective_parent_id = data.get("parent_id")
+        effective_kind = data.get("kind", "expense")
+    else:
+        effective_parent_id = data.get("parent_id", current.parent_id)
+        effective_kind = data.get("kind", current.kind)
+
+    if effective_parent_id is not None:
+        if current is not None and effective_parent_id == current.id:
+            raise AppError(ErrorCode.INVALID_INPUT, "a category cannot be its own parent")
+        parent = await _load_parent_category(session, user_id, effective_parent_id)
+
+        # Walk the new ancestor chain to reject cycles (A -> B -> A).
+        ancestor: Category | None = parent
+        while ancestor is not None:
+            if current is not None and ancestor.id == current.id:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "category hierarchy cannot contain a cycle",
+                    details={"category_id": str(current.id), "parent_id": str(effective_parent_id)},
+                )
+            ancestor = (
+                await session.get(Category, ancestor.parent_id)
+                if ancestor.parent_id is not None
+                else None
+            )
+
+        if effective_kind != parent.kind:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "child category kind must match the parent kind",
+                details={"parent_kind": parent.kind, "kind": effective_kind},
+            )
+
+    if current is not None and effective_kind != current.kind:
+        child_kinds = list(
+            await session.scalars(
+                select(Category.kind).where(
+                    Category.parent_id == current.id,
+                    Category.deleted_at.is_(None),
+                )
+            )
         )
+        if any(kind != effective_kind for kind in child_kinds):
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "cannot change the kind while child categories have another kind",
+                details={"category_id": str(current.id), "kind": effective_kind},
+            )
+
     return data
 
 

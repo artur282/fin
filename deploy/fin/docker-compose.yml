@@ -34,6 +34,9 @@ services:
     env_file:
       - path: .env
         required: false
+    environment:
+      # Production mode enforces a strong FIN_JWT_SECRET and Secure cookies.
+      FIN_ENVIRONMENT: production
     depends_on:
       db:
         condition: service_healthy

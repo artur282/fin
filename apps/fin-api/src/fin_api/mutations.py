@@ -9,6 +9,7 @@ from uuid import UUID
 
 from py_core.errors import AppError, ErrorCode
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.entities import EntitySpec, spec_for, validated_payload
@@ -23,6 +24,29 @@ class ApplyOutcome:
     seq: int | None
     payload: dict[str, Any]
     duplicate: bool = False
+
+
+def _integrity_reason(exc: IntegrityError) -> str:
+    # asyncpg reports no constraint_name for a unique index; the driver message has it.
+    message = str(getattr(exc, "orig", exc))
+    if "ux_transactions_account_external" in message:
+        return "duplicate_external_id"
+    if "ux_changes_user_mutation" in message:
+        return "duplicate_mutation"
+    return "integrity_violation"
+
+
+async def _flush(session: AsyncSession) -> None:
+    """Surface database constraint violations as typed conflicts, never 500s."""
+
+    try:
+        await session.flush()
+    except IntegrityError as exc:
+        raise AppError(
+            ErrorCode.CONFLICT,
+            "conflict with an existing row",
+            details={"reason": _integrity_reason(exc)},
+        ) from exc
 
 
 def _conflict(spec: EntitySpec, row: Any, reason: str) -> AppError:
@@ -118,7 +142,7 @@ async def apply_mutation(
         data = await spec.prepare(session, user_id, data, None)
         row = spec.model(id=entity_id, user_id=user_id, version=1, **data)
         session.add(row)
-        await session.flush()
+        await _flush(session)
     else:
         row = await session.scalar(
             select(spec.model).where(spec.model.id == entity_id).with_for_update()
@@ -137,11 +161,11 @@ async def apply_mutation(
             for key, value in data.items():
                 setattr(row, key, value)
             row.version = row.version + 1
-            await session.flush()
+            await _flush(session)
         else:
             row.deleted_at = datetime.now(UTC)
             row.version = row.version + 1
-            await session.flush()
+            await _flush(session)
 
     await session.refresh(row)
     canonical = spec.serialize(row)
@@ -156,7 +180,7 @@ async def apply_mutation(
         mutation_id=mutation_id,
     )
     session.add(change)
-    await session.flush()
+    await _flush(session)
     return ApplyOutcome(
         entity=spec.name,
         entity_id=row.id,
