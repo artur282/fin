@@ -7,15 +7,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Response, status
 from py_core.errors import AppError, ErrorCode
 from py_core.ids import uuid7
-from sqlalchemy import select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.db import get_session
 from fin_api.deps import Principal, get_principal, idempotency_key
 from fin_api.entities import account_payload
-from fin_api.models import Account
+from fin_api.models import Account, Transaction
 from fin_api.mutations import apply_mutation
-from fin_api.schemas import AccountCreate, AccountOut, AccountUpdate
+from fin_api.schemas import AccountBalanceOut, AccountCreate, AccountOut, AccountUpdate
 
 router = APIRouter(tags=["accounts"])
 
@@ -46,6 +46,38 @@ async def list_accounts(
         await session.scalars(statement.order_by(Account.created_at.asc(), Account.id.asc()))
     ).all()
     return [AccountOut.model_validate(account_payload(row)) for row in rows]
+
+
+@router.get("/accounts/balances", response_model=list[AccountBalanceOut])
+async def list_account_balances(
+    include_archived: bool = Query(default=False),
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> list[AccountBalanceOut]:
+    statement = (
+        select(Account, func.coalesce(func.sum(Transaction.amount_minor), 0))
+        .outerjoin(
+            Transaction,
+            and_(
+                Transaction.account_id == Account.id,
+                Transaction.deleted_at.is_(None),
+            ),
+        )
+        .where(Account.user_id == principal.user_id, Account.deleted_at.is_(None))
+    )
+    if not include_archived:
+        statement = statement.where(Account.archived_at.is_(None))
+    statement = statement.group_by(Account.id).order_by(Account.created_at.asc(), Account.id.asc())
+    rows = (await session.execute(statement)).all()
+    return [
+        AccountBalanceOut(
+            account_id=account.id,
+            name=account.name,
+            currency=account.currency,
+            balance_minor=account.opening_balance_minor + int(total or 0),
+        )
+        for account, total in rows
+    ]
 
 
 @router.post("/accounts", response_model=AccountOut, status_code=status.HTTP_201_CREATED)

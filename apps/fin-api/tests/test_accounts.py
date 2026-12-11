@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from datetime import date
+
 import httpx
 
-from tests.helpers import auth_headers, create_account
+from tests.helpers import auth_headers, create_account, create_transaction
 
 REPLAY_KEY = "018f7c3e-4a2b-7c31-9a6d-0f2c8b5e7d10"
 
@@ -143,3 +145,24 @@ async def test_idempotency_key_replay_does_not_duplicate(client: httpx.AsyncClie
 
     listing = await client.get("/v1/accounts", headers=headers)
     assert [item["id"] for item in listing.json()] == [first.json()["id"]]
+
+
+async def test_account_balances_include_opening_balance_and_live_transactions(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers, opening_balance_minor=10000)
+    today = date.today().isoformat()
+    await create_transaction(client, headers, account["id"], date=today, amount_minor=-2500)
+    await create_transaction(client, headers, account["id"], date=today, amount_minor=500)
+
+    response = await client.get("/v1/accounts/balances", headers=headers)
+    assert response.status_code == 200, response.text
+    assert response.json() == [
+        {
+            "account_id": account["id"],
+            "name": "Checking",
+            "currency": "EUR",
+            "balance_minor": 8000,
+        }
+    ]

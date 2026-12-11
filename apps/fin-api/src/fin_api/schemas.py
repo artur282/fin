@@ -106,6 +106,13 @@ class AccountUpdate(APIModel):
         return normalize_currency(value) if value is not None else None
 
 
+class AccountBalanceOut(BaseModel):
+    account_id: UUID
+    name: str
+    currency: str
+    balance_minor: int
+
+
 class AccountOut(BaseModel):
     id: UUID
     name: str
