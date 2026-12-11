@@ -8,10 +8,20 @@ export const queryKeys = {
   me: ["me"] as const,
   accounts: ["accounts"] as const,
   categories: ["categories"] as const,
+  expenseCategories: ["categories", "expense"] as const,
   devices: ["devices"] as const,
   transactions: ["transactions"] as const,
   transactionList: (filters: TransactionFilters) => ["transactions", "list", filters] as const,
   allTransactions: ["transactions", "all"] as const,
+  subscriptions: ["subscriptions"] as const,
+  budgets: ["budgets"] as const,
+  budgetStatus: (month: string) => ["budgets", "status", month] as const,
+  goals: ["goals"] as const,
+  reports: ["reports"] as const,
+  monthlyReport: (month: string) => ["reports", "monthly", month] as const,
+  forecast: ["forecast"] as const,
+  forecastMonths: (months: number) => ["forecast", months] as const,
+  imports: ["imports"] as const,
 };
 
 export function useAccounts() {
@@ -20,6 +30,47 @@ export function useAccounts() {
 
 export function useCategories() {
   return useQuery({ queryKey: queryKeys.categories, queryFn: api.categories });
+}
+
+export function useExpenseCategories() {
+  return useQuery({
+    queryKey: queryKeys.expenseCategories,
+    queryFn: api.expenseCategories,
+    staleTime: 5 * 60_000,
+  });
+}
+
+export function useSubscriptions() {
+  return useQuery({ queryKey: queryKeys.subscriptions, queryFn: () => api.subscriptions() });
+}
+
+export function useBudgetStatus(month: string) {
+  return useQuery({
+    queryKey: queryKeys.budgetStatus(month),
+    queryFn: () => api.budgetStatus(month),
+  });
+}
+
+export function useGoals() {
+  return useQuery({ queryKey: queryKeys.goals, queryFn: api.goals });
+}
+
+export function useMonthlyReport(month: string) {
+  return useQuery({
+    queryKey: queryKeys.monthlyReport(month),
+    queryFn: () => api.monthlyReport(month),
+  });
+}
+
+export function useForecast(months: number) {
+  return useQuery({
+    queryKey: queryKeys.forecastMonths(months),
+    queryFn: () => api.forecast(months),
+  });
+}
+
+export function useImports() {
+  return useQuery({ queryKey: queryKeys.imports, queryFn: api.imports });
 }
 
 export function useMe() {

@@ -1,0 +1,300 @@
+import { useState } from "react";
+
+import { ProgressBar } from "../components/ProgressBar";
+import {
+  Badge,
+  Card,
+  EmptyState,
+  ErrorBanner,
+  PageHeader,
+  Spinner,
+  TextField,
+} from "../components/ui";
+import { describeError } from "../lib/api";
+import { formatMinor } from "../lib/money";
+import { useMonthlyReport } from "../lib/queries";
+import { currentMonthIso, monthLabel } from "../lib/reports";
+import type { BudgetAlert, BudgetStatus, MonthlyReport } from "../lib/types";
+
+const PERIOD_LABELS: Record<string, string> = {
+  month: "Monthly",
+  quarter: "Quarterly",
+  year: "Yearly",
+};
+
+const ALERT_LABELS: Record<BudgetAlert, string> = {
+  ok: "On track",
+  warning: "Near limit",
+  over: "Over budget",
+};
+
+function periodLabel(period: string): string {
+  return PERIOD_LABELS[period] ?? period;
+}
+
+function alertTone(alert: BudgetAlert): "success" | "warning" | "danger" {
+  if (alert === "over") return "danger";
+  if (alert === "warning") return "warning";
+  return "success";
+}
+
+function barTone(alert: BudgetAlert): "teal" | "amber" | "red" {
+  if (alert === "over") return "red";
+  if (alert === "warning") return "amber";
+  return "teal";
+}
+
+function hasActivity(report: MonthlyReport): boolean {
+  return (
+    report.income_minor !== 0 ||
+    report.expenses_minor !== 0 ||
+    report.top_categories.length > 0 ||
+    report.top_counterparties.length > 0
+  );
+}
+
+function BudgetVariance({ items }: { items: BudgetStatus[] }) {
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title="No budgets cover this month"
+        description="Create a budget to compare its window spending against the limit."
+      />
+    );
+  }
+
+  return (
+    <ul className="divide-y divide-slate-100">
+      {items.map((status) => {
+        const name = status.category_name ?? "All expense categories";
+        return (
+          <li key={status.budget_id} className="py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-slate-900">{name}</p>
+                <p className="text-xs text-slate-500">
+                  {periodLabel(status.period)} · {status.percent}% used ·{" "}
+                  {formatMinor(status.remaining_minor, status.currency)} remaining
+                </p>
+              </div>
+              <Badge tone={alertTone(status.alert)}>{ALERT_LABELS[status.alert]}</Badge>
+            </div>
+            <div className="mt-2">
+              <ProgressBar
+                percent={status.percent}
+                tone={barTone(status.alert)}
+                label={`${name} budget usage`}
+              />
+            </div>
+            <p className="mt-1 text-xs text-slate-600">
+              {formatMinor(status.spent_minor, status.currency)} of{" "}
+              {formatMinor(status.amount_minor, status.currency)}
+            </p>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function ReportsPage() {
+  const [month, setMonth] = useState(currentMonthIso());
+  const reportQuery = useMonthlyReport(month);
+  const report = reportQuery.data;
+  const errorInfo = reportQuery.error ? describeError(reportQuery.error) : null;
+
+  return (
+    <>
+      <PageHeader
+        title="Monthly report"
+        description="Income, expenses and budget variance computed from real transactions in one currency."
+        actions={
+          <div className="w-44">
+            <TextField
+              label="Month"
+              type="month"
+              value={month}
+              onChange={(event) => setMonth(event.target.value || currentMonthIso())}
+            />
+          </div>
+        }
+      />
+
+      {errorInfo ? (
+        <div className="mb-4">
+          <ErrorBanner message={errorInfo.message} requestId={errorInfo.requestId} />
+        </div>
+      ) : null}
+
+      {reportQuery.isPending ? <Spinner label="Loading report" /> : null}
+
+      {report ? (
+        <div className="space-y-4">
+          {hasActivity(report) ? (
+            <>
+              <div className="grid gap-4 sm:grid-cols-3">
+                <Card title="Income">
+                  <p className="text-2xl font-semibold tabular-nums text-teal-700">
+                    {formatMinor(report.income_minor, report.currency)}
+                  </p>
+                </Card>
+                <Card title="Expenses">
+                  <p className="text-2xl font-semibold tabular-nums text-red-700">
+                    {formatMinor(report.expenses_minor, report.currency)}
+                  </p>
+                </Card>
+                <Card title="Net">
+                  <p
+                    className={`text-2xl font-semibold tabular-nums ${
+                      report.net_minor < 0 ? "text-red-700" : "text-teal-700"
+                    }`}
+                  >
+                    {formatMinor(report.net_minor, report.currency)}
+                  </p>
+                </Card>
+              </div>
+
+              <div className="grid gap-4 lg:grid-cols-2">
+                <Card
+                  title="Top expense categories"
+                  description="The five largest expense categories in this month."
+                >
+                  {report.top_categories.length === 0 ? (
+                    <EmptyState
+                      title="No categorized expenses"
+                      description="No expense categories had transactions in this month."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-sm">
+                        <caption className="sr-only">
+                          Top expense categories for {monthLabel(report.month)}
+                        </caption>
+                        <thead>
+                          <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                            <th scope="col" className="py-2 pr-4">
+                              Category
+                            </th>
+                            <th scope="col" className="py-2 text-right">
+                              Amount
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {report.top_categories.map((category, index) => (
+                            <tr key={`${category.category_id ?? "none"}-${index}`}>
+                              <td className="py-2 pr-4 text-slate-800">{category.name}</td>
+                              <td className="py-2 text-right font-medium tabular-nums text-slate-900">
+                                {formatMinor(category.amount_minor, report.currency)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+
+                <Card
+                  title="Top counterparts"
+                  description="The five largest expense counterparties in this month."
+                >
+                  {report.top_counterparties.length === 0 ? (
+                    <EmptyState
+                      title="No expense counterparts"
+                      description="No expense transactions had a counterparty in this month."
+                    />
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="min-w-full divide-y divide-slate-200 text-sm">
+                        <caption className="sr-only">
+                          Top expense counterparts for {monthLabel(report.month)}
+                        </caption>
+                        <thead>
+                          <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                            <th scope="col" className="py-2 pr-4">
+                              Counterparty
+                            </th>
+                            <th scope="col" className="py-2 text-right">
+                              Amount
+                            </th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {report.top_counterparties.map((item) => (
+                            <tr key={item.counterparty}>
+                              <td className="py-2 pr-4 text-slate-800">
+                                {item.counterparty}
+                              </td>
+                              <td className="py-2 text-right font-medium tabular-nums text-slate-900">
+                                {formatMinor(item.amount_minor, report.currency)}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </Card>
+              </div>
+            </>
+          ) : (
+            <Card>
+              <EmptyState
+                title={`No transactions in ${monthLabel(report.month)}`}
+                description={`Nothing was recorded in ${report.currency} this month. Reports only contain real transactions; nothing is estimated.`}
+              />
+            </Card>
+          )}
+
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card
+              title="Subscriptions"
+              description="Active subscriptions and their normalized monthly cost."
+            >
+              {report.subscriptions.count === 0 ? (
+                <EmptyState
+                  title="No active subscriptions"
+                  description="Detected or confirmed subscriptions appear here after detection."
+                />
+              ) : (
+                <dl className="grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                      Active subscriptions
+                    </dt>
+                    <dd className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">
+                      {report.subscriptions.count}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                      Monthly total
+                    </dt>
+                    <dd className="mt-1 text-2xl font-semibold tabular-nums text-slate-900">
+                      {formatMinor(report.subscriptions.monthly_minor, report.currency)}
+                    </dd>
+                  </div>
+                </dl>
+              )}
+            </Card>
+
+            <Card
+              title="Budget variance"
+              description="Spending against each budget window that covers this month."
+            >
+              <BudgetVariance items={report.budget_variance} />
+            </Card>
+          </div>
+
+          <Card title="Currency note">
+            <p className="text-sm text-slate-700">{report.note}</p>
+            <p className="mt-2 text-xs text-slate-500">
+              Excluded transactions: {report.excluded_transactions} in other currencies.
+            </p>
+          </Card>
+        </div>
+      ) : null}
+    </>
+  );
+}

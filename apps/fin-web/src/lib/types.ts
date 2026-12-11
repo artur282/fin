@@ -118,3 +118,236 @@ export interface ApiErrorEnvelope {
     request_id: string | null;
   };
 }
+
+// --- subscriptions --------------------------------------------------------
+
+export type SubscriptionCadence = "weekly" | "monthly" | "quarterly" | "yearly";
+export type SubscriptionStatus = "detected" | "confirmed" | "ignored" | "cancelled";
+
+export interface Subscription {
+  id: string;
+  merchant: string;
+  amount_minor: number;
+  currency: string;
+  cadence: string;
+  next_renewal: string;
+  status: string;
+  confidence: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SubscriptionFilters {
+  status?: SubscriptionStatus;
+  renewing_days?: number;
+}
+
+export interface SubscriptionDetectionSummary {
+  detected: number;
+  updated: number;
+  skipped: number;
+}
+
+export interface SubscriptionPatch {
+  status?: SubscriptionStatus;
+  amount_minor?: number;
+  merchant?: string;
+  cadence?: SubscriptionCadence;
+  next_renewal?: string;
+}
+
+// --- budgets ---------------------------------------------------------------
+
+export type BudgetPeriod = "month" | "quarter" | "year";
+export type BudgetAlert = "ok" | "warning" | "over";
+
+export interface Budget {
+  id: string;
+  category_id: string | null;
+  period: string;
+  amount_minor: number;
+  currency: string;
+  rollover: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BudgetStatus {
+  budget_id: string;
+  category_id: string | null;
+  category_name: string | null;
+  currency: string;
+  period: string;
+  window_start: string;
+  window_end: string;
+  amount_minor: number;
+  spent_minor: number;
+  remaining_minor: number;
+  percent: number;
+  alert: BudgetAlert;
+}
+
+export interface BudgetCreateInput {
+  category_id: string | null;
+  period: BudgetPeriod;
+  amount_minor: number;
+  currency: string;
+  rollover: boolean;
+}
+
+export interface BudgetPatch {
+  category_id?: string | null;
+  period?: BudgetPeriod;
+  amount_minor?: number;
+  currency?: string;
+  rollover?: boolean;
+}
+
+// --- goals ----------------------------------------------------------------
+
+export interface Goal {
+  id: string;
+  name: string;
+  target_minor: number;
+  currency: string;
+  target_date: string;
+  account_id: string | null;
+  progress_minor: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface GoalCreateInput {
+  name: string;
+  target_minor: number;
+  currency: string;
+  target_date: string;
+  account_id: string | null;
+}
+
+export interface GoalPatch {
+  name?: string;
+  target_minor?: number;
+  currency?: string;
+  target_date?: string;
+  account_id?: string | null;
+}
+
+// --- reports and forecast -------------------------------------------------
+
+export interface ReportCategoryTotal {
+  category_id: string | null;
+  name: string;
+  amount_minor: number;
+}
+
+export interface ReportCounterpartyTotal {
+  counterparty: string;
+  amount_minor: number;
+}
+
+export interface ReportSubscriptionSummary {
+  count: number;
+  monthly_minor: number;
+}
+
+export interface MonthlyReport {
+  month: string;
+  currency: string;
+  income_minor: number;
+  expenses_minor: number;
+  net_minor: number;
+  top_categories: ReportCategoryTotal[];
+  top_counterparties: ReportCounterpartyTotal[];
+  subscriptions: ReportSubscriptionSummary;
+  budget_variance: BudgetStatus[];
+  excluded_transactions: number;
+  note: string;
+}
+
+export interface ForecastRenewal {
+  subscription_id: string;
+  merchant: string;
+  amount_minor: number;
+  expected_date: string;
+}
+
+export interface ForecastMonth {
+  month: string;
+  expected_income_minor: number;
+  expected_expenses_minor: number;
+  expected_net_minor: number;
+  lower_minor: number;
+  upper_minor: number;
+  renewals: ForecastRenewal[];
+}
+
+export interface ForecastResponse {
+  currency: string;
+  method: string;
+  based_on_months: number;
+  months: ForecastMonth[];
+}
+
+// --- imports --------------------------------------------------------------
+
+export interface ImportMappingInput {
+  delimiter: string;
+  date_column: string;
+  amount_column: string;
+  description_column: string | null;
+  counterparty_column: string | null;
+  currency_column: string | null;
+  external_id_column: string | null;
+  date_format: string;
+}
+
+export interface ImportPreviewInput {
+  account_id: string;
+  filename: string;
+  content: string;
+  mapping: ImportMappingInput;
+}
+
+export interface ImportRow {
+  row_index: number;
+  date: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  counterparty: string | null;
+  description: string | null;
+  external_id: string | null;
+  duplicate: boolean;
+  error: string | null;
+}
+
+export interface ImportPreviewResponse {
+  import_id: string;
+  rows: ImportRow[];
+  rows_ok: number;
+  rows_error: number;
+  duplicates: number;
+}
+
+export interface ImportCommitResponse {
+  import_id: string;
+  created: number;
+  skipped: number;
+  errors: number;
+  status: string;
+}
+
+export interface ImportSummary {
+  id: string;
+  account_id: string;
+  filename: string;
+  status: string;
+  rows_ok: number;
+  rows_error: number;
+  created_at: string;
+  committed_at: string | null;
+}
+

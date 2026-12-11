@@ -12,9 +12,27 @@ import type {
   AccountCreateInput,
   ApiErrorEnvelope,
   AuthResponse,
+  Budget,
+  BudgetCreateInput,
+  BudgetPatch,
+  BudgetPeriod,
+  BudgetStatus,
   Category,
   Device,
+  ForecastResponse,
+  Goal,
+  GoalCreateInput,
+  GoalPatch,
+  ImportCommitResponse,
+  ImportPreviewInput,
+  ImportPreviewResponse,
+  ImportSummary,
+  MonthlyReport,
   RegisterResult,
+  Subscription,
+  SubscriptionDetectionSummary,
+  SubscriptionFilters,
+  SubscriptionPatch,
   TokenPair,
   Transaction,
   TransactionCreateInput,
@@ -311,6 +329,117 @@ export const api = {
 
   categories(): Promise<Category[]> {
     return request<Category[]>("/v1/categories");
+  },
+
+  expenseCategories(): Promise<Category[]> {
+    return request<Category[]>("/v1/categories?kind=expense");
+  },
+
+  subscriptions(filters: SubscriptionFilters = {}): Promise<Subscription[]> {
+    const params = new URLSearchParams();
+    if (filters.status) params.set("status", filters.status);
+    if (filters.renewing_days !== undefined) {
+      params.set("renewing_days", String(filters.renewing_days));
+    }
+    const value = params.toString();
+    return request<Subscription[]>(`/v1/subscriptions${value === "" ? "" : `?${value}`}`);
+  },
+
+  detectSubscriptions(): Promise<SubscriptionDetectionSummary> {
+    return request<SubscriptionDetectionSummary>("/v1/subscriptions/detect", {
+      method: "POST",
+    });
+  },
+
+  updateSubscription(id: string, patch: SubscriptionPatch): Promise<Subscription> {
+    return request<Subscription>(`/v1/subscriptions/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: patch,
+    });
+  },
+
+  deleteSubscription(id: string): Promise<void> {
+    return request<void>(`/v1/subscriptions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  budgets(period?: BudgetPeriod): Promise<Budget[]> {
+    return request<Budget[]>(`/v1/budgets${period ? `?period=${period}` : ""}`);
+  },
+
+  budgetStatus(month: string, period?: BudgetPeriod): Promise<BudgetStatus[]> {
+    const params = new URLSearchParams({ month });
+    if (period) params.set("period", period);
+    return request<BudgetStatus[]>(`/v1/budgets/status?${params.toString()}`);
+  },
+
+  createBudget(input: BudgetCreateInput): Promise<Budget> {
+    return request<Budget>("/v1/budgets", { method: "POST", body: input });
+  },
+
+  updateBudget(id: string, patch: BudgetPatch): Promise<Budget> {
+    return request<Budget>(`/v1/budgets/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: patch,
+    });
+  },
+
+  deleteBudget(id: string): Promise<void> {
+    return request<void>(`/v1/budgets/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  goals(): Promise<Goal[]> {
+    return request<Goal[]>("/v1/goals");
+  },
+
+  createGoal(input: GoalCreateInput): Promise<Goal> {
+    return request<Goal>("/v1/goals", { method: "POST", body: input });
+  },
+
+  updateGoal(id: string, patch: GoalPatch): Promise<Goal> {
+    return request<Goal>(`/v1/goals/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: patch,
+    });
+  },
+
+  deleteGoal(id: string): Promise<void> {
+    return request<void>(`/v1/goals/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  monthlyReport(month: string, currency?: string): Promise<MonthlyReport> {
+    const params = new URLSearchParams({ month });
+    if (currency) params.set("currency", currency);
+    return request<MonthlyReport>(`/v1/reports/monthly?${params.toString()}`);
+  },
+
+  forecast(months: number, currency?: string): Promise<ForecastResponse> {
+    const params = new URLSearchParams({ months: String(months) });
+    if (currency) params.set("currency", currency);
+    return request<ForecastResponse>(`/v1/forecast?${params.toString()}`);
+  },
+
+  previewImport(input: ImportPreviewInput): Promise<ImportPreviewResponse> {
+    return request<ImportPreviewResponse>("/v1/imports/preview", {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  commitImport(id: string): Promise<ImportCommitResponse> {
+    return request<ImportCommitResponse>(
+      `/v1/imports/${encodeURIComponent(id)}/commit`,
+      { method: "POST" },
+    );
+  },
+
+  imports(): Promise<ImportSummary[]> {
+    return request<ImportSummary[]>("/v1/imports");
+  },
+
+  getImport(id: string): Promise<ImportSummary> {
+    return request<ImportSummary>(`/v1/imports/${encodeURIComponent(id)}`);
   },
 
   transactions(filters: TransactionFilters = {}): Promise<TransactionPage> {

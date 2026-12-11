@@ -209,13 +209,14 @@ export function Badge({
   tone = "neutral",
   children,
 }: {
-  tone?: "neutral" | "warning" | "success";
+  tone?: "neutral" | "warning" | "success" | "danger";
   children: ReactNode;
 }) {
   const tones = {
     neutral: "bg-slate-100 text-slate-700",
     warning: "bg-amber-100 text-amber-800",
     success: "bg-teal-100 text-teal-800",
+    danger: "bg-red-100 text-red-800",
   } as const;
   return (
     <span

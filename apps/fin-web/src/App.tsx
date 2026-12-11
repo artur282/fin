@@ -6,10 +6,16 @@ import { PublicOnly, RequireAuth } from "./components/Layout";
 import { ApiError } from "./lib/api";
 import { AuthProvider } from "./lib/auth";
 import { AccountsPage } from "./pages/AccountsPage";
+import { BudgetsPage } from "./pages/BudgetsPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { ForecastPage } from "./pages/ForecastPage";
+import { GoalsPage } from "./pages/GoalsPage";
+import { ImportsPage } from "./pages/ImportsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { RegisterPage } from "./pages/RegisterPage";
+import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
 
 const queryClient = new QueryClient({
@@ -54,6 +60,12 @@ export default function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
+                <Route path="/subscriptions" element={<SubscriptionsPage />} />
+                <Route path="/budgets" element={<BudgetsPage />} />
+                <Route path="/goals" element={<GoalsPage />} />
+                <Route path="/reports" element={<ReportsPage />} />
+                <Route path="/forecast" element={<ForecastPage />} />
+                <Route path="/imports" element={<ImportsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

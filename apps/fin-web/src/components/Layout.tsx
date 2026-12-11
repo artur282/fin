@@ -8,6 +8,12 @@ const NAV_ITEMS = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/accounts", label: "Accounts", end: false },
   { to: "/transactions", label: "Transactions", end: false },
+  { to: "/subscriptions", label: "Subscriptions", end: false },
+  { to: "/budgets", label: "Budgets", end: false },
+  { to: "/goals", label: "Goals", end: false },
+  { to: "/reports", label: "Reports", end: false },
+  { to: "/forecast", label: "Forecast", end: false },
+  { to: "/imports", label: "Imports", end: false },
   { to: "/settings", label: "Settings", end: false },
 ];
 
