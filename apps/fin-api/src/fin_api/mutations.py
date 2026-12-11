@@ -92,6 +92,17 @@ async def apply_mutation(
             )
         current = await session.get(spec.model, entity_id)
         if current is not None:
+            if current.user_id != user_id:
+                # A colliding id owned by another user must not disclose that row.
+                raise AppError(
+                    ErrorCode.CONFLICT,
+                    "entity already exists",
+                    details={
+                        "reason": "entity_exists",
+                        "entity": spec.name,
+                        "entity_id": str(entity_id),
+                    },
+                )
             raise AppError(
                 ErrorCode.CONFLICT,
                 "entity already exists",
