@@ -44,3 +44,4 @@ L2: Decision — publish the verified Phase 1 slice to origin/main, close #11/#1
 L3: Foundation is green: 59 existing API tests pass after adding the new models, schemas, entity specs, route stubs, bootstrap fields and migration.
 
 L4: Foundation committed as a checkpoint. Seed now also creates two budgets, one goal and a confirmed Netflix subscription (36 transactions, 48 changes, 2 budgets, 1 goal, 1 subscription verified on a scratch database). Four delegated workers are running on isolated test databases: fin_test_subs (T1), fin_test_budgets (T2), fin_test_reports (T3), fin_test_imports (T4).
+L5: T2 complete and spot-checked by the parent (14 tests green against fin_test_budgets). Budgets expose list/create/patch/delete plus GET /budgets/status with subtree, currency and window accounting; goals expose CRUD with live account progress and 0 for unlinked, foreign or deleted accounts. Committed separately.
