@@ -6,6 +6,7 @@ import logging
 from typing import Any
 
 from fastapi import FastAPI, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from py_core.errors import AppError, ErrorCode
@@ -56,7 +57,7 @@ def install_error_handlers(app: FastAPI) -> None:
             request,
             ErrorCode.INVALID_INPUT,
             "request validation failed",
-            details={"errors": exc.errors()},
+            details={"errors": jsonable_encoder(exc.errors())},
         )
 
     @app.exception_handler(StarletteHTTPException)
