@@ -1,5 +1,253 @@
-"""imports routes."""
+"""Imports routes: preview a bank CSV, commit it and list history."""
 
-from fastapi import APIRouter
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, status
+from py_core.errors import AppError, ErrorCode
+from py_core.ids import uuid7
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from fin_api.db import get_session
+from fin_api.deps import Principal, get_principal
+from fin_api.models import Account, Import, Transaction
+from fin_api.mutations import apply_mutation
+from fin_api.schemas import (
+    ImportCommitResponse,
+    ImportMapping,
+    ImportOut,
+    ImportPreviewRequest,
+    ImportPreviewResponse,
+    ImportRow,
+)
+from fin_api.services.csv_import import ParsedRow, parse_csv
 
 router = APIRouter(tags=["imports"])
+
+ERROR_SAMPLE_SIZE = 50
+
+
+async def _load_account(session: AsyncSession, principal: Principal, account_id: UUID) -> Account:
+    account = await session.get(Account, account_id)
+    if account is None or account.user_id != principal.user_id or account.deleted_at is not None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "account not found",
+            details={"account_id": str(account_id)},
+        )
+    return account
+
+
+async def _load_import(session: AsyncSession, principal: Principal, import_id: UUID) -> Import:
+    record = await session.get(Import, import_id)
+    if record is None or record.user_id != principal.user_id:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "import not found",
+            details={"import_id": str(import_id)},
+        )
+    return record
+
+
+async def _existing_external_ids(session: AsyncSession, account_id: UUID) -> set[str]:
+    values = await session.scalars(
+        select(Transaction.external_id).where(
+            Transaction.account_id == account_id,
+            Transaction.deleted_at.is_(None),
+            Transaction.external_id.is_not(None),
+        )
+    )
+    return {value for value in values if value is not None}
+
+
+def _preview_rows(parsed: list[ParsedRow], existing: set[str]) -> tuple[list[ImportRow], int]:
+    """Convert parsed rows to API rows, flagging duplicates in database or file order."""
+
+    seen = set(existing)
+    rows: list[ImportRow] = []
+    duplicates = 0
+    for row in parsed:
+        duplicate = False
+        if row.error is None and row.external_id is not None:
+            duplicate = row.external_id in seen
+            seen.add(row.external_id)
+            if duplicate:
+                duplicates += 1
+        rows.append(
+            ImportRow(
+                row_index=row.row_index,
+                date=row.date,
+                amount_minor=row.amount_minor,
+                currency=row.currency,
+                counterparty=row.counterparty,
+                description=row.description,
+                external_id=row.external_id,
+                duplicate=duplicate,
+                error=row.error,
+            )
+        )
+    return rows, duplicates
+
+
+def _import_out(record: Import) -> ImportOut:
+    return ImportOut(
+        id=record.id,
+        account_id=record.account_id,
+        filename=record.filename,
+        status=record.status,
+        rows_ok=record.rows_ok,
+        rows_error=record.rows_error,
+        created_at=record.created_at,
+        committed_at=record.committed_at,
+    )
+
+
+def _transaction_payload(row: ParsedRow, account: Account) -> dict[str, Any]:
+    return {
+        "account_id": str(account.id),
+        "date": row.date.isoformat() if row.date is not None else None,
+        "amount_minor": row.amount_minor,
+        "currency": row.currency,
+        "counterparty": row.counterparty,
+        "description": row.description,
+        "source": "import",
+        "external_id": row.external_id,
+    }
+
+
+@router.post(
+    "/imports/preview",
+    response_model=ImportPreviewResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def preview_import(
+    request: ImportPreviewRequest,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> ImportPreviewResponse:
+    account = await _load_account(session, principal, request.account_id)
+    parsed = parse_csv(request.content, request.mapping, account.currency)
+    existing = await _existing_external_ids(session, account.id)
+    rows, duplicates = _preview_rows(parsed, existing)
+    rows_error = sum(1 for row in parsed if row.error is not None)
+    rows_ok = len(parsed) - rows_error
+    record = Import(
+        user_id=principal.user_id,
+        account_id=account.id,
+        filename=request.filename,
+        content=request.content,
+        mapping=request.mapping.model_dump(mode="json"),
+        status="previewed",
+        rows_ok=rows_ok,
+        rows_error=rows_error,
+        errors=[
+            {"row_index": row.row_index, "error": row.error}
+            for row in parsed
+            if row.error is not None
+        ][:ERROR_SAMPLE_SIZE],
+    )
+    session.add(record)
+    await session.commit()
+    return ImportPreviewResponse(
+        import_id=record.id,
+        rows=rows,
+        rows_ok=rows_ok,
+        rows_error=rows_error,
+        duplicates=duplicates,
+    )
+
+
+@router.post("/imports/{import_id}/commit", response_model=ImportCommitResponse)
+async def commit_import(
+    import_id: UUID,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> ImportCommitResponse:
+    record = await _load_import(session, principal, import_id)
+    if record.status == "committed":
+        return ImportCommitResponse(
+            import_id=record.id,
+            created=0,
+            skipped=record.rows_ok,
+            errors=record.rows_error,
+            status="committed",
+        )
+
+    account = await _load_account(session, principal, record.account_id)
+    mapping = ImportMapping.model_validate(record.mapping)
+    parsed = parse_csv(record.content, mapping, account.currency)
+    seen = await _existing_external_ids(session, account.id)
+    created = 0
+    skipped = 0
+    errors = 0
+    for row in parsed:
+        if (
+            row.error is not None
+            or row.date is None
+            or row.amount_minor is None
+            or row.currency is None
+            or row.external_id is None
+        ):
+            errors += 1
+            continue
+        if row.external_id in seen:
+            skipped += 1
+            continue
+        try:
+            # One rejected row must not abort the rows around it.
+            async with session.begin_nested():
+                await apply_mutation(
+                    session,
+                    user_id=principal.user_id,
+                    entity_name="transaction",
+                    entity_id=uuid7(),
+                    op="create",
+                    base_version=0,
+                    payload=_transaction_payload(row, account),
+                )
+        except AppError:
+            seen.add(row.external_id)
+            errors += 1
+            continue
+        seen.add(row.external_id)
+        created += 1
+
+    record.status = "committed"
+    record.committed_at = datetime.now(UTC)
+    record.rows_ok = created
+    record.rows_error = errors
+    await session.commit()
+    return ImportCommitResponse(
+        import_id=record.id,
+        created=created,
+        skipped=skipped,
+        errors=errors,
+        status="committed",
+    )
+
+
+@router.get("/imports", response_model=list[ImportOut])
+async def list_imports(
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> list[ImportOut]:
+    rows = await session.scalars(
+        select(Import)
+        .where(Import.user_id == principal.user_id)
+        .order_by(Import.created_at.desc(), Import.id.desc())
+    )
+    return [_import_out(row) for row in rows]
+
+
+@router.get("/imports/{import_id}", response_model=ImportOut)
+async def get_import(
+    import_id: UUID,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+) -> ImportOut:
+    record = await _load_import(session, principal, import_id)
+    return _import_out(record)
