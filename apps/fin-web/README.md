@@ -2,7 +2,7 @@
 
 React 19 + TypeScript + Vite client for Fin. This is the Phase 1 client: sign in,
 dashboard, accounts, transactions, subscriptions, budgets, goals, monthly reports,
-cashflow forecast and CSV imports. Every number comes from the API, and features the
+cashflow forecast and CSV/PDF imports. Every number comes from the API, and features the
 API does not expose stay disabled.
 
 The forecast chart and the cashflow chart are lazy-loaded, so Recharts stays out of the

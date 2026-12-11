@@ -2,8 +2,8 @@
 
 **Status:** Phase 1 is mostly implemented. The API and web client cover auth, accounts,
 categories, transactions, sync, subscriptions, budgets, goals, monthly reports, cashflow
-forecast and CSV imports; the Compose deployment stack exists but has not been deployed to a
-real VPS. Desktop, Android, PDF import and the AI gateway are not built.
+forecast and CSV/PDF imports; the Compose deployment stack exists but has not been deployed to
+a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
 
 ## Now
 
@@ -14,8 +14,8 @@ real VPS. Desktop, Android, PDF import and the AI gateway are not built.
 - [x] Phase 1: server-authoritative sync change log, push/pull/bootstrap and the two-client proof (M2).
 - [x] Phase 1: React dashboard, accounts and transaction views (M3, first slice).
 - [x] Phase 1: Docker Compose stack with Caddy TLS, migrations and backups (M4, implemented and statically validated; not deployed to a VPS yet).
-- [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19; PDF import pending).
-- [ ] Phase 1: PDF import (text-based PDFs; scanned PDFs report OCR as unsupported in v1).
+- [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19).
+- [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next

@@ -30,4 +30,8 @@ row is never partially written: preview and commit share the same parser.
   a typed error.
 - The raw statement is stored server-side so commit is deterministic; it is not
   exposed by the history endpoints.
-- PDF and bank-specific formats stay out of scope until a parser exists.
+- PDF (text-based) reuses this pipeline: `pdfplumber` extracts the first table that contains
+  every mapped column, converts it into the same canonical CSV and stores that text with the
+  PDF's SHA-256 and `source_format="pdf"`. Commit stays source-agnostic and idempotent, and
+  the raw PDF is not persisted. Scanned/image PDFs return a typed 400 because v1 has no OCR.
+- Bank-specific formats and OCR stay out of scope.

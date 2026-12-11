@@ -8,8 +8,8 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 
 > **Status: Phase 1.** The API and the web client cover auth, accounts, categories,
 > transactions, server-authoritative sync, subscriptions, budgets, goals, monthly reports,
-> cashflow forecast, CSV imports and a Docker Compose deployment. Desktop, Android, PDF
-> import and the AI gateway are not implemented yet.
+> cashflow forecast, CSV and text-based PDF imports, and a Docker Compose deployment.
+> Desktop, Android, scanned-PDF OCR and the AI gateway are not implemented yet.
 
 ## Why Fin
 
@@ -34,15 +34,15 @@ The product rules are deliberately boring:
 - Subscriptions detected deterministically from recurring expenses (cadence, next renewal, confidence) with detected/confirmed/ignored/cancelled statuses.
 - Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
-- CSV import preview/commit with column mapping, per-row errors, duplicate detection and idempotent re-commit (ADR 0004).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 152 tests.
+- CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 159 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
 - Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
-- Subscriptions, budgets, goals, monthly reports, forecast and CSV import screens backed by real API data.
+- Subscriptions, budgets, goals, monthly reports, forecast and CSV/PDF import screens backed by real API data.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 50 unit tests.
+- PWA install metadata (no service worker yet) and 65 unit tests.
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -160,7 +160,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## Limitations
 
-- Phase 1: subscriptions, budgets, goals, reports, forecast and CSV import work; PDF import, receipts, the AI gateway and the desktop/Android clients are not built yet.
+- Phase 1: subscriptions, budgets, goals, reports, forecast and CSV/PDF import work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported). Receipts, the AI gateway and the desktop/Android clients are not built yet.
 - No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.

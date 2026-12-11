@@ -12,7 +12,7 @@ This directory contains the complete plan for this product and the shared platfo
 
 ## Status
 
-Phase 0 and Phase 1 are implemented in this repository: the shared platform core, the Fin API (auth, accounts, categories, transactions, sync, subscriptions, budgets, goals, reports, forecast and CSV imports) and the web client for all of them. Desktop, Android, PDF import, the AI gateway and a real VPS deployment are not implemented yet. See the root `README.md` and `ROADMAP.md` for the honest current state.
+Phase 0 and Phase 1 are implemented in this repository: the shared platform core, the Fin API (auth, accounts, categories, transactions, sync, subscriptions, budgets, goals, reports, forecast and CSV/PDF imports) and the web client for all of them. Desktop, Android, scanned-PDF OCR, the AI gateway and a real VPS deployment are not implemented yet. See the root `README.md` and `ROADMAP.md` for the honest current state.
 
 ## How to use it
 
