@@ -29,11 +29,12 @@ S7. Quality. Every behavior has a test; ruff, ruff format, mypy strict and pytes
 
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S1 | delegated | pending | routes/subscriptions.py + services/subscription_detection.py + tests |
-| T2 | S2, S3 | delegated | pending | routes/budgets.py + routes/goals.py + tests |
-| T3 | S4, S5 | delegated | pending | routes/reports.py + services/reports.py + tests |
-| T4 | S6 | delegated | pending | routes/imports.py + services/csv_import.py + tests |
-| T5 | S7 | inline | pending | full check, docs, commits |
+| T1 | S1 | delegated | done | 11 tests, commit d680c7f |
+| T2 | S2, S3 | delegated | done | 14 tests, commit ad23d6d |
+| T3 | S4, S5 | delegated | done | 17 tests, commit 7a5ad76 |
+| T4 | S6 | delegated | done | 38 tests, commit 2a93851 (parent added field-length row errors) |
+| T5 | S7 | inline | in progress | 139 API tests + 30 web tests green; ADRs 0003/0004; README/ROADMAP pending |
+| T6 | S7 | delegated | in progress | web screens for subscriptions/budgets/goals/reports/forecast/imports |
 
 ## Log
 
@@ -48,3 +49,4 @@ L5: T2 complete and spot-checked by the parent (14 tests green against fin_test_
 L6: T1 complete and spot-checked by the parent (11 tests green against fin_test_subs). Detection groups by normalized merchant and currency, filters to the 20% median band, classifies cadence, respects protected statuses and writes only through apply_mutation so each run appends Change rows.
 L7: T3 complete and spot-checked by the parent (17 tests green against fin_test_reports). Monthly report sums one currency, top categories/counterparties, subscription normalization, budget variance, excluded count and the FX note; forecast averages the last three complete months with a min/max band and cadence-stepped renewals.
 L8: T4 complete and spot-checked by the parent (38 tests green against fin_test_imports). Preview/commit is idempotent by external id, isolates each insert in a savepoint, and the parent added row-level length validation for counterparty and external_id so preview and commit agree. All four API units are now integrated.
+L9: End-to-end verification against the real API and fin_dev: login, detect found 4 subscriptions (Landlord, Mercadona, Netflix, Metro; 1 group skipped), budget status counted 21450 of 40000 groceries (53%, ok), goal progress 1,500,000 from the savings account, monthly report 370000 income / 126524 expenses / 243476 net, forecast 3 based months over 6 months, CSV preview 2 rows, commit created 2 and re-commit created 0. ADRs 0003 and 0004 committed.
