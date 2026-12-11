@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { buildImportMapping, DEFAULT_IMPORT_MAPPING_FORM } from "./imports";
+import {
+  buildImportMapping,
+  DEFAULT_IMPORT_MAPPING_FORM,
+  fileKind,
+  readFileAsBase64,
+} from "./imports";
 
 describe("buildImportMapping", () => {
   it("builds the API payload from trimmed column names", () => {
@@ -56,5 +61,53 @@ describe("buildImportMapping", () => {
     expect(() => buildImportMapping({ ...DEFAULT_IMPORT_MAPPING_FORM, delimiter: "\n" })).toThrow(
       /Delimiter/,
     );
+  });
+});
+
+describe("fileKind", () => {
+  it("classifies CSV and PDF extensions case-insensitively", () => {
+    expect(fileKind("statement.csv")).toBe("csv");
+    expect(fileKind("STATEMENT.CSV")).toBe("csv");
+    expect(fileKind("statement.PdF")).toBe("pdf");
+    expect(fileKind("statement.pdf")).toBe("pdf");
+    expect(fileKind("statement.txt")).toBe("other");
+    expect(fileKind("statement.csv.bak")).toBe("other");
+    expect(fileKind("statement")).toBe("other");
+    expect(fileKind("")).toBe("other");
+  });
+});
+
+describe("readFileAsBase64", () => {
+  it("encodes text bytes as standard base64", async () => {
+    const file = new File(["hello"], "hello.csv", { type: "text/csv" });
+    expect(await readFileAsBase64(file)).toBe("aGVsbG8=");
+  });
+
+  it("returns an empty string for an empty file", async () => {
+    const file = new File([], "empty.csv", { type: "text/csv" });
+    expect(await readFileAsBase64(file)).toBe("");
+  });
+
+  it("encodes large binary files with chunked conversion and no stack overflow", async () => {
+    const size = 300_000;
+    const bytes = new Uint8Array(size);
+    for (let index = 0; index < size; index += 1) {
+      bytes[index] = (index * 7 + 13) % 256;
+    }
+    const file = new File([bytes], "statement.pdf", { type: "application/pdf" });
+
+    const encoded = await readFileAsBase64(file);
+
+    expect(encoded).toHaveLength(Math.ceil(size / 3) * 4);
+    const decoded = atob(encoded);
+    expect(decoded.length).toBe(size);
+    const mismatches: number[] = [];
+    for (let index = 0; index < size; index += 1) {
+      if (decoded.charCodeAt(index) !== bytes[index]) {
+        mismatches.push(index);
+        if (mismatches.length >= 10) break;
+      }
+    }
+    expect(mismatches).toEqual([]);
   });
 });

@@ -312,6 +312,13 @@ export interface ImportPreviewInput {
   mapping: ImportMappingInput;
 }
 
+export interface ImportPdfPreviewInput {
+  account_id: string;
+  filename: string;
+  content_base64: string;
+  mapping: ImportMappingInput;
+}
+
 export interface ImportRow {
   row_index: number;
   date: string | null;
@@ -349,5 +356,7 @@ export interface ImportSummary {
   rows_error: number;
   created_at: string;
   committed_at: string | null;
+  file_hash: string | null;
+  source_format: "csv" | "pdf";
 }
 

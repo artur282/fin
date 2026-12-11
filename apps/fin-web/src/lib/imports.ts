@@ -1,7 +1,34 @@
 import type { ImportMappingInput } from "./types";
 
-/** The server rejects CSV bodies above 10 MiB; fail fast before reading one. */
+/** The server rejects import bodies above 10 MiB; fail fast before reading one. */
 export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+
+export type ImportFileKind = "csv" | "pdf" | "other";
+
+/** Classify a filename by its case-insensitive extension. */
+export function fileKind(filename: string): ImportFileKind {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith(".csv")) return "csv";
+  if (lower.endsWith(".pdf")) return "pdf";
+  return "other";
+}
+
+/** Chunk size for the binary-to-base64 conversion; keeps the argument list small. */
+const BASE64_CHUNK_BYTES = 0x8000;
+
+/**
+ * Encode a file as standard base64 without spreading a large Uint8Array into
+ * String.fromCharCode, which would overflow the call stack on multi-MiB PDFs.
+ */
+export async function readFileAsBase64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
+    const chunk = bytes.subarray(offset, offset + BASE64_CHUNK_BYTES);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
 
 export interface ImportMappingForm {
   delimiter: string;

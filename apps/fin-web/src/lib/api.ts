@@ -24,6 +24,7 @@ import type {
   GoalCreateInput,
   GoalPatch,
   ImportCommitResponse,
+  ImportPdfPreviewInput,
   ImportPreviewInput,
   ImportPreviewResponse,
   ImportSummary,
@@ -422,6 +423,13 @@ export const api = {
 
   previewImport(input: ImportPreviewInput): Promise<ImportPreviewResponse> {
     return request<ImportPreviewResponse>("/v1/imports/preview", {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  previewPdfImport(input: ImportPdfPreviewInput): Promise<ImportPreviewResponse> {
+    return request<ImportPreviewResponse>("/v1/imports/preview-pdf", {
       method: "POST",
       body: input,
     });

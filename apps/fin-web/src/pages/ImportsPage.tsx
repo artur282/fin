@@ -23,18 +23,31 @@ import { formatDate, formatDateTime } from "../lib/format";
 import {
   buildImportMapping,
   DEFAULT_IMPORT_MAPPING_FORM,
+  fileKind,
   MAX_IMPORT_BYTES,
+  readFileAsBase64,
   type ImportMappingForm,
 } from "../lib/imports";
 import { formatMinor } from "../lib/money";
 import { queryKeys, useAccounts, useImports } from "../lib/queries";
 import type {
   ImportCommitResponse,
+  ImportPdfPreviewInput,
+  ImportPreviewInput,
   ImportPreviewResponse,
   ImportSummary,
 } from "../lib/types";
 
 const PREVIEW_ROW_LIMIT = 200;
+
+interface SelectedImportFile {
+  filename: string;
+  kind: "csv" | "pdf";
+  /** CSV text, read with File.text(). */
+  content?: string;
+  /** PDF bytes as standard base64, read with arrayBuffer(). */
+  base64?: string;
+}
 
 function statusTone(status: string): "neutral" | "warning" | "success" {
   if (status === "committed") return "success";
@@ -63,9 +76,7 @@ export function ImportsPage() {
   );
 
   const [accountId, setAccountId] = useState("");
-  const [fileInfo, setFileInfo] = useState<{ filename: string; content: string } | null>(
-    null,
-  );
+  const [fileInfo, setFileInfo] = useState<SelectedImportFile | null>(null);
   const [mappingForm, setMappingForm] = useState<ImportMappingForm>({
     ...DEFAULT_IMPORT_MAPPING_FORM,
   });
@@ -84,7 +95,8 @@ export function ImportsPage() {
   }, [activeAccounts, accountId]);
 
   const previewMutation = useMutation({
-    mutationFn: api.previewImport,
+    mutationFn: (input: ImportPreviewInput | ImportPdfPreviewInput) =>
+      "content_base64" in input ? api.previewPdfImport(input) : api.previewImport(input),
     onSuccess: (result) => {
       setPreview(result);
       setCommitResult(null);
@@ -123,15 +135,32 @@ export function ImportsPage() {
       setFileInfo(null);
       return;
     }
+
+    const kind = fileKind(file.name);
+    if (kind === "other") {
+      setFileInfo(null);
+      event.target.value = "";
+      setFormError({ message: "Choose a CSV or PDF file.", requestId: null });
+      return;
+    }
     if (file.size > MAX_IMPORT_BYTES) {
       setFileInfo(null);
       event.target.value = "";
-      setFormError({ message: "CSV files must be 10 MiB or smaller.", requestId: null });
+      setFormError({
+        message: "CSV and PDF files must be 10 MiB or smaller.",
+        requestId: null,
+      });
       return;
     }
+
     try {
-      const content = await file.text();
-      setFileInfo({ filename: file.name, content });
+      if (kind === "csv") {
+        const content = await file.text();
+        setFileInfo({ filename: file.name, kind, content });
+      } else {
+        const base64 = await readFileAsBase64(file);
+        setFileInfo({ filename: file.name, kind, base64 });
+      }
     } catch (caught) {
       setFileInfo(null);
       setFormError(describeError(caught));
@@ -148,7 +177,7 @@ export function ImportsPage() {
       return;
     }
     if (!fileInfo) {
-      setFormError({ message: "Choose a CSV file.", requestId: null });
+      setFormError({ message: "Choose a CSV or PDF file.", requestId: null });
       return;
     }
 
@@ -160,6 +189,24 @@ export function ImportsPage() {
       return;
     }
 
+    if (fileInfo.kind === "pdf") {
+      if (fileInfo.base64 === undefined) {
+        setFormError({ message: "Choose a CSV or PDF file.", requestId: null });
+        return;
+      }
+      previewMutation.mutate({
+        account_id: accountId,
+        filename: fileInfo.filename,
+        content_base64: fileInfo.base64,
+        mapping,
+      });
+      return;
+    }
+
+    if (fileInfo.content === undefined) {
+      setFormError({ message: "Choose a CSV or PDF file.", requestId: null });
+      return;
+    }
     previewMutation.mutate({
       account_id: accountId,
       filename: fileInfo.filename,
@@ -178,7 +225,7 @@ export function ImportsPage() {
     <>
       <PageHeader
         title="Imports"
-        description="Read a bank CSV locally, preview every row, then commit the valid ones as transactions."
+        description="Read a bank CSV or PDF locally, preview every row, then commit the valid ones as transactions."
       />
 
       {queryErrorInfo ? (
@@ -192,8 +239,8 @@ export function ImportsPage() {
 
       <div className="space-y-4">
         <Card
-          title="Preview a CSV"
-          description="The file is read in the browser with File.text() and sent as JSON; the server parses it."
+          title="Preview an import"
+          description="A CSV is read in the browser with File.text(); a PDF is read as bytes and base64-encoded. The server parses both the same way."
         >
           {activeAccounts.length === 0 ? (
             <EmptyState
@@ -222,19 +269,19 @@ export function ImportsPage() {
                     htmlFor="import-file"
                     className="block text-sm font-medium text-slate-800"
                   >
-                    CSV file
+                    CSV or PDF file
                   </label>
                   <input
                     id="import-file"
                     type="file"
-                    accept=".csv,text/csv"
+                    accept=".csv,.pdf,text/csv,application/pdf"
                     onChange={(event) => void handleFileChange(event)}
                     className="block w-full cursor-pointer rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-sm file:font-medium file:text-slate-700"
                   />
                   <p className="text-xs text-slate-500">
                     {fileInfo
                       ? `${fileInfo.filename} loaded.`
-                      : "Maximum 10 MiB. Up to 5000 data rows are accepted by the API."}
+                      : "Maximum 10 MiB. Up to 5000 data rows are accepted by the API. PDFs must contain a text table; scanned PDFs are not supported."}
                   </p>
                 </div>
               </div>
@@ -342,7 +389,7 @@ export function ImportsPage() {
           >
             <div className="overflow-x-auto">
               <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <caption className="sr-only">Parsed CSV rows</caption>
+                <caption className="sr-only">Parsed import rows</caption>
                 <thead>
                   <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
                     <th scope="col" className="py-2 pr-4">
@@ -428,7 +475,7 @@ export function ImportsPage() {
               </Button>
               {preview.rows_ok === 0 ? (
                 <p className="text-sm text-slate-600">
-                  There are no valid rows to commit. Fix the CSV and preview again.
+                  There are no valid rows to commit. Fix the file and preview again.
                 </p>
               ) : null}
             </div>
@@ -454,7 +501,7 @@ export function ImportsPage() {
           ) : history.length === 0 ? (
             <EmptyState
               title="No imports yet"
-              description="Preview a CSV above; each preview is recorded here with its row counts."
+              description="Preview an import above; each preview is recorded here with its row counts."
             />
           ) : (
             <div className="overflow-x-auto">
@@ -464,6 +511,9 @@ export function ImportsPage() {
                   <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
                     <th scope="col" className="py-2 pr-4">
                       File
+                    </th>
+                    <th scope="col" className="py-2 pr-4">
+                      Format
                     </th>
                     <th scope="col" className="hidden py-2 pr-4 sm:table-cell">
                       Account
@@ -487,6 +537,9 @@ export function ImportsPage() {
                     <tr key={record.id}>
                       <td className="max-w-[16rem] truncate py-2 pr-4 font-medium text-slate-900">
                         {record.filename}
+                      </td>
+                      <td className="py-2 pr-4">
+                        <Badge tone="neutral">{record.source_format.toUpperCase()}</Badge>
                       </td>
                       <td className="hidden py-2 pr-4 text-slate-600 sm:table-cell">
                         {accountNames.get(record.account_id) ?? "Unknown account"}
