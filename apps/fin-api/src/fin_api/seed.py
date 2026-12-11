@@ -200,6 +200,63 @@ async def seed_demo_data(
                         "source": "seed",
                     },
                 )
+
+            await _create(
+                session,
+                user.id,
+                "budget",
+                {
+                    "category_id": str(categories["Groceries"]),
+                    "period": "month",
+                    "amount_minor": 40_000,
+                    "currency": settings.base_currency,
+                    "rollover": False,
+                },
+            )
+            await _create(
+                session,
+                user.id,
+                "budget",
+                {
+                    "category_id": str(categories["Housing"]),
+                    "period": "month",
+                    "amount_minor": 100_000,
+                    "currency": settings.base_currency,
+                    "rollover": False,
+                },
+            )
+            await _create(
+                session,
+                user.id,
+                "goal",
+                {
+                    "name": "Emergency fund",
+                    "target_minor": 600_000,
+                    "currency": settings.base_currency,
+                    "target_date": (reference + timedelta(days=365)).isoformat(),
+                    "account_id": str(savings),
+                },
+            )
+
+            next_month = date(
+                reference.year + (1 if reference.month == 12 else 0),
+                1 if reference.month == 12 else reference.month + 1,
+                1,
+            )
+            await _create(
+                session,
+                user.id,
+                "subscription",
+                {
+                    "merchant": "Netflix",
+                    "amount_minor": 1_299,
+                    "currency": settings.base_currency,
+                    "cadence": "monthly",
+                    "next_renewal": (next_month + timedelta(days=8)).isoformat(),
+                    "status": "confirmed",
+                    "confidence": 100,
+                },
+            )
             await session.commit()
             return True
     finally:

@@ -12,19 +12,29 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.db import get_session
 from fin_api.deps import Principal, get_principal
-from fin_api.entities import account_payload, category_payload, transaction_payload
-from fin_api.models import Account, Category, Change, Transaction
+from fin_api.entities import (
+    account_payload,
+    budget_payload,
+    category_payload,
+    goal_payload,
+    subscription_payload,
+    transaction_payload,
+)
+from fin_api.models import Account, Budget, Category, Change, Goal, Subscription, Transaction
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
     AccountOut,
     AppliedMutation,
     BootstrapResponse,
+    BudgetOut,
     CategoryOut,
     ChangeOut,
     ConflictItem,
+    GoalOut,
     PullResponse,
     PushRequest,
     PushResponse,
+    SubscriptionOut,
     TransactionOut,
 )
 
@@ -145,11 +155,31 @@ async def bootstrap(
         .where(Transaction.user_id == principal.user_id, Transaction.deleted_at.is_(None))
         .order_by(Transaction.created_at.asc(), Transaction.id.asc())
     )
+    subscriptions = await session.scalars(
+        select(Subscription)
+        .where(Subscription.user_id == principal.user_id, Subscription.deleted_at.is_(None))
+        .order_by(Subscription.created_at.asc(), Subscription.id.asc())
+    )
+    budgets = await session.scalars(
+        select(Budget)
+        .where(Budget.user_id == principal.user_id, Budget.deleted_at.is_(None))
+        .order_by(Budget.created_at.asc(), Budget.id.asc())
+    )
+    goals = await session.scalars(
+        select(Goal)
+        .where(Goal.user_id == principal.user_id, Goal.deleted_at.is_(None))
+        .order_by(Goal.created_at.asc(), Goal.id.asc())
+    )
     return BootstrapResponse(
         accounts=[AccountOut.model_validate(account_payload(row)) for row in accounts],
         categories=[CategoryOut.model_validate(category_payload(row)) for row in categories],
         transactions=[
             TransactionOut.model_validate(transaction_payload(row)) for row in transactions
         ],
+        subscriptions=[
+            SubscriptionOut.model_validate(subscription_payload(row)) for row in subscriptions
+        ],
+        budgets=[BudgetOut.model_validate(budget_payload(row)) for row in budgets],
+        goals=[GoalOut.model_validate(goal_payload(row)) for row in goals],
         last_seq=last_seq,
     )

@@ -11,7 +11,10 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 AccountType = Literal["checking", "savings", "cash", "credit_card", "loan", "other"]
 CategoryKind = Literal["income", "expense", "transfer"]
-EntityName = Literal["account", "category", "transaction"]
+EntityName = Literal["account", "category", "transaction", "subscription", "budget", "goal"]
+SubscriptionCadence = Literal["weekly", "monthly", "quarterly", "yearly"]
+SubscriptionStatus = Literal["detected", "confirmed", "ignored", "cancelled"]
+BudgetPeriod = Literal["month", "quarter", "year"]
 MutationOp = Literal["create", "update", "delete"]
 
 
@@ -220,6 +223,272 @@ class BulkCategorizeRequest(APIModel):
     category_id: UUID | None = None
 
 
+# --- subscriptions --------------------------------------------------------
+
+
+class SubscriptionCreate(APIModel):
+    merchant: str = Field(min_length=1, max_length=160)
+    amount_minor: int = Field(gt=0)
+    currency: str
+    cadence: SubscriptionCadence = "monthly"
+    next_renewal: DateOnly
+    status: SubscriptionStatus = "detected"
+    confidence: int = Field(default=50, ge=0, le=100)
+
+    _normalize_currency = field_validator("currency")(normalize_currency)
+
+
+class SubscriptionUpdate(APIModel):
+    merchant: str | None = Field(default=None, min_length=1, max_length=160)
+    amount_minor: int | None = Field(default=None, gt=0)
+    currency: str | None = None
+    cadence: SubscriptionCadence | None = None
+    next_renewal: DateOnly | None = None
+    status: SubscriptionStatus | None = None
+    confidence: int | None = Field(default=None, ge=0, le=100)
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+
+class SubscriptionOut(BaseModel):
+    id: UUID
+    merchant: str
+    amount_minor: int
+    currency: str
+    cadence: str
+    next_renewal: DateOnly
+    status: str
+    confidence: int
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class SubscriptionDetectionSummary(BaseModel):
+    detected: int
+    updated: int
+    skipped: int
+
+
+# --- budgets --------------------------------------------------------------
+
+
+class BudgetCreate(APIModel):
+    category_id: UUID | None = None
+    period: BudgetPeriod = "month"
+    amount_minor: int = Field(gt=0)
+    currency: str
+    rollover: bool = False
+
+    _normalize_currency = field_validator("currency")(normalize_currency)
+
+
+class BudgetUpdate(APIModel):
+    category_id: UUID | None = None
+    period: BudgetPeriod | None = None
+    amount_minor: int | None = Field(default=None, gt=0)
+    currency: str | None = None
+    rollover: bool | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+
+class BudgetOut(BaseModel):
+    id: UUID
+    category_id: UUID | None
+    period: str
+    amount_minor: int
+    currency: str
+    rollover: bool
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class BudgetStatus(BaseModel):
+    budget_id: UUID
+    category_id: UUID | None
+    category_name: str | None
+    currency: str
+    period: str
+    window_start: DateOnly
+    window_end: DateOnly
+    amount_minor: int
+    spent_minor: int
+    remaining_minor: int
+    percent: int
+    alert: Literal["ok", "warning", "over"]
+
+
+# --- goals ----------------------------------------------------------------
+
+
+class GoalCreate(APIModel):
+    name: str = Field(min_length=1, max_length=120)
+    target_minor: int = Field(gt=0)
+    currency: str
+    target_date: DateOnly
+    account_id: UUID | None = None
+
+    _normalize_currency = field_validator("currency")(normalize_currency)
+
+
+class GoalUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    target_minor: int | None = Field(default=None, gt=0)
+    currency: str | None = None
+    target_date: DateOnly | None = None
+    account_id: UUID | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+
+class GoalOut(BaseModel):
+    id: UUID
+    name: str
+    target_minor: int
+    currency: str
+    target_date: DateOnly
+    account_id: UUID | None
+    progress_minor: int = 0
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- imports --------------------------------------------------------------
+
+
+class ImportMapping(APIModel):
+    delimiter: str = Field(default=",", min_length=1, max_length=1)
+    date_column: str = Field(min_length=1, max_length=80)
+    amount_column: str = Field(min_length=1, max_length=80)
+    description_column: str | None = Field(default=None, max_length=80)
+    counterparty_column: str | None = Field(default=None, max_length=80)
+    currency_column: str | None = Field(default=None, max_length=80)
+    external_id_column: str | None = Field(default=None, max_length=80)
+    date_format: str = Field(default="%Y-%m-%d", min_length=1, max_length=40)
+
+    @field_validator("delimiter")
+    @classmethod
+    def _safe_delimiter(cls, value: str) -> str:
+        if value in {'"', "\r", "\n"}:
+            raise ValueError("delimiter must be a printable separator")
+        return value
+
+
+class ImportPreviewRequest(APIModel):
+    account_id: UUID
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1)
+    mapping: ImportMapping
+
+
+class ImportRow(BaseModel):
+    row_index: int
+    date: DateOnly | None = None
+    amount_minor: int | None = None
+    currency: str | None = None
+    counterparty: str | None = None
+    description: str | None = None
+    external_id: str | None = None
+    duplicate: bool = False
+    error: str | None = None
+
+
+class ImportPreviewResponse(BaseModel):
+    import_id: UUID
+    rows: list[ImportRow]
+    rows_ok: int
+    rows_error: int
+    duplicates: int
+
+
+class ImportCommitResponse(BaseModel):
+    import_id: UUID
+    created: int
+    skipped: int
+    errors: int
+    status: str
+
+
+class ImportOut(BaseModel):
+    id: UUID
+    account_id: UUID
+    filename: str
+    status: str
+    rows_ok: int
+    rows_error: int
+    created_at: datetime
+    committed_at: datetime | None
+
+
+# --- reports and forecast -------------------------------------------------
+
+
+class CategoryTotal(BaseModel):
+    category_id: UUID | None
+    name: str
+    amount_minor: int
+
+
+class CounterpartyTotal(BaseModel):
+    counterparty: str
+    amount_minor: int
+
+
+class SubscriptionSummary(BaseModel):
+    count: int
+    monthly_minor: int
+
+
+class MonthlyReport(BaseModel):
+    month: str
+    currency: str
+    income_minor: int
+    expenses_minor: int
+    net_minor: int
+    top_categories: list[CategoryTotal]
+    top_counterparties: list[CounterpartyTotal]
+    subscriptions: SubscriptionSummary
+    budget_variance: list[BudgetStatus]
+    excluded_transactions: int
+    note: str
+
+
+class RenewalItem(BaseModel):
+    subscription_id: UUID
+    merchant: str
+    amount_minor: int
+    expected_date: DateOnly
+
+
+class ForecastMonth(BaseModel):
+    month: str
+    expected_income_minor: int
+    expected_expenses_minor: int
+    expected_net_minor: int
+    lower_minor: int
+    upper_minor: int
+    renewals: list[RenewalItem]
+
+
+class ForecastResponse(BaseModel):
+    currency: str
+    method: str
+    based_on_months: int
+    months: list[ForecastMonth]
+
+
 # --- sync -----------------------------------------------------------------
 
 
@@ -281,4 +550,7 @@ class BootstrapResponse(BaseModel):
     accounts: list[AccountOut]
     categories: list[CategoryOut]
     transactions: list[TransactionOut]
+    subscriptions: list[SubscriptionOut]
+    budgets: list[BudgetOut]
+    goals: list[GoalOut]
     last_seq: int

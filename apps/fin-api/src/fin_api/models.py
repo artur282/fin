@@ -9,6 +9,7 @@ from uuid import UUID
 from py_core.ids import uuid7
 from sqlalchemy import (
     BigInteger,
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -178,6 +179,107 @@ class Transaction(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
         ),
         CheckConstraint("amount_minor <> 0", name="amount_not_zero"),
         CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class Subscription(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
+    __tablename__ = "subscriptions"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    merchant: Mapped[str] = mapped_column(String(160), nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    cadence: Mapped[str] = mapped_column(String(10), nullable=False, default="monthly")
+    next_renewal: Mapped[date] = mapped_column(Date, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="detected")
+    confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+
+    __table_args__ = (
+        Index("ix_subscriptions_user_status_renewal", "user_id", "status", "next_renewal"),
+        CheckConstraint(
+            "cadence in ('weekly', 'monthly', 'quarterly', 'yearly')", name="cadence_valid"
+        ),
+        CheckConstraint(
+            "status in ('detected', 'confirmed', 'ignored', 'cancelled')", name="status_valid"
+        ),
+        CheckConstraint("amount_minor > 0", name="amount_positive"),
+        CheckConstraint("confidence >= 0 and confidence <= 100", name="confidence_range"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class Budget(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
+    __tablename__ = "budgets"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    category_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
+    )
+    period: Mapped[str] = mapped_column(String(10), nullable=False, default="month")
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    rollover: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+    __table_args__ = (
+        Index("ix_budgets_user_period", "user_id", "period"),
+        CheckConstraint("period in ('month', 'quarter', 'year')", name="period_valid"),
+        CheckConstraint("amount_minor > 0", name="amount_positive"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class Goal(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
+    __tablename__ = "goals"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    target_date: Mapped[date] = mapped_column(Date, nullable=False)
+    account_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+
+    __table_args__ = (
+        CheckConstraint("target_minor > 0", name="target_positive"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
+class Import(Base):
+    __tablename__ = "imports"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    account_id: Mapped[UUID] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), nullable=False
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    mapping: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="previewed")
+    rows_ok: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    rows_error: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    errors: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+    committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_imports_user_created", "user_id", "created_at"),
+        CheckConstraint("status in ('previewed', 'committed', 'failed')", name="status_valid"),
     )
 
 

@@ -13,12 +13,18 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fin_api.models import Account, Category, Transaction
+from fin_api.models import Account, Budget, Category, Goal, Subscription, Transaction
 from fin_api.schemas import (
     AccountCreate,
     AccountUpdate,
+    BudgetCreate,
+    BudgetUpdate,
     CategoryCreate,
     CategoryUpdate,
+    GoalCreate,
+    GoalUpdate,
+    SubscriptionCreate,
+    SubscriptionUpdate,
     TransactionCreate,
     TransactionUpdate,
 )
@@ -29,6 +35,17 @@ _NOT_NULLABLE = {
     "account": ("name", "type", "currency", "opening_balance_minor"),
     "category": ("name", "kind"),
     "transaction": ("account_id", "date", "amount_minor", "currency"),
+    "subscription": (
+        "merchant",
+        "amount_minor",
+        "currency",
+        "cadence",
+        "next_renewal",
+        "status",
+        "confidence",
+    ),
+    "budget": ("period", "amount_minor", "currency", "rollover"),
+    "goal": ("name", "target_minor", "currency", "target_date"),
 }
 
 
@@ -90,6 +107,53 @@ def transaction_payload(row: Transaction) -> dict[str, Any]:
         "notes": row.notes,
         "source": row.source,
         "external_id": row.external_id,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def subscription_payload(row: Subscription) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "merchant": row.merchant,
+        "amount_minor": row.amount_minor,
+        "currency": row.currency,
+        "cadence": row.cadence,
+        "next_renewal": row.next_renewal.isoformat(),
+        "status": row.status,
+        "confidence": row.confidence,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def budget_payload(row: Budget) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "category_id": str(row.category_id) if row.category_id else None,
+        "period": row.period,
+        "amount_minor": row.amount_minor,
+        "currency": row.currency,
+        "rollover": row.rollover,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def goal_payload(row: Goal) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "name": row.name,
+        "target_minor": row.target_minor,
+        "currency": row.currency,
+        "target_date": row.target_date.isoformat(),
+        "account_id": str(row.account_id) if row.account_id else None,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -233,6 +297,42 @@ async def prepare_transaction(
     return data
 
 
+async def prepare_subscription(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Subscription | None
+) -> dict[str, Any]:
+    return _reject_nulls("subscription", data)
+
+
+async def prepare_budget(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Budget | None
+) -> dict[str, Any]:
+    data = _reject_nulls("budget", data)
+    if data.get("category_id") is not None:
+        category = await session.get(Category, data["category_id"])
+        if category is None or category.user_id != user_id or category.deleted_at is not None:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "category not found",
+                details={"category_id": str(data["category_id"])},
+            )
+    return data
+
+
+async def prepare_goal(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Goal | None
+) -> dict[str, Any]:
+    data = _reject_nulls("goal", data)
+    if data.get("account_id") is not None:
+        account = await session.get(Account, data["account_id"])
+        if account is None or account.user_id != user_id or account.deleted_at is not None:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "account not found",
+                details={"account_id": str(data["account_id"])},
+            )
+    return data
+
+
 @dataclass(frozen=True)
 class EntitySpec:
     name: str
@@ -267,6 +367,30 @@ ENTITY_SPECS: dict[str, EntitySpec] = {
         update_schema=TransactionUpdate,
         prepare=prepare_transaction,
         serialize=transaction_payload,
+    ),
+    "subscription": EntitySpec(
+        name="subscription",
+        model=Subscription,
+        create_schema=SubscriptionCreate,
+        update_schema=SubscriptionUpdate,
+        prepare=prepare_subscription,
+        serialize=subscription_payload,
+    ),
+    "budget": EntitySpec(
+        name="budget",
+        model=Budget,
+        create_schema=BudgetCreate,
+        update_schema=BudgetUpdate,
+        prepare=prepare_budget,
+        serialize=budget_payload,
+    ),
+    "goal": EntitySpec(
+        name="goal",
+        model=Goal,
+        create_schema=GoalCreate,
+        update_schema=GoalUpdate,
+        prepare=prepare_goal,
+        serialize=goal_payload,
     ),
 }
 

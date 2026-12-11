@@ -14,7 +14,19 @@ from fin_api import __version__
 from fin_api.config import Settings, get_settings
 from fin_api.db import Database
 from fin_api.errors import install_error_handlers
-from fin_api.routes import accounts, auth, categories, health, sync, transactions
+from fin_api.routes import (
+    accounts,
+    auth,
+    budgets,
+    categories,
+    goals,
+    health,
+    imports,
+    reports,
+    subscriptions,
+    sync,
+    transactions,
+)
 
 
 def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
@@ -63,6 +75,11 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(categories.router, prefix="/v1")
     app.include_router(transactions.router, prefix="/v1")
     app.include_router(sync.router, prefix="/v1")
+    app.include_router(subscriptions.router, prefix="/v1")
+    app.include_router(budgets.router, prefix="/v1")
+    app.include_router(goals.router, prefix="/v1")
+    app.include_router(reports.router, prefix="/v1")
+    app.include_router(imports.router, prefix="/v1")
     return app
 
 

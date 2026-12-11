@@ -1,0 +1,46 @@
+# fin-phase1-reports
+
+Objective: complete the Phase 1 API surface from `docs/plans/02-fin.md` §3.5-3.9 and §7 — subscriptions, budgets, goals, monthly reports, cashflow forecast and CSV imports — on top of the shipped domain/sync core. Branch: `main`. Runner: `make check` (ruff + mypy + pytest in `apps/fin-api`).
+
+## Specs
+
+S1. Subscriptions. `GET /v1/subscriptions?status=&renewing_days=` lists active subscriptions ordered by `next_renewal` asc; `POST /v1/subscriptions/detect` scans the user's expense transactions and returns `{detected, updated, skipped}`; `PATCH /v1/subscriptions/{id}` updates fields; `DELETE /v1/subscriptions/{id}` soft-deletes. Detection groups expense transactions (`amount_minor < 0`) by case-insensitive trimmed `counterparty` over the last 18 months, needs at least 3 rows, keeps rows whose absolute amount is within 20% of the group median, classifies the median day interval (6-8 weekly, 27-32 monthly, 85-95 quarterly, 360-370 yearly), and sets `merchant`, positive `amount_minor` (median), `currency`, `cadence`, `next_renewal` (last date + interval), `confidence` (matched/total*100) and status `detected`. A subscription already `confirmed`, `ignored` or `cancelled` is never overwritten (count it as skipped). Every write goes through `apply_mutation` so it appends a Change row; detection has no mutation_id.
+
+S2. Budgets. `GET /v1/budgets?period=` lists budgets; `POST`, `PATCH /v1/budgets/{id}`, `DELETE` use `apply_mutation`; `GET /v1/budgets/status?month=YYYY-MM&period=` returns `BudgetStatus` computed by `fin_api.services.budgets.budget_status`. A budget with `category_id` counts its whole category subtree; without it counts every expense in its currency and window. `percent = spent*100//amount`; alert is `over` when spent > amount, `warning` when percent >= 80, else `ok`. Defaults: period `month`, month = current month.
+
+S3. Goals. `GET /v1/goals` and `GET /v1/goals/{id}` return `GoalOut` with `progress_minor` = linked account balance (opening + live transactions, via `fin_api.services.balances.account_balance`) or 0 without an account; `POST`, `PATCH`, `DELETE` use `apply_mutation`.
+
+S4. Monthly report. `GET /v1/reports/monthly?month=YYYY-MM&currency=` returns income (positive sum), expenses (absolute negative sum), net, top 5 expense categories by amount (with names), top 5 expense counterparties, active subscription count and normalized monthly total (weekly*52//12, monthly, quarterly//3, yearly//12), budget variance from `budget_status`, and the count of transactions in another currency. No FX conversion: only the requested currency (default user `base_currency`) is summed and `note` says so. `excluded_transactions` must be honest.
+
+S5. Forecast. `GET /v1/forecast?months=3..12&currency=` projects the next N months from the current month. Method `average_of_last_3_months`: average income and expense of the last 3 complete months that have transactions (divide by the number of months considered); `lower_minor`/`upper_minor` are the min/max of those monthly net values; `renewals` lists known subscription renewals per month (detected/confirmed, stepped by cadence, informational only). With no history: method `insufficient_history`, zeros, empty renewals. Never invent data.
+
+S6. Imports. `POST /v1/imports/preview` accepts JSON `{account_id, filename, content, mapping}` where mapping names CSV columns and `date_format`; it stores the import row and returns parsed rows with per-row errors and duplicate flags. `POST /v1/imports/{id}/commit` creates one transaction per valid non-duplicate row via `apply_mutation` (`source="import"`, stable `external_id`: mapped column or sha256 of date|amount|description|counterparty, first 32 hex), skips duplicates, and returns `{created, skipped, errors, status}`. `GET /v1/imports` and `GET /v1/imports/{id}` list history (no file content). Limits: content <= 10 MiB, <= 5000 data rows, account must belong to the user, amount uses a dot decimal with optional thousands separators (also accept a single comma as decimal), currency must match the account. Re-committing the same import creates nothing new.
+
+S7. Quality. Every behavior has a test; ruff, ruff format, mypy strict and pytest pass; sync bootstrap includes subscriptions, budgets and goals; docs (`README.md`, `ROADMAP.md`, `docs/plans/README.md`) reflect the new routes. No secret or personal data.
+
+## Assumptions
+
+- A1: Reports and forecast are single-currency; FX is out of scope (plan §3.6 keeps explicit rates for later).
+- A2: Subscription detection is deterministic and server-side; no ML.
+- A3: Imports accept a JSON string, not multipart, so the web client can read the file locally.
+- A4: Budgets and goals are synced entities; imports are not.
+
+## Tasks
+
+| ID | Spec | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1 | delegated | pending | routes/subscriptions.py + services/subscription_detection.py + tests |
+| T2 | S2, S3 | delegated | pending | routes/budgets.py + routes/goals.py + tests |
+| T3 | S4, S5 | delegated | pending | routes/reports.py + services/reports.py + tests |
+| T4 | S6 | delegated | pending | routes/imports.py + services/csv_import.py + tests |
+| T5 | S7 | inline | pending | full check, docs, commits |
+
+## Log
+
+L1 (user, verbatim): "Continúa toma la decisión que consideres pertinente"
+
+L2: Decision — publish the verified Phase 1 slice to origin/main, close #11/#12, keep #13/#14 open, and continue with issue #19 (subscriptions, budgets, goals, reports, forecast, imports). Foundation (models, schemas, entity specs, migration 1c38c88cf848, shared services) written inline; four workers run in parallel on disjoint files.
+
+L3: Foundation is green: 59 existing API tests pass after adding the new models, schemas, entity specs, route stubs, bootstrap fields and migration.
+
+L4: Foundation committed as a checkpoint. Seed now also creates two budgets, one goal and a confirmed Netflix subscription (36 transactions, 48 changes, 2 budgets, 1 goal, 1 subscription verified on a scratch database). Four delegated workers are running on isolated test databases: fin_test_subs (T1), fin_test_budgets (T2), fin_test_reports (T3), fin_test_imports (T4).
