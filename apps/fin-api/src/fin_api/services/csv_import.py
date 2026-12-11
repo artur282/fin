@@ -104,6 +104,8 @@ def parse_amount(raw: str) -> int:
     minor = int(value * 100)
     if minor == 0:
         raise ValueError("amount must not be zero")
+    if abs(minor) > 9_223_372_036_854_775_807:
+        raise ValueError("amount is out of range")
     return -minor if negative else minor
 
 

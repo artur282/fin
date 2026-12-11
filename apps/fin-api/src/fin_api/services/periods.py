@@ -19,13 +19,19 @@ def parse_month(value: str) -> date:
         )
     try:
         year, month = int(parts[0]), int(parts[1])
-        return date(year, month, 1)
     except ValueError as exc:
         raise AppError(
             ErrorCode.INVALID_INPUT,
             "month must use YYYY-MM",
             details={"month": value},
         ) from exc
+    if not 1900 <= year <= 2100 or not 1 <= month <= 12:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "month must use YYYY-MM between 1900-01 and 2100-12",
+            details={"month": value, "range": "1900-01..2100-12"},
+        )
+    return date(year, month, 1)
 
 
 def month_label(value: date) -> str:

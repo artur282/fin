@@ -35,7 +35,7 @@ The product rules are deliberately boring:
 - Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
 - CSV import preview/commit with column mapping, per-row errors, duplicate detection and idempotent re-commit (ADR 0004).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 139 tests.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 152 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
@@ -160,7 +160,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## Limitations
 
-- Phase 1 only: no subscriptions, budgets, goals, reports, forecast, CSV/PDF import, receipts or AI gateway yet.
+- Phase 1: subscriptions, budgets, goals, reports, forecast and CSV import work; PDF import, receipts, the AI gateway and the desktop/Android clients are not built yet.
 - No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.

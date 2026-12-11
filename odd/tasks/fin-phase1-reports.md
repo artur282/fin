@@ -4,7 +4,7 @@ Objective: complete the Phase 1 API surface from `docs/plans/02-fin.md` §3.5-3.
 
 ## Specs
 
-S1. Subscriptions. `GET /v1/subscriptions?status=&renewing_days=` lists active subscriptions ordered by `next_renewal` asc; `POST /v1/subscriptions/detect` scans the user's expense transactions and returns `{detected, updated, skipped}`; `PATCH /v1/subscriptions/{id}` updates fields; `DELETE /v1/subscriptions/{id}` soft-deletes. Detection groups expense transactions (`amount_minor < 0`) by case-insensitive trimmed `counterparty` over the last 18 months, needs at least 3 rows, keeps rows whose absolute amount is within 20% of the group median, classifies the median day interval (6-8 weekly, 27-32 monthly, 85-95 quarterly, 360-370 yearly), and sets `merchant`, positive `amount_minor` (median), `currency`, `cadence`, `next_renewal` (last date + interval), `confidence` (matched/total*100) and status `detected`. A subscription already `confirmed`, `ignored` or `cancelled` is never overwritten (count it as skipped). Every write goes through `apply_mutation` so it appends a Change row; detection has no mutation_id.
+S1. Subscriptions. `GET /v1/subscriptions?status=&renewing_days=` lists every non-deleted subscription ordered by `next_renewal` asc (default includes detected/confirmed/ignored/cancelled so the UI can undo a decision); `POST /v1/subscriptions/detect` scans the user's expense transactions and returns `{detected, updated, skipped}`; `PATCH /v1/subscriptions/{id}` updates fields; `DELETE /v1/subscriptions/{id}` soft-deletes. Detection groups expense transactions (`amount_minor < 0`) by whitespace-collapsed case-insensitive `counterparty` and currency over the last 36 months, needs at least 3 rows and at least 3 kept rows, keeps rows whose absolute amount is within 20% of the group median, classifies the median day interval (6-8 weekly, 27-32 monthly, 85-95 quarterly, 360-370 yearly), and sets `merchant`, positive `amount_minor` (median), `currency`, `cadence`, `next_renewal` (last date + interval), `confidence` (matched/total*100) and status `detected`. A subscription already `confirmed`, `ignored` or `cancelled` is never overwritten (count it as skipped). Every write goes through `apply_mutation` so it appends a Change row; detection has no mutation_id.
 
 S2. Budgets. `GET /v1/budgets?period=` lists budgets; `POST`, `PATCH /v1/budgets/{id}`, `DELETE` use `apply_mutation`; `GET /v1/budgets/status?month=YYYY-MM&period=` returns `BudgetStatus` computed by `fin_api.services.budgets.budget_status`. A budget with `category_id` counts its whole category subtree; without it counts every expense in its currency and window. `percent = spent*100//amount`; alert is `over` when spent > amount, `warning` when percent >= 80, else `ok`. Defaults: period `month`, month = current month.
 
@@ -24,6 +24,10 @@ S7. Quality. Every behavior has a test; ruff, ruff format, mypy strict and pytes
 - A2: Subscription detection is deterministic and server-side; no ML.
 - A3: Imports accept a JSON string, not multipart, so the web client can read the file locally.
 - A4: Budgets and goals are synced entities; imports are not.
+- A5: The 36-month detection window is required so three yearly occurrences fit; a shorter window made the yearly cadence unreachable.
+- A6: `GET /budgets` and `GET /budgets/status` return every stored period unless the caller passes `period`; `BudgetCreate.period` defaults to `month`.
+- A7: Detection requires at least 3 kept rows after the 20% median band, which is conservative for 3-row groups with a price spike.
+- A8: Month labels are restricted to 1900-01..2100-12 so calendar arithmetic cannot overflow; import amounts are restricted to int64 minor units.
 
 ## Tasks
 
@@ -33,8 +37,8 @@ S7. Quality. Every behavior has a test; ruff, ruff format, mypy strict and pytes
 | T2 | S2, S3 | delegated | done | 14 tests, commit ad23d6d |
 | T3 | S4, S5 | delegated | done | 17 tests, commit 7a5ad76 |
 | T4 | S6 | delegated | done | 38 tests, commit 2a93851 (parent added field-length row errors) |
-| T5 | S7 | inline | in progress | 139 API tests + 30 web tests green; ADRs 0003/0004; README/ROADMAP pending |
-| T6 | S7 | delegated | in progress | web screens for subscriptions/budgets/goals/reports/forecast/imports |
+| T5 | S7 | inline | done | 152 API tests + 57 web tests green; ADRs 0003/0004; README/ROADMAP updated |
+| T6 | S7 | delegated | done | web screens for subscriptions/budgets/goals/reports/forecast/imports, commit 06e94a9 + d014e65 |
 
 ## Log
 
@@ -51,3 +55,5 @@ L7: T3 complete and spot-checked by the parent (17 tests green against fin_test_
 L8: T4 complete and spot-checked by the parent (38 tests green against fin_test_imports). Preview/commit is idempotent by external id, isolates each insert in a savepoint, and the parent added row-level length validation for counterparty and external_id so preview and commit agree. All four API units are now integrated.
 L9: End-to-end verification against the real API and fin_dev: login, detect found 4 subscriptions (Landlord, Mercadona, Netflix, Metro; 1 group skipped), budget status counted 21450 of 40000 groceries (53%, ok), goal progress 1,500,000 from the savings account, monthly report 370000 income / 126524 expenses / 243476 net, forecast 3 based months over 6 months, CSV preview 2 rows, commit created 2 and re-commit created 0. ADRs 0003 and 0004 committed.
 L10: T6 complete and verified in the browser against the real API and PostgreSQL. Subscriptions page listed the 4 detected subscriptions, detect reported updated 4/skipped 3, and Confirm changed Landlord to Confirmed. Budget create for Housing (950 of 1200, 79%, on track) and delete worked. Reports switched to November 2026 (3700 income / 1222.49 expenses / 2477.51 net) and showed real top categories, counterparts, subscription total, budget variance and the FX note. Forecast switched 6 -> 3 months and re-rendered the chart and table. Imports read a local CSV, previewed 2 valid rows, committed (created 2) and showed the history; the transactions appeared in the ledger. No console errors on any page. 50 web tests, typecheck and production build green.
+
+L12: Independent verification (gentle-ai-verify) returned S1-S6 met, no blockers, clean migration upgrade/downgrade and no cross-user leak. Advisories fixed: the yearly cadence was unreachable under the 18-month window (now 36 months, with a yearly test), month labels are bounded to 1900-2100 (9999-12 is a 400, not a 500), import amounts beyond int64 are row errors, and detection now matches a stored merchant with irregular whitespace. The verifier's 10-test contract suite is committed as tests/test_phase1_reports_contract.py (one probe adjusted to the 36-month window). Full check: 59 py-core + 152 API + 57 web.

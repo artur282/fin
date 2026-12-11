@@ -56,7 +56,8 @@ async def detect_subscriptions(
     """Scan recurring expenses and upsert detected subscriptions through mutations."""
 
     today = date.today()
-    window_start = _months_ago(today, 18)
+    # 36 months keeps three yearly occurrences inside the scan window.
+    window_start = _months_ago(today, 36)
     transactions = list(
         await session.scalars(
             select(Transaction).where(
@@ -110,16 +111,20 @@ async def detect_subscriptions(
         confidence = round(len(kept) * 100 / len(rows))
         merchant = _display_merchant(kept[0].counterparty or merchant_key)
 
-        existing = await session.scalar(
-            select(Subscription)
-            .where(
-                Subscription.user_id == user_id,
-                func.lower(Subscription.merchant) == merchant_key,
-                Subscription.currency == currency,
-                Subscription.deleted_at.is_(None),
+        candidates = (
+            await session.scalars(
+                select(Subscription)
+                .where(
+                    Subscription.user_id == user_id,
+                    Subscription.currency == currency,
+                    Subscription.deleted_at.is_(None),
+                )
+                .order_by(Subscription.created_at.asc(), Subscription.id.asc())
             )
-            .order_by(Subscription.created_at.asc(), Subscription.id.asc())
-            .limit(1)
+        ).all()
+        existing = next(
+            (row for row in candidates if _normalize_merchant(row.merchant) == merchant_key),
+            None,
         )
         if existing is not None:
             if existing.status in _PROTECTED_STATUSES:

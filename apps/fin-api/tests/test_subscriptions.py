@@ -402,6 +402,79 @@ async def test_list_rejects_invalid_filters(client: httpx.AsyncClient) -> None:
     assert response.json()["error"]["code"] == "invalid_input"
 
 
+async def test_detects_yearly_subscription(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await _create_recurring(
+        client,
+        headers,
+        account["id"],
+        "Domain",
+        count=3,
+        amount_minor=-12000,
+        interval_days=365,
+        last_days_ago=10,
+    )
+
+    assert await _detect(client, headers) == {"detected": 1, "updated": 0, "skipped": 0}
+    subscriptions = await _list(client, headers)
+    assert len(subscriptions) == 1
+    assert subscriptions[0]["cadence"] == "yearly"
+    assert subscriptions[0]["amount_minor"] == 12000
+    assert (
+        subscriptions[0]["next_renewal"]
+        == (date.today() - timedelta(days=10) + timedelta(days=365)).isoformat()
+    )
+
+
+async def test_detection_matches_a_spaced_sync_subscription(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    created = await client.post(
+        "/v1/sync/push",
+        json={
+            "mutations": [
+                {
+                    "mutation_id": str(uuid4()),
+                    "entity": "subscription",
+                    "entity_id": str(uuid4()),
+                    "op": "create",
+                    "base_version": 0,
+                    "payload": {
+                        "merchant": "  Spaced   Merchant ",
+                        "amount_minor": 999,
+                        "currency": "EUR",
+                        "cadence": "monthly",
+                        "next_renewal": (date.today() + timedelta(days=5)).isoformat(),
+                        "status": "detected",
+                        "confidence": 100,
+                    },
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert created.status_code == 200, created.text
+    assert len(created.json()["applied"]) == 1
+
+    await _create_recurring(
+        client,
+        headers,
+        account["id"],
+        "Spaced Merchant",
+        count=3,
+        amount_minor=-999,
+        interval_days=30,
+        last_days_ago=3,
+    )
+
+    assert await _detect(client, headers) == {"detected": 0, "updated": 1, "skipped": 0}
+    subscriptions = await _list(client, headers)
+    assert len(subscriptions) == 1
+    assert subscriptions[0]["merchant"] == "Spaced Merchant"
+    assert subscriptions[0]["amount_minor"] == 999
+
+
 async def test_detection_appends_sync_changes(client: httpx.AsyncClient) -> None:
     headers = await auth_headers(client)
     account = await create_account(client, headers)

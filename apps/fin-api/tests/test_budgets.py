@@ -310,6 +310,10 @@ async def test_status_defaults_to_current_month(client: httpx.AsyncClient) -> No
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "invalid_input"
 
+    response = await client.get("/v1/budgets/status", params={"month": "9999-12"}, headers=headers)
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_input"
+
 
 async def test_budgets_are_isolated_per_user(client: httpx.AsyncClient) -> None:
     alice = await auth_headers(client, email="alice@example.com")

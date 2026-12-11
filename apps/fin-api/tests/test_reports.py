@@ -440,6 +440,12 @@ async def test_monthly_report_rejects_invalid_input(client: httpx.AsyncClient) -
     assert bad_month.status_code == 400
     assert bad_month.json()["error"]["code"] == "invalid_input"
 
+    overflow_month = await client.get(
+        "/v1/reports/monthly", params={"month": "9999-12"}, headers=headers
+    )
+    assert overflow_month.status_code == 400
+    assert overflow_month.json()["error"]["code"] == "invalid_input"
+
     bad_currency = await client.get(
         "/v1/reports/monthly", params={"currency": "EURO"}, headers=headers
     )

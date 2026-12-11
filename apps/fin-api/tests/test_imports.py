@@ -426,6 +426,20 @@ async def test_overlong_fields_are_row_errors(client: httpx.AsyncClient) -> None
     assert preview["rows"][2]["error"] is None
 
 
+async def test_out_of_range_amount_is_a_row_error(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    content = "Date,Amount\n2026-12-01,99999999999999999999\n2026-12-02,-2.00\n"
+
+    preview = await _preview(client, headers, account["id"], content, _minimal_mapping())
+    assert preview["rows_ok"] == 1
+    assert preview["rows_error"] == 1
+    assert "out of range" in preview["rows"][0]["error"]
+
+    committed = await _commit(client, headers, preview["import_id"])
+    assert (committed["created"], committed["skipped"], committed["errors"]) == (1, 0, 1)
+
+
 async def test_currency_mismatch_is_a_row_error(client: httpx.AsyncClient) -> None:
     headers = await auth_headers(client)
     account = await create_account(client, headers, currency="EUR")
