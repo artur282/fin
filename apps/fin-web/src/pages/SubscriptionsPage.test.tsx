@@ -71,7 +71,8 @@ describe("SubscriptionsPage", () => {
 
     expect(await screen.findByText("Netflix")).toBeTruthy();
     expect(screen.getByText(/Monthly/)).toBeTruthy();
-    expect(screen.getByText(/€17\.99/)).toBeTruthy();
+    expect(screen.getAllByText(/€17\.99/).length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText(/€215\.88\/year/)).toBeTruthy();
     expect(screen.getByText(/Confidence 87%/)).toBeTruthy();
     expect(screen.getByText("Detected")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Confirm" })).toBeTruthy();

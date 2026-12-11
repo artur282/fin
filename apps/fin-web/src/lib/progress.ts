@@ -18,3 +18,39 @@ export function progressPercent(progressMinor: number, targetMinor: number): num
   }
   return clampPercent(Math.round((progressMinor * 100) / targetMinor));
 }
+
+/**
+ * Whole months from today to the target date. A partial month counts as one,
+ * so a goal due next month still asks for a monthly contribution today.
+ */
+export function monthsUntil(targetDate: string, today: Date = new Date()): number {
+  const target = new Date(`${targetDate}T00:00:00`);
+  if (Number.isNaN(target.getTime())) {
+    return 0;
+  }
+  const months =
+    (target.getFullYear() - today.getFullYear()) * 12 +
+    (target.getMonth() - today.getMonth());
+  if (target.getDate() > today.getDate()) {
+    return Math.max(0, months + 1);
+  }
+  return Math.max(0, months);
+}
+
+/** How much to save each month to reach the target; 0 when already reached or due. */
+export function requiredMonthlyMinor(
+  progressMinor: number,
+  targetMinor: number,
+  targetDate: string,
+  today: Date = new Date(),
+): number {
+  const remaining = targetMinor - progressMinor;
+  if (!Number.isFinite(remaining) || remaining <= 0) {
+    return 0;
+  }
+  const months = monthsUntil(targetDate, today);
+  if (months <= 0) {
+    return 0;
+  }
+  return Math.ceil(remaining / months);
+}

@@ -16,11 +16,26 @@ import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/format";
 import { DEFAULT_CURRENCY, formatMinor, parseAmountToMinor } from "../lib/money";
-import { progressPercent } from "../lib/progress";
+import { monthsUntil, progressPercent, requiredMonthlyMinor } from "../lib/progress";
 import { queryKeys, useAccounts, useGoals } from "../lib/queries";
 import type { Goal, GoalCreateInput } from "../lib/types";
 
 const NO_ACCOUNT = "";
+
+function requirementText(goal: Goal): string {
+  if (goal.progress_minor >= goal.target_minor) {
+    return "Completed.";
+  }
+  if (monthsUntil(goal.target_date) === 0) {
+    return "Target date passed.";
+  }
+  const required = requiredMonthlyMinor(
+    goal.progress_minor,
+    goal.target_minor,
+    goal.target_date,
+  );
+  return `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
+}
 
 export function GoalsPage() {
   const { user } = useAuth();
@@ -194,6 +209,7 @@ export function GoalsPage() {
                       Target date {formatDate(goal.target_date)} ·{" "}
                       {linkedAccount ? `Linked to ${linkedAccount}` : "No linked account"}
                     </p>
+                    <p className="mt-0.5 text-xs text-slate-700">{requirementText(goal)}</p>
                     <div className="mt-3">
                       <Button
                         variant="danger"

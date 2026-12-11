@@ -13,6 +13,7 @@ import { api, describeError } from "../lib/api";
 import { formatDate } from "../lib/format";
 import { formatMinor } from "../lib/money";
 import { queryKeys, useSubscriptions } from "../lib/queries";
+import { annualEquivalentMinor, monthlyEquivalentMinor } from "../lib/subscriptions";
 import type { Subscription, SubscriptionStatus } from "../lib/types";
 
 const CADENCE_LABELS: Record<string, string> = {
@@ -154,6 +155,27 @@ export function SubscriptionsPage() {
                     <p className="mt-0.5 text-sm text-slate-600">
                       {cadenceLabel(subscription.cadence)} ·{" "}
                       {formatMinor(subscription.amount_minor, subscription.currency)}
+                    </p>
+                    <p className="mt-0.5 text-xs text-slate-500">
+                      ≈{" "}
+                      {formatMinor(
+                        Math.round(
+                          monthlyEquivalentMinor(
+                            subscription.amount_minor,
+                            subscription.cadence,
+                          ),
+                        ),
+                        subscription.currency,
+                      )}
+                      /month ·{" "}
+                      {formatMinor(
+                        annualEquivalentMinor(
+                          subscription.amount_minor,
+                          subscription.cadence,
+                        ),
+                        subscription.currency,
+                      )}
+                      /year
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
                       Next renewal {formatDate(subscription.next_renewal)} · Confidence{" "}
