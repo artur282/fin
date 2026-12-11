@@ -31,7 +31,7 @@ S7. Quality. Every behavior has a test; ruff, format, mypy strict and pytest pas
 |---|---|---|---|---|
 | T1 | S1-S4 | inline | done | commit f02a2c2, 15 tests, migration a8e2901cb0b8 |
 | T2 | S5 | delegated | done | commit pending, 78 CLI tests |
-| T3 | S6 | delegated | in progress | web /ask and /settings/ai |
+| T3 | S6 | delegated | done | AskPage + AISettingsPage, 76 web tests |
 | T4 | S7 | inline | pending | docs, ADR 0005, full check, verification |
 
 ## Log
@@ -45,3 +45,7 @@ L3: API foundation landed: AIProvider model and migration, AES-GCM crypto, ask/c
 L4: Categorization degrades to source=none when the selected provider fails (the error is stored in last_error), so a broken AI key never blocks the deterministic path. Test added; the AI suite is 16 tests.
 
 L5: CLI slice complete: `fin ask` (with --no-ai and provider/model resolution), `fin providers list|add|test|remove` and `fin categorize --apply`, all API-backed. 78 CLI tests, ruff/format/mypy green. The key is prompted hidden and never printed; a 503 maps to exit 3.
+
+L6: Web slice complete and verified in the browser against the real API: /ask disabled with a link when no provider exists, mock provider added from /settings/ai (status Available), answer rendered with the AI badge, Mock/model, 15 tokens, cited transaction and month.net aggregate, context summary, zero console errors. 76 web tests, typecheck and build green.
+
+L7: CLI E2E against the same API: login, providers list showed the mock provider, `fin --json ask` returned the mock answer with citations, and `--no-ai` exited 3. 78 CLI tests green.

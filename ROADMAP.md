@@ -2,8 +2,9 @@
 
 **Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
 accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
-cashflow forecast and CSV/PDF imports; the Compose deployment stack exists but has not been
-deployed to a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are not built.
+cashflow forecast, CSV/PDF imports and an optional AI gateway; the Compose deployment stack
+exists but has not been deployed to a real VPS. Desktop, Android and scanned-PDF OCR are not
+built.
 
 ## Now
 
@@ -17,17 +18,18 @@ deployed to a real VPS. Desktop, Android, scanned-PDF OCR and the AI gateway are
 - [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19).
 - [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
 - [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).
+- [x] Phase 7: optional AI gateway with encrypted per-user keys, grounded ask with citations and deterministic-first categorization (issue #17).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
 
 - [ ] Phase 2: Tauri 2 desktop with SQLite outbox and conflict UI.
 - [ ] Phase 4: Android client with Room and WorkManager sync.
-- [ ] Phase 7: optional AI gateway with encrypted per-user keys.
 
 ## Later
 
 - [ ] Reports, forecast and CSV/PDF import hardening.
+- [ ] AI master-key rotation, embeddings, OCR and per-request cost caps.
 - [ ] Receipt OCR.
 - [ ] Signed desktop packages and an Android release.
 - [ ] Public demo with seeded data.

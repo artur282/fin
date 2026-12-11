@@ -8,8 +8,9 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 
 > **Status: Phase 1.** The API, the web client, the `fin` CLI and its MCP stdio proxy cover
 > auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
-> goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. A Docker Compose
-> deployment exists. Desktop, Android, scanned-PDF OCR and the AI gateway are not built yet.
+> goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
+> gateway covers provider configuration, ask and categorization. A Docker Compose deployment
+> exists. Desktop, Android and scanned-PDF OCR are not built yet.
 
 ## Why Fin
 
@@ -35,22 +36,24 @@ The product rules are deliberately boring:
 - Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
 - CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 160 tests.
+- Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005).
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 176 tests.
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
 - Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
 - Subscriptions, budgets, goals, monthly reports, forecast and CSV/PDF import screens backed by real API data.
+- Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 65 unit tests.
+- PWA install metadata (no service worker yet) and 76 unit tests.
 
 **`apps/fin-cli`** — Typer + Rich + httpx:
 
 - `fin login`/`logout` with the refresh token in the OS keyring, transparent rotation and a `FIN_CLI_*` fallback for CI.
-- `accounts`, `transactions`, `subscriptions`, `budget status`, `report`, `forecast`, `import` (CSV/PDF), `sync`, `providers` and `ask`.
-- `--json` for scripts, stable exit codes 0/2/3/4/5, and no token ever printed.
+- `accounts`, `transactions`, `subscriptions`, `budget status`, `report`, `forecast`, `import` (CSV/PDF), `sync`, `providers`, `ask` and `categorize`.
+- `--json` for scripts, stable exit codes 0/2/3/4/5, and no token or AI key ever printed.
 - `fin mcp` serves read tools and guarded write tools over stdio with JSON Schemas; write tools need `--allow-write` plus a confirmation.
-- 65 tests across auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
+- 78 tests across auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -121,7 +124,7 @@ Architecture decisions live in [`docs/decisions/`](docs/decisions/).
     Tauri desktop (Rust, SQLite, sync engine) ───┼── HTTPS ── FastAPI ── PostgreSQL 16
     Web PWA (React/TypeScript) ──────────────────┘             │
                                                               ├── change log (sync)
-                                                              ├── AI gateway (optional, later)
+                                                              ├── AI gateway (optional)
                                                               ├── MCP server (later)
                                                               └── Caddy + Docker Compose on a VPS
 
@@ -173,13 +176,14 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - No API keys in the repository, configuration files, logs or tests.
 - Passwords use Argon2id; refresh tokens are stored hashed, rotated and revoked on reuse.
 - The web client keeps the access token in memory and the refresh token in an httpOnly cookie.
+- AI provider keys are encrypted with AES-256-GCM under `FIN_MASTER_KEY`; they are never returned, logged or stored in clear text.
 - Logs redact bearer tokens and common key/value secret shapes.
 - The deployment keeps PostgreSQL unexposed, runs Caddy with TLS and security headers, and backs up nightly.
 - Report a vulnerability through [GitHub private advisory](https://github.com/artur282/fin/security/advisories/new), never in a public issue.
 
 ## Limitations
 
-- Phase 1: subscriptions, budgets, goals, reports, forecast and CSV/PDF import work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported). Receipts, the AI gateway and the desktop/Android clients are not built yet.
+- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop/Android clients are not built yet.
 - No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.

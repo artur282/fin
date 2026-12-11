@@ -170,4 +170,71 @@ describe("api client", () => {
     ).rejects.toThrow("registration is closed on this instance");
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("calls the AI gateway endpoints with the documented paths and bodies", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path.endsWith("/status")) {
+        return jsonResponse({ available: true, providers: 0, master_key: true });
+      }
+      if (path.endsWith("/providers")) {
+        return jsonResponse([]);
+      }
+      if (path.endsWith("/test") || path.endsWith("/ask") || path.endsWith("/categorize")) {
+        return jsonResponse({});
+      }
+      return new Response(null, { status: 204 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.aiStatus();
+    await api.aiProviders();
+    await api.createAIProvider({
+      provider: "openai",
+      model: "gpt-4o-mini",
+      api_key: "sk-test",
+      enabled: true,
+    });
+    await api.updateAIProvider("p-1", { enabled: false });
+    await api.testAIProvider("p-1");
+    await api.askAI({ question: "How much did I spend?" });
+    await api.categorizeAI({ transaction_id: "t-1", apply: false });
+    await api.deleteAIProvider("p-1");
+
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/v1/ai/status",
+      "/v1/ai/providers",
+      "/v1/ai/providers",
+      "/v1/ai/providers/p-1",
+      "/v1/ai/providers/p-1/test",
+      "/v1/ai/ask",
+      "/v1/ai/categorize",
+      "/v1/ai/providers/p-1",
+    ]);
+    expect(calls.map(([, init]) => init.method ?? "GET")).toEqual([
+      "GET",
+      "GET",
+      "POST",
+      "PATCH",
+      "POST",
+      "POST",
+      "POST",
+      "DELETE",
+    ]);
+
+    const createBody = JSON.parse(String(calls[2][1].body)) as Record<string, unknown>;
+    expect(createBody).toEqual({
+      provider: "openai",
+      model: "gpt-4o-mini",
+      api_key: "sk-test",
+      enabled: true,
+    });
+    const updateBody = JSON.parse(String(calls[3][1].body)) as Record<string, unknown>;
+    expect(updateBody).toEqual({ enabled: false });
+    const askBody = JSON.parse(String(calls[5][1].body)) as Record<string, unknown>;
+    expect(askBody).toEqual({ question: "How much did I spend?" });
+    const categorizeBody = JSON.parse(String(calls[6][1].body)) as Record<string, unknown>;
+    expect(categorizeBody).toEqual({ transaction_id: "t-1", apply: false });
+  });
 });

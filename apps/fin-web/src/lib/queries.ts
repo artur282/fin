@@ -22,6 +22,8 @@ export const queryKeys = {
   forecast: ["forecast"] as const,
   forecastMonths: (months: number) => ["forecast", months] as const,
   imports: ["imports"] as const,
+  aiStatus: ["ai", "status"] as const,
+  aiProviders: ["ai", "providers"] as const,
 };
 
 export function useAccounts() {
@@ -79,6 +81,18 @@ export function useMe() {
 
 export function useDevices() {
   return useQuery({ queryKey: queryKeys.devices, queryFn: api.devices });
+}
+
+export function useAIStatus() {
+  return useQuery({
+    queryKey: queryKeys.aiStatus,
+    queryFn: api.aiStatus,
+    staleTime: 60_000,
+  });
+}
+
+export function useAIProviders() {
+  return useQuery({ queryKey: queryKeys.aiProviders, queryFn: api.aiProviders });
 }
 
 export interface AllTransactionsResult {

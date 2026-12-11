@@ -4,6 +4,7 @@ import type {
   InputHTMLAttributes,
   ReactNode,
   SelectHTMLAttributes,
+  TextareaHTMLAttributes,
 } from "react";
 
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
@@ -59,6 +60,42 @@ export function TextField({
         {label}
       </label>
       <input
+        id={fieldId}
+        className={`${INPUT_CLASS} ${error ? "border-red-400" : ""} ${className}`}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={hint || error ? descriptionId : undefined}
+        {...props}
+      />
+      {error ? (
+        <p id={descriptionId} className="text-xs font-medium text-red-700" role="alert">
+          {error}
+        </p>
+      ) : hint ? (
+        <p id={descriptionId} className="text-xs text-slate-500">
+          {hint}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+export function TextAreaField({
+  label,
+  hint,
+  error,
+  id,
+  className = "",
+  ...props
+}: TextareaHTMLAttributes<HTMLTextAreaElement> & FieldExtras) {
+  const generatedId = useId();
+  const fieldId = id ?? generatedId;
+  const descriptionId = `${fieldId}-description`;
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={fieldId} className="block text-sm font-medium text-slate-800">
+        {label}
+      </label>
+      <textarea
         id={fieldId}
         className={`${INPUT_CLASS} ${error ? "border-red-400" : ""} ${className}`}
         aria-invalid={error ? true : undefined}

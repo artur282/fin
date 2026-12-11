@@ -8,6 +8,15 @@
  */
 
 import type {
+  AIAskInput,
+  AIAskResponse,
+  AICategorizeInput,
+  AICategorizeResponse,
+  AIProvider,
+  AIProviderCreateInput,
+  AIProviderPatch,
+  AIProviderTest,
+  AIStatus,
   Account,
   AccountCreateInput,
   ApiErrorEnvelope,
@@ -456,5 +465,48 @@ export const api = {
 
   createTransaction(input: TransactionCreateInput): Promise<Transaction> {
     return request<Transaction>("/v1/transactions", { method: "POST", body: input });
+  },
+
+  aiStatus(): Promise<AIStatus> {
+    return request<AIStatus>("/v1/ai/status");
+  },
+
+  aiProviders(): Promise<AIProvider[]> {
+    return request<AIProvider[]>("/v1/ai/providers");
+  },
+
+  createAIProvider(input: AIProviderCreateInput): Promise<AIProvider> {
+    return request<AIProvider>("/v1/ai/providers", { method: "POST", body: input });
+  },
+
+  updateAIProvider(id: string, patch: AIProviderPatch): Promise<AIProvider> {
+    return request<AIProvider>(`/v1/ai/providers/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: patch,
+    });
+  },
+
+  deleteAIProvider(id: string): Promise<void> {
+    return request<void>(`/v1/ai/providers/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
+  testAIProvider(id: string): Promise<AIProviderTest> {
+    return request<AIProviderTest>(
+      `/v1/ai/providers/${encodeURIComponent(id)}/test`,
+      { method: "POST" },
+    );
+  },
+
+  askAI(input: AIAskInput): Promise<AIAskResponse> {
+    return request<AIAskResponse>("/v1/ai/ask", { method: "POST", body: input });
+  },
+
+  categorizeAI(input: AICategorizeInput): Promise<AICategorizeResponse> {
+    return request<AICategorizeResponse>("/v1/ai/categorize", {
+      method: "POST",
+      body: input,
+    });
   },
 };

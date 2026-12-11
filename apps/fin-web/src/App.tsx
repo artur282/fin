@@ -5,7 +5,9 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { PublicOnly, RequireAuth } from "./components/Layout";
 import { ApiError } from "./lib/api";
 import { AuthProvider } from "./lib/auth";
+import { AISettingsPage } from "./pages/AISettingsPage";
 import { AccountsPage } from "./pages/AccountsPage";
+import { AskPage } from "./pages/AskPage";
 import { BudgetsPage } from "./pages/BudgetsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForecastPage } from "./pages/ForecastPage";
@@ -66,6 +68,8 @@ export default function App() {
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/forecast" element={<ForecastPage />} />
                 <Route path="/imports" element={<ImportsPage />} />
+                <Route path="/ask" element={<AskPage />} />
+                <Route path="/settings/ai" element={<AISettingsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />

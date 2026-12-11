@@ -14,6 +14,7 @@ const NAV_ITEMS = [
   { to: "/reports", label: "Reports", end: false },
   { to: "/forecast", label: "Forecast", end: false },
   { to: "/imports", label: "Imports", end: false },
+  { to: "/ask", label: "Ask", end: false },
   { to: "/settings", label: "Settings", end: false },
 ];
 

@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 
 import {
   Badge,
@@ -178,6 +179,18 @@ export function SettingsPage() {
               deletion, so these actions stay disabled instead of pretending to work.
             </p>
           </div>
+        </Card>
+
+        <Card
+          title="AI providers"
+          description="Ask uses your own provider. Keys are encrypted on the server and never shown again."
+        >
+          <Link
+            to="/settings/ai"
+            className="inline-flex items-center justify-center rounded-md bg-teal-700 px-3 py-2 text-sm font-medium text-white transition hover:bg-teal-800"
+          >
+            Manage AI providers
+          </Link>
         </Card>
 
         <Card title="Session" description="Clear the in-memory access token and the refresh cookie.">

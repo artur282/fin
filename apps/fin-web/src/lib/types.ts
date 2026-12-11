@@ -360,3 +360,99 @@ export interface ImportSummary {
   source_format: "csv" | "pdf";
 }
 
+// --- AI gateway -----------------------------------------------------------
+
+export type AIProviderName =
+  | "mock"
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "openrouter"
+  | "groq"
+  | "deepseek"
+  | "mistral"
+  | "together";
+
+export interface AIStatus {
+  available: boolean;
+  providers: number;
+  master_key: boolean;
+}
+
+export interface AIProvider {
+  id: string;
+  provider: string;
+  model: string;
+  base_url: string | null;
+  enabled: boolean;
+  last_used_at: string | null;
+  last_error: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIProviderCreateInput {
+  provider: AIProviderName;
+  model: string;
+  api_key?: string;
+  base_url?: string;
+  enabled?: boolean;
+}
+
+export interface AIProviderPatch {
+  model?: string;
+  api_key?: string;
+  base_url?: string | null;
+  enabled?: boolean;
+}
+
+export interface AIProviderTest {
+  provider: string;
+  ok: boolean;
+  message: string;
+}
+
+export interface AICitations {
+  transaction_ids: string[];
+  aggregate_ids: string[];
+}
+
+export interface AIUsage {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+export interface AIAskInput {
+  question: string;
+  provider_id?: string;
+  model?: string;
+}
+
+export interface AIAskResponse {
+  answer: string;
+  insufficient_data: boolean;
+  citations: AICitations;
+  cited_transactions: Transaction[];
+  provider: string;
+  model: string;
+  usage: AIUsage;
+  context_summary: string;
+}
+
+export type AICategorizeSource = "history" | "ai" | "none";
+
+export interface AICategorizeInput {
+  transaction_id: string;
+  apply?: boolean;
+}
+
+export interface AICategorizeResponse {
+  transaction_id: string;
+  category_id: string | null;
+  category_name: string | null;
+  confidence: number;
+  source: AICategorizeSource;
+  applied: boolean;
+}
+
