@@ -27,6 +27,8 @@ import type {
   BudgetPeriod,
   BudgetStatus,
   Category,
+  DataExport,
+  DeleteAccountInput,
   Device,
   ForecastResponse,
   Goal,
@@ -320,6 +322,14 @@ export const api = {
 
   revokeDevice(id: string): Promise<void> {
     return request<void>(`/v1/devices/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  exportData(): Promise<DataExport> {
+    return request<DataExport>("/v1/export");
+  },
+
+  deleteAccount(input: DeleteAccountInput): Promise<void> {
+    return request<void>("/v1/me", { method: "DELETE", body: input });
   },
 
   accounts(): Promise<Account[]> {

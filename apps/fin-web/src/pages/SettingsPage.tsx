@@ -1,5 +1,6 @@
+import { useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 
 import {
   Badge,
@@ -9,15 +10,34 @@ import {
   ErrorBanner,
   PageHeader,
   Spinner,
+  TextField,
 } from "../components/ui";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime } from "../lib/format";
 import { queryKeys, useDevices, useMe } from "../lib/queries";
-import type { Device } from "../lib/types";
+import type { DataExport, Device } from "../lib/types";
+
+const DELETE_CONFIRMATION = "DELETE";
+
+/** Hand the export to the browser as a file without keeping a server URL around. */
+function downloadExport(data: DataExport) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `fin-export-${data.exported_at.slice(0, 10)}.json`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
 
 export function SettingsPage() {
   const { signOut } = useAuth();
+  const navigate = useNavigate();
+  const [deletePassword, setDeletePassword] = useState("");
+  const [deleteConfirmation, setDeleteConfirmation] = useState("");
   const queryClient = useQueryClient();
   const meQuery = useMe();
   const devicesQuery = useDevices();
@@ -26,6 +46,21 @@ export function SettingsPage() {
     mutationFn: api.revokeDevice,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.devices });
+    },
+  });
+
+  const exportMutation = useMutation({
+    mutationFn: api.exportData,
+    onSuccess: (data) => {
+      downloadExport(data);
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: api.deleteAccount,
+    onSuccess: async () => {
+      await signOut();
+      navigate("/login");
     },
   });
 
@@ -43,8 +78,17 @@ export function SettingsPage() {
   const devices = devicesQuery.data ?? [];
   const queryError = meQuery.error ?? devicesQuery.error ?? null;
   const queryErrorInfo = queryError ? describeError(queryError) : null;
-  const mutationError = revokeMutation.error;
+  const mutationError =
+    revokeMutation.error ?? exportMutation.error ?? deleteMutation.error ?? null;
   const mutationErrorInfo = mutationError ? describeError(mutationError) : null;
+
+  function handleDelete(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (deleteConfirmation !== DELETE_CONFIRMATION) {
+      return;
+    }
+    deleteMutation.mutate({ password: deletePassword, confirm: deleteConfirmation });
+  }
 
   return (
     <>
@@ -165,19 +209,51 @@ export function SettingsPage() {
         </Card>
 
         <Card title="Your data">
-          <div className="space-y-3">
-            <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" disabled>
-                Export data
+          <div className="space-y-4">
+            <div>
+              <Button
+                variant="secondary"
+                onClick={() => exportMutation.mutate()}
+                disabled={exportMutation.isPending}
+              >
+                {exportMutation.isPending ? "Exporting" : "Export data"}
               </Button>
-              <Button variant="danger" disabled>
-                Delete all data
-              </Button>
+              <p className="mt-2 text-xs text-slate-500">
+                Downloads a JSON file with your profile, accounts, categories, transactions,
+                subscriptions, budgets and goals. It never includes passwords, tokens or
+                provider keys.
+              </p>
             </div>
-            <p className="text-sm text-slate-600">
-              Not available yet. The API in this slice does not expose data export or account
-              deletion, so these actions stay disabled instead of pretending to work.
-            </p>
+            <form onSubmit={handleDelete} className="space-y-3 border-t-2 border-[#111] pt-4">
+              <p className="text-sm text-slate-600">
+                Deleting your account removes every account, transaction, device and provider
+                we store for it. This cannot be undone.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <TextField
+                  label="Password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={deletePassword}
+                  onChange={(event) => setDeletePassword(event.target.value)}
+                />
+                <TextField
+                  label={`Type ${DELETE_CONFIRMATION} to confirm`}
+                  hint={`Type ${DELETE_CONFIRMATION} in capitals to enable deletion.`}
+                  value={deleteConfirmation}
+                  onChange={(event) => setDeleteConfirmation(event.target.value)}
+                />
+              </div>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={
+                  deleteConfirmation !== DELETE_CONFIRMATION || deleteMutation.isPending
+                }
+              >
+                {deleteMutation.isPending ? "Deleting" : "Delete all data"}
+              </Button>
+            </form>
           </div>
         </Card>
 

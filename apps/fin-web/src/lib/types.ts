@@ -456,3 +456,22 @@ export interface AICategorizeResponse {
   applied: boolean;
 }
 
+
+// --- data export and deletion ---------------------------------------------
+
+export interface DataExport {
+  schema_version: number;
+  exported_at: string;
+  user: User;
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  subscriptions: Subscription[];
+  budgets: Budget[];
+  goals: Goal[];
+}
+
+export interface DeleteAccountInput {
+  password: string;
+  confirm: string;
+}

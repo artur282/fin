@@ -679,3 +679,25 @@ class BootstrapResponse(BaseModel):
     budgets: list[BudgetOut]
     goals: list[GoalOut]
     last_seq: int
+
+
+# --- data export and deletion ---------------------------------------------
+
+
+class DataExport(BaseModel):
+    """Everything the user owns, without any credential or token material."""
+
+    schema_version: Literal[1] = 1
+    exported_at: datetime
+    user: UserOut
+    accounts: list[AccountOut]
+    categories: list[CategoryOut]
+    transactions: list[TransactionOut]
+    subscriptions: list[SubscriptionOut]
+    budgets: list[BudgetOut]
+    goals: list[GoalOut]
+
+
+class DeleteMeRequest(APIModel):
+    password: str = Field(min_length=1, max_length=128)
+    confirm: str = Field(min_length=1, max_length=16)

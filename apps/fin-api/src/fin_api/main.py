@@ -20,6 +20,7 @@ from fin_api.routes import (
     auth,
     budgets,
     categories,
+    data,
     goals,
     health,
     imports,
@@ -72,6 +73,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     app.include_router(health.router)
     app.include_router(auth.router, prefix="/v1")
+    app.include_router(data.router, prefix="/v1")
     app.include_router(accounts.router, prefix="/v1")
     app.include_router(categories.router, prefix="/v1")
     app.include_router(transactions.router, prefix="/v1")
