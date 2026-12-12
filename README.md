@@ -10,7 +10,7 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 > auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
 > goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
 > gateway covers provider configuration, ask and categorization. A Docker Compose deployment
-> exists. Desktop, Android and scanned-PDF OCR are not built yet.
+> exists. Desktop is not built yet; Android has a first scaffold (login + read-only dashboard) and scanned-PDF OCR is not built yet.
 
 ## Why Fin
 
@@ -56,6 +56,11 @@ The product rules are deliberately boring:
 - `--json` for scripts, stable exit codes 0/2/3/4/5, and no token or AI key ever printed.
 - `fin mcp` serves read tools and guarded write tools over stdio with JSON Schemas; write tools need `--allow-write` plus a confirmation.
 - 78 tests across auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
+
+**`apps/fin-android`** — Kotlin + Jetpack Compose + Ktor scaffold:
+
+- Señal theme, login against the API, access/refresh tokens in EncryptedSharedPreferences, a single 401 refresh and a read-only dashboard/monthly report.
+- `cd apps/fin-android && ./gradlew :app:assembleDebug` (JDK 21 + Android SDK 37); no Room, WorkManager or offline outbox yet (issue #16).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -179,6 +184,7 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
     Fin/
       apps/fin-api/           FastAPI service: auth, domain, sync, reports, imports, migrations
       apps/fin-cli/           Typer CLI + MCP stdio proxy
+      apps/fin-android/       Kotlin + Compose scaffold (Señal, login, dashboard)
       apps/fin-web/           React PWA: dashboard, accounts, transactions, reports, imports
       deploy/fin/             Docker Compose, Caddyfile, backup script
       packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
@@ -214,7 +220,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## CI and releases
 
-- Every push and pull request to `main` runs five jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build) and workflow-lint.
+- Every push and pull request to `main` runs six jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests) and workflow-lint.
 - Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
@@ -232,6 +238,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 - Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop/Android clients are not built yet.
 - The 60-second demo is local and seeded; there is no hosted demo.
+- Android is a first scaffold: login and a read-only dashboard, with no Room/WorkManager/offline outbox yet.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
 - No desktop (Tauri) or Android client yet; the sync API they need is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.

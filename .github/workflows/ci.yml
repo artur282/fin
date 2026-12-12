@@ -130,6 +130,24 @@ jobs:
       - name: Build
         run: npm run build
 
+  android:
+    name: Fin Android (assemble, unit tests)
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/fin-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - uses: android-actions/setup-android@v3
+      - name: Install SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Build and test
+        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+
   workflow-lint:
     name: Workflow YAML
     runs-on: ubuntu-24.04

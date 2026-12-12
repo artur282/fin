@@ -1,4 +1,4 @@
-.PHONY: install test lint format type check build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check db-up db-down demo demo-reset
+.PHONY: install test lint format type check check-all build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check android-check db-up db-down demo demo-reset
 
 install: core-install api-install cli-install
 	@echo "install complete"
@@ -46,6 +46,9 @@ cli-check: cli-lint cli-type cli-test
 web-check:
 	cd apps/fin-web && npm run typecheck && npm run test && npm run build
 
+android-check:
+	cd apps/fin-android && ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+
 db-up:
 	./scripts/test-db.sh start
 
@@ -72,6 +75,9 @@ type: api-type
 
 check: core-check api-check cli-check web-check
 	@echo "all checks passed"
+
+check-all: check android-check
+	@echo "all checks including Android passed"
 
 build:
 	cd packages/py-core && .venv/bin/python -m build

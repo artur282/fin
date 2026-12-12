@@ -1,0 +1,159 @@
+package com.artur282.fin.ui.login
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalCard
+import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalTextField
+import com.artur282.fin.ui.theme.Gray
+import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Paper
+import com.artur282.fin.ui.theme.Signal
+
+@Composable
+fun LoginScreen(
+    viewModel: LoginViewModel,
+    modifier: Modifier = Modifier,
+    expired: Boolean = false,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Paper)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(28.dp))
+
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                text = "FIN",
+                style = MaterialTheme.typography.displayLarge,
+                color = Ink,
+            )
+            Text(
+                text = "ANDROID",
+                style = MaterialTheme.typography.labelSmall,
+                color = Muted,
+                modifier = Modifier.padding(start = 8.dp, bottom = 5.dp),
+            )
+        }
+        Text(
+            text = "SIGNAL-FIRST PERSONAL FINANCE",
+            style = MaterialTheme.typography.labelSmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height(4.dp).background(Ink))
+        Spacer(Modifier.height(24.dp))
+
+        if (expired) {
+            SenalErrorCard(message = "Session expired. Sign in again.")
+            Spacer(Modifier.height(16.dp))
+        }
+
+        SenalCard {
+            SenalSectionTitle("Sign in")
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Access and refresh tokens are stored encrypted on this device and never logged.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            Spacer(Modifier.height(16.dp))
+
+            SenalTextField(
+                value = state.baseUrl,
+                onValueChange = viewModel::onBaseUrlChange,
+                label = "API base URL",
+                placeholder = "http://10.0.2.2:8000",
+                keyboardType = KeyboardType.Uri,
+                enabled = !state.submitting,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            SenalTextField(
+                value = state.email,
+                onValueChange = viewModel::onEmailChange,
+                label = "Email",
+                placeholder = "you@example.com",
+                keyboardType = KeyboardType.Email,
+                enabled = !state.submitting,
+            )
+            Spacer(Modifier.height(12.dp))
+
+            SenalTextField(
+                value = state.password,
+                onValueChange = viewModel::onPasswordChange,
+                label = "Password",
+                isPassword = true,
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done,
+                enabled = !state.submitting,
+                onSubmit = viewModel::submit,
+            )
+
+            if (state.error != null) {
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = state.error.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Signal,
+                )
+                if (!state.requestId.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    SenalLabel("Ref ${state.requestId}", color = Gray)
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            SenalButton(
+                text = if (state.submitting) "Signing in" else "Sign in",
+                onClick = viewModel::submit,
+                enabled = !state.submitting,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "The Android emulator reaches your machine at 10.0.2.2. On a physical device use the host LAN address.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Gray,
+        )
+        Spacer(Modifier.height(24.dp))
+        SenalLabel("No offline cache · Tokens encrypted with the Android Keystore", color = Gray)
+        Spacer(Modifier.height(32.dp))
+    }
+}

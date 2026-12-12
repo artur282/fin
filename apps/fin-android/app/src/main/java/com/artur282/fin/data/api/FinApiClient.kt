@@ -1,0 +1,193 @@
+package com.artur282.fin.data.api
+
+import com.artur282.fin.data.auth.TokenStore
+import io.ktor.client.HttpClient
+import io.ktor.client.call.body
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.client.request.bearerAuth
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import java.io.IOException
+
+/**
+ * Ktor client for the Fin API.
+ *
+ * Access tokens are sent as `Authorization: Bearer`. On a 401 with
+ * `code == "unauthorized"` the client performs exactly one refresh through
+ * `POST /v1/auth/refresh` (serialised by a mutex, refresh tokens rotate) and
+ * replays the request once. A transport failure during refresh keeps the
+ * session alive: only a refused refresh signs the user out. Tokens are never
+ * written to the log.
+ */
+class FinApiClient(private val tokenStore: TokenStore) {
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+    }
+
+    private val client = HttpClient(OkHttp) {
+        expectSuccess = false
+        install(ContentNegotiation) { json(json) }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 10_000
+            requestTimeoutMillis = 20_000
+        }
+    }
+
+    private val refreshMutex = Mutex()
+
+    suspend fun login(baseUrl: String, email: String, password: String): AuthResponseDto {
+        val response = try {
+            client.post("${baseUrl.trimEnd('/')}/v1/auth/login") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    LoginRequestDto(
+                        email = email,
+                        password = password,
+                        deviceName = "Fin Android",
+                        platform = "android",
+                    ),
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException.offline()
+        } catch (e: Exception) {
+            throw ApiException.offline()
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response.body()
+    }
+
+    /** Best-effort device revocation. Local sign-out never depends on it. */
+    suspend fun logout() {
+        val token = tokenStore.accessToken() ?: return
+        try {
+            client.post("${tokenStore.baseUrl().trimEnd('/')}/v1/auth/logout") { bearerAuth(token) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Ignored on purpose: clearing the local session is the real sign-out.
+        }
+    }
+
+    suspend fun accountBalances(): List<AccountBalanceDto> =
+        authorizedGet("/v1/accounts/balances").body()
+
+    suspend fun monthlyReport(month: String? = null): MonthlyReportDto {
+        val query = if (month.isNullOrBlank()) "" else "?month=$month"
+        return authorizedGet("/v1/reports/monthly$query").body()
+    }
+
+    private suspend fun authorizedGet(path: String): HttpResponse {
+        val usedToken = tokenStore.accessToken()
+        var response = sendGet(path, usedToken)
+        if (response.status == HttpStatusCode.Unauthorized) {
+            val failure = response.toApiException()
+            if (failure.code != CODE_UNAUTHORIZED) throw failure
+            when (refreshIfNeeded(usedToken)) {
+                RefreshOutcome.REFRESHED ->
+                    response = sendGet(path, tokenStore.accessToken())
+                // A dead network is not proof that the refresh token is invalid:
+                // keep the session and let the user retry.
+                RefreshOutcome.UNAVAILABLE -> throw ApiException.offline()
+                RefreshOutcome.REJECTED -> throw failure
+            }
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response
+    }
+
+    private suspend fun sendGet(path: String, token: String?): HttpResponse {
+        val url = tokenStore.baseUrl().trimEnd('/') + path
+        return try {
+            client.get(url) {
+                if (token != null) bearerAuth(token)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException.offline()
+        } catch (e: Exception) {
+            throw ApiException.offline()
+        }
+    }
+
+    /**
+     * Refreshes only when the stored access token is still the one that failed:
+     * a request that lost the race with a refresh just retries.
+     */
+    private suspend fun refreshIfNeeded(usedToken: String?): RefreshOutcome =
+        refreshMutex.withLock {
+            val current = tokenStore.accessToken()
+            if (!current.isNullOrBlank() && current != usedToken) {
+                return@withLock RefreshOutcome.REFRESHED
+            }
+            val refreshToken = tokenStore.refreshToken() ?: return@withLock RefreshOutcome.REJECTED
+            val response = try {
+                client.post("${tokenStore.baseUrl().trimEnd('/')}/v1/auth/refresh") {
+                    contentType(ContentType.Application.Json)
+                    setBody(RefreshRequestDto(refreshToken))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@withLock RefreshOutcome.UNAVAILABLE
+            }
+            if (!response.status.isSuccess()) {
+                return@withLock if (response.status.value >= 500) {
+                    RefreshOutcome.UNAVAILABLE
+                } else {
+                    RefreshOutcome.REJECTED
+                }
+            }
+            val pair = try {
+                response.body<TokenPairDto>()
+            } catch (_: Exception) {
+                return@withLock RefreshOutcome.REJECTED
+            }
+            tokenStore.saveTokens(pair.accessToken, pair.refreshToken)
+            RefreshOutcome.REFRESHED
+        }
+
+    private suspend fun HttpResponse.toApiException(): ApiException {
+        val text = try {
+            bodyAsText()
+        } catch (_: Exception) {
+            ""
+        }
+        val detail = try {
+            json.decodeFromString<ApiErrorEnvelope>(text).error
+        } catch (_: Exception) {
+            null
+        }
+        return ApiException(
+            status = status.value,
+            code = detail?.code ?: "http_${status.value}",
+            message = detail?.message ?: "Request failed with HTTP ${status.value}",
+            requestId = detail?.requestId,
+        )
+    }
+
+    private enum class RefreshOutcome { REFRESHED, REJECTED, UNAVAILABLE }
+
+    private companion object {
+        const val CODE_UNAUTHORIZED = "unauthorized"
+    }
+}

@@ -61,6 +61,7 @@ cd apps/fin-api && uv run pytest -q
 - `/v1/subscriptions` (list, detect, patch, delete), `/v1/budgets` (+ `/status`), `/v1/goals`
 - `/v1/reports/monthly`, `/v1/forecast`
 - `/v1/imports/preview`, `/v1/imports/preview-pdf`, `/v1/imports/{id}/commit`, `/v1/imports`
+- `/v1/export`, `DELETE /v1/me` (password-confirmed data ownership)
 - `/v1/sync/push`, `/v1/sync/pull`, `/v1/sync/bootstrap`
 
 The OpenAPI schema is generated at `/openapi.json` when docs are enabled.

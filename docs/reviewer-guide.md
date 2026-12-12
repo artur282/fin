@@ -31,7 +31,8 @@ Sign in with `demo@example.com` / `demo-password-123`. Follow the tour in
 |---|---|---|
 | Money | `packages/py-core/src/py_core/money.py`, `apps/fin-api/src/fin_api/models.py` | Integer minor units, ISO-4217, no floats, `amount_minor <> 0` |
 | Sync | `apps/fin-api/src/fin_api/routes/sync.py`, `mutations.py`, `tests/test_sync.py` | `mutation_id` idempotency, `base_version` conflicts, monotonic `seq`, two-client proof |
-| Writes | `apps/fin-api/src/fin_api/mutations.py` | One write path for REST and sync; one change row per mutation |
+| Writes | `apps/fin-api/src/fin_api/mutations.py` | One write path for REST and sync; one change row per mutation; a per-user advisory lock makes seq order equal commit order |
+| Data ownership | `apps/fin-api/src/fin_api/routes/data.py`, `apps/fin-web/src/pages/SettingsPage.tsx` | Export excludes tokens and secrets; delete needs the password plus DELETE and cascades |
 | Imports | `apps/fin-api/src/fin_api/services/csv_import.py`, `pdf_import.py`, `routes/imports.py` | Preview/commit share rules, duplicate detection, idempotent re-commit |
 | AI | `apps/fin-api/src/fin_api/crypto.py`, `services/ai_gateway.py` | AES-256-GCM, AAD `user_id\|provider`, keys never returned or logged, citations validated |
 | Web auth | `apps/fin-web/src/lib/api.ts`, `auth.tsx` | Access token in memory only, refresh in an httpOnly cookie, single-flight refresh |
