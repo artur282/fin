@@ -154,7 +154,12 @@ jobs:
           yes | "$SDKMGR" --licenses >/dev/null || true
           "$SDKMGR" "platforms;android-37.0" "build-tools;36.0.0"
       - name: Build and test
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+        run: |
+          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest || {
+            echo 'Retrying Gradle after a transient dependency resolution failure'
+            sleep 15
+            ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+          }
 
   desktop:
     name: Fin desktop (Tauri build)
