@@ -10,7 +10,7 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 > auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
 > goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
 > gateway covers provider configuration, ask and categorization. A Docker Compose deployment
-> exists. Desktop is not built yet; Android has an offline-capable first slice (Room mirror, outbox, WorkManager sync, offline Moves, account detail and move detail), verified on the lite_phone_37 emulator, and scanned-PDF OCR is not built yet.
+> exists. Android has an offline-capable first slice (Room mirror, outbox, WorkManager sync, offline Moves, account detail and move detail), verified on the lite_phone_37 emulator. A Tauri 2 desktop shell wraps the web build; offline outbox/API wiring are pending. Scanned-PDF OCR is not built yet.
 
 ## Why Fin
 
@@ -63,6 +63,11 @@ The product rules are deliberately boring:
 - Room mirrors the six sync entities; Moves lists, creates, edits and deletes offline through a coalesced outbox with pending markers and an explicit conflict dialog (Use server / Retry). Schema v2 persists the last sync error and Settings shows it.
 - WorkManager syncs with a network constraint (6 h periodic + one-time on login/start, manual Sync now, backoff); Home and Reports stay online-only.
 - `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` (JDK 21 + Android SDK 37); 34 JVM tests and 2 instrumented Room migration/persistence tests. Runtime verified on the `lite_phone_37` emulator (login, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager); a physical device remains (issue #16).
+
+**`apps/fin-desktop`** — Tauri 2 shell:
+
+- Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -187,6 +192,7 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
       apps/fin-api/           FastAPI service: auth, domain, sync, reports, imports, migrations
       apps/fin-cli/           Typer CLI + MCP stdio proxy
       apps/fin-android/       Kotlin + Compose + Room client (offline Moves, sync)
+      apps/fin-desktop/       Tauri 2 shell wrapping the fin-web build
       apps/fin-web/           React PWA: dashboard, accounts, transactions, reports, imports
       deploy/fin/             Docker Compose, Caddyfile, backup script
       packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
@@ -222,7 +228,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## CI and releases
 
-- Every push and pull request to `main` runs six jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests) and workflow-lint.
+- Every push and pull request to `main` runs seven jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests), fin-desktop (Tauri build with WebKitGTK) and workflow-lint.
 - Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
@@ -241,6 +247,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop client are not built yet; Android is an offline-capable first slice.
 - The 60-second demo is local and seeded; there is no hosted demo.
 - Android: offline Moves, account/move detail, Room mirror, outbox and WorkManager work and were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass on the emulator. Home/Reports are online-only; a physical device is the only remaining verification.
+- Desktop: the Tauri 2 shell builds and wraps the web UI, but has no API wiring, offline outbox or conflict UI yet; running it needs the SDK WebKit helper path.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
 - No desktop (Tauri) client yet; the Android client covers login, offline Moves, account detail and move detail, and the sync API is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.

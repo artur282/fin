@@ -3,7 +3,7 @@
 **Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
 accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
 cashflow forecast, CSV/PDF imports and an optional AI gateway; the Compose deployment stack
-exists but has not been deployed to a real VPS. Desktop and scanned-PDF OCR are not built;
+exists but has not been deployed to a real VPS. A Tauri 2 desktop shell exists; scanned-PDF OCR is not built;
 Android has an offline-capable first slice.
 
 ## Now
@@ -24,11 +24,12 @@ Android has an offline-capable first slice.
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
 - [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts and a v1→v2 Room migration with instrumented tests (issue #16; physical-device verification pending).
+- [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build and building against the Flatpak GNOME SDK WebKitGTK (issue #15; API wiring, offline outbox and conflict UI pending).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
 
-- [ ] Phase 2: Tauri 2 desktop with SQLite outbox and conflict UI.
+- [ ] Phase 2: Tauri 2 desktop API wiring, SQLite outbox and conflict UI.
 - [ ] Phase 4: Android physical-device verification and release.
 
 ## Later

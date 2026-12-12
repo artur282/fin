@@ -1,0 +1,16 @@
+{
+  "name": "fin-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Fin desktop shell: a Tauri 2 window around the existing fin-web build",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:no-bundle": "tauri build --no-bundle"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0"
+  }
+}

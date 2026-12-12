@@ -35,6 +35,7 @@ Sign in with `demo@example.com` / `demo-password-123`. Follow the tour in
 | Writes | `apps/fin-api/src/fin_api/mutations.py` | One write path for REST and sync; one change row per mutation; a per-user advisory lock makes seq order equal commit order |
 | Data ownership | `apps/fin-api/src/fin_api/routes/data.py`, `apps/fin-web/src/pages/SettingsPage.tsx` | Export excludes tokens and secrets; delete needs the password plus DELETE and cascades |
 | Android | `apps/fin-android/app/src/main/java/com/artur282/fin`, `app/src/androidTest/.../MigrationTest.kt` | Room mirror, outbox, WorkManager sync, account/move detail, explicit conflicts and a v1→v2 migration with instrumented tests; Home/Reports online; emulator runtime verified, physical device pending |
+| Desktop | `apps/fin-desktop` | Tauri 2 shell wrapping the fin-web build; build-only first slice, no API wiring/offline outbox/conflict UI yet |
 | Imports | `apps/fin-api/src/fin_api/services/csv_import.py`, `pdf_import.py`, `routes/imports.py` | Preview/commit share rules, duplicate detection, idempotent re-commit |
 | AI | `apps/fin-api/src/fin_api/crypto.py`, `services/ai_gateway.py` | AES-256-GCM, AAD `user_id\|provider`, keys never returned or logged, citations validated |
 | Web auth | `apps/fin-web/src/lib/api.ts`, `auth.tsx` | Access token in memory only, refresh in an httpOnly cookie, single-flight refresh |
@@ -61,7 +62,7 @@ has 42 paths at the recorded commit.
 - **Deployment.** The Compose stack is validated (`docker compose config`, image
   builds, in-image migrations) but has not been deployed to a real VPS in this
   repository's history. Do not read the deploy docs as a uptime claim.
-- **Desktop and Android.** Desktop is not built (no WebKitGTK on the development machine). Android has an offline-capable first slice: Room mirror, outbox, WorkManager, offline Moves, account/move detail and a conflict dialog, with 34 JVM tests and 2 instrumented Room migration/persistence tests. Home/Reports are online-only; a physical device is the only remaining verification. Runtime was verified on the `lite_phone_37` emulator.
+- **Desktop and Android.** Desktop is a Tauri 2 shell wrapping the web build; it builds against the Flatpak GNOME SDK WebKitGTK but has no API wiring, offline outbox or conflict UI yet, and running it needs the SDK WebKit helper path. Android is offline-capable: Room, outbox, WorkManager, offline Moves, account/move detail, conflicts and a v1→v2 migration with 34 JVM + 2 instrumented tests; Home/Reports are online-only and a physical device is the only remaining verification.
 - **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because
   v1 has no OCR.
@@ -81,6 +82,7 @@ has 42 paths at the recorded commit.
 ```text
 apps/fin-api/      FastAPI, SQLAlchemy, Alembic, sync, reports, imports, AI gateway
 apps/fin-cli/      fin CLI and MCP stdio proxy
+apps/fin-desktop/  Tauri 2 shell around the web build
 apps/fin-web/      React 19 + Vite client
 packages/py-core/  shared config, providers, money, MCP kit, CLI kit
 deploy/fin/        Docker Compose, Caddy, backups

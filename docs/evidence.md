@@ -43,6 +43,21 @@ Home, account detail, Moves, move detail + Edit/Delete, offline create/sync,
 Reports, Settings and WorkManager); the conflict UI is covered by the 8
 SyncEngine tests, not exercised on the emulator.
 
+## Desktop
+
+| Metric | Value | How measured |
+|---|---|---|
+| Tauri | 2.13 CLI, Tauri 2 + tauri-build 2 | `apps/fin-desktop/package.json`, `src-tauri/Cargo.toml` |
+| Rust build | `cargo build` 1m24s | SDK WebKitGTK 2.54.3 sysroot |
+| No-bundle build | 2m15s | `npx tauri build --no-bundle` |
+| Binary | 11.8 MB | `src-tauri/target/release/fin-desktop` |
+| Runtime | not verified | host lacks `/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess`; `WEBKIT_EXEC_PATH` recipe documented |
+
+This is a shell: it loads the existing `apps/fin-web` build in a native window.
+API wiring (`VITE_API_URL` + CORS), the offline SQLite outbox and the conflict UI
+are pending for the rest of #15. The CI desktop job installs WebKitGTK dev
+packages and runs `npm run build:no-bundle`.
+
 ## Demo
 
 | Metric | Value | How measured |

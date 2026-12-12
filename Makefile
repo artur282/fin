@@ -1,4 +1,4 @@
-.PHONY: install test lint format type check check-all build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check android-check db-up db-down demo demo-reset
+.PHONY: install test lint format type check check-all build clean core-install core-test core-check api-install api-check api-lint api-type api-test cli-install cli-check cli-lint cli-type cli-test web-install web-check android-check desktop-install desktop-build db-up db-down demo demo-reset
 
 install: core-install api-install cli-install
 	@echo "install complete"
@@ -48,6 +48,12 @@ web-check:
 
 android-check:
 	cd apps/fin-android && ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
+
+desktop-install:
+	cd apps/fin-desktop && npm ci
+
+desktop-build:
+	./scripts/desktop-build.sh
 
 db-up:
 	./scripts/test-db.sh start

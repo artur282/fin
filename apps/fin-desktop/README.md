@@ -1,0 +1,51 @@
+# fin-desktop
+
+Tauri 2 desktop shell for Fin. It does not contain UI code: the window loads the
+existing build from `apps/fin-web` (Señal design system included there).
+
+## Layout
+
+- `src-tauri/` — Rust shell (Tauri 2, no tray/appindicator/rsvg features).
+- `tauri.conf.json` — `frontendDist` points at `apps/fin-web/dist`;
+  `devUrl` is Vite at `http://localhost:5173` with `apps/fin-web` dev server.
+
+## Scripts
+
+    npm install
+    npm run dev              # tauri dev: starts Vite in ../fin-web, then the window
+    npm run build            # tauri build (bundles)
+    npm run build:no-bundle  # tauri build --no-bundle (binary only, no system packages)
+
+`beforeDevCommand` / `beforeBuildCommand` delegate to `../fin-web`, so the web
+app stays the single source of UI and keeps its own build/typecheck.
+
+## Linux build environment (Flatpak GNOME SDK WebKitGTK)
+
+The host has no system WebKitGTK. Build against the GNOME SDK sysroot:
+
+    SDK=/home/arthur/.local/share/flatpak/runtime/org.gnome.Sdk/x86_64/51/<hash>/files
+    mkdir -p /tmp/opencode/gnome-sdk
+    ln -sfn "$SDK" /tmp/opencode/gnome-sdk/usr
+    export PKG_CONFIG_PATH="$SDK/lib/x86_64-linux-gnu/pkgconfig:$SDK/lib/pkgconfig"
+    export PKG_CONFIG_SYSROOT_DIR=/tmp/opencode/gnome-sdk
+    export RUST_FONTCONFIG_DLOPEN=1
+
+Then, from `apps/fin-desktop`:
+
+    npm --prefix ../fin-web run build
+    npx tauri build --no-bundle
+
+Do NOT export `LD_LIBRARY_PATH` for the build: the SDK lib directory ships
+its own glibc (2.42 on SDK 51) and would poison host tools such as `cargo`,
+`cc` and `tail` with `undefined symbol: __pointer_chk_guard`. pkg-config
+already reports the sysroot-prefixed `-L` paths, so linking works without it.
+
+Running the binary on a host without WebKitGTK needs the SDK loader and its
+helper processes (untested here, serve as a local smoke recipe):
+
+    WEBKIT_EXEC_PATH="$SDK/libexec/webkit2gtk-4.1" \
+      "$SDK/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2" \
+      --library-path "$SDK/lib/x86_64-linux-gnu:$SDK/lib" \
+      ./src-tauri/target/release/fin-desktop
+
+A bundled package (AppImage/flatpak) is deferred to the packaging slice.
