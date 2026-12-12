@@ -23,20 +23,21 @@ docs and CI fixes only).
 | Metric | Value | How measured |
 |---|---|---|
 | Build | 32 s fresh rerun; 1m33s first full build | `./gradlew --no-daemon :app:testDebugUnitTest --rerun-tasks :app:assembleDebug` |
-| APK | 16,245,123 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
-| SHA-256 | `9ba28db01a2918c84e0dbc31018292352610f742e98832dba2ef4ec3f1b74d90` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
+| APK | 16,331,675 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
+| SHA-256 | `f22a73c4ba0a715f75d2422daffe4274ec99bd6cdb7e7923616645a215952fc1` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
 | JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
-| Runtime | verified on emulator | `lite_phone_37` (API 37, x86_64, KVM) via `adb reverse`: login, Home, Moves, offline create, Sync Now push/pull, Reports, Settings, WorkManager scheduled; no physical device |
+| Runtime | verified on emulator | `lite_phone_37` (API 37, x86_64, KVM) via `adb reverse`: login, Home, account detail, Moves, move detail + Edit/Delete, offline create, Sync Now push/pull, Reports, Settings, WorkManager scheduled; no physical device |
 
 The Android client is now offline-capable for Moves: Room mirrors the six sync
 entities, the outbox coalesces offline create/edit/delete, WorkManager syncs with
 a network constraint and the UI exposes pending and conflict states. Home and
-Reports remain online-only; accounts/detail screens and a Room migration test are
-pending. Runtime is verified on the `lite_phone_37` emulator (login, Home, Moves,
-offline create/sync, Reports, Settings and WorkManager); a physical device, the
-accounts/detail screens and a Room migration test remain.
+Reports remain online-only; a physical device and a Room migration test are
+pending. Runtime is verified on the `lite_phone_37` emulator (login, Home, account
+detail, Moves, move detail + Edit/Delete, offline create/sync, Reports, Settings
+and WorkManager); the conflict UI is covered by the 8 SyncEngine tests, not
+exercised on the emulator.
 
 ## Demo
 

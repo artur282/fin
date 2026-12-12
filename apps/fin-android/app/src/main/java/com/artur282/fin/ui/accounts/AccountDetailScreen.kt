@@ -1,0 +1,160 @@
+package com.artur282.fin.ui.accounts
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.domain.Money
+import com.artur282.fin.ui.components.SenalCard
+import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
+import com.artur282.fin.ui.components.SenalKeyValueRow
+import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
+import com.artur282.fin.ui.components.SenalMoney
+import com.artur282.fin.ui.components.SenalPageHeader
+import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Positive
+import com.artur282.fin.ui.theme.SenalNumberLarge
+import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.Warning
+
+/**
+ * Offline account detail (S1): identity, local balance computed from the
+ * opening balance plus live Room transactions, and those transactions newest
+ * first. Nothing here calls the network.
+ */
+@Composable
+fun AccountDetailScreen(
+    viewModel: AccountDetailViewModel,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val account = state.account
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Spacer(Modifier.height(16.dp))
+        SenalPageHeader(
+            title = account?.name ?: "Account",
+            subtitle = "Offline account",
+            onBack = onBack,
+        )
+        Spacer(Modifier.height(16.dp))
+
+        if (account == null) {
+            SenalCard {
+                if (state.loading) {
+                    SenalLoading("Reading account")
+                } else {
+                    SenalEmptyState("Account not available")
+                    Spacer(Modifier.height(4.dp))
+                    SenalLabel("Run a sync to load this account on the device", color = Muted)
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        } else {
+            SenalCard {
+                SenalLabel("Local balance")
+                Spacer(Modifier.height(8.dp))
+                SenalMoney(
+                    text = Money.format(state.balanceMinor, account.currency),
+                    color = if (state.balanceMinor < 0) Signal else Ink,
+                    style = SenalNumberLarge,
+                )
+                Spacer(Modifier.height(4.dp))
+                SenalLabel("Opening balance plus live moves", color = Muted)
+                Spacer(Modifier.height(12.dp))
+                SenalDivider()
+                SenalKeyValueRow(label = "Type", value = account.type)
+                SenalDivider()
+                SenalKeyValueRow(label = "Institution", value = account.institution ?: "—")
+                SenalDivider()
+                SenalKeyValueRow(label = "Currency", value = account.currency)
+                SenalDivider()
+                SenalKeyValueRow(
+                    label = "Opening balance",
+                    value = Money.format(account.openingBalanceMinor, account.currency),
+                )
+                if (account.archivedAt != null) {
+                    Spacer(Modifier.height(8.dp))
+                    SenalLabel("Archived account", color = Warning)
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            SenalCard {
+                SenalSectionTitle("Transactions")
+                Spacer(Modifier.height(4.dp))
+                SenalDivider()
+                if (state.moves.isEmpty()) {
+                    SenalEmptyState("No moves on this account")
+                } else {
+                    state.moves.forEachIndexed { index, move ->
+                        if (index > 0) SenalDivider()
+                        AccountMoveRow(move)
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            SenalLabel("Local data · no network calls", color = Muted)
+            Spacer(Modifier.height(32.dp))
+        }
+    }
+}
+
+@Composable
+private fun AccountMoveRow(move: AccountMoveItem) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(
+                text = move.counterparty ?: move.description ?: "Move",
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink,
+            )
+            Spacer(Modifier.height(2.dp))
+            val details = buildList {
+                add(move.date)
+                move.categoryName?.let { add(it) }
+            }.joinToString(" · ")
+            SenalLabel(details, color = Muted)
+            when {
+                move.conflict -> {
+                    Spacer(Modifier.height(4.dp))
+                    SenalLabel("Conflict · resolve before editing", color = Signal)
+                }
+                move.pending -> {
+                    Spacer(Modifier.height(4.dp))
+                    SenalLabel("Pending sync", color = Warning)
+                }
+            }
+        }
+        SenalMoney(
+            text = Money.signed(move.amountMinor, move.currency),
+            color = if (move.amountMinor < 0) Signal else Positive,
+        )
+    }
+}

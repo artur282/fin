@@ -69,8 +69,13 @@ fun SenalPageHeader(
     modifier: Modifier = Modifier,
     onRefresh: (() -> Unit)? = null,
     refreshing: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     Column(modifier.fillMaxWidth()) {
+        if (onBack != null) {
+            SenalMicroButton(text = "Back", onClick = onBack)
+            Spacer(Modifier.height(10.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
