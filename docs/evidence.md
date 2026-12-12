@@ -1,8 +1,8 @@
 # Measured evidence
 
 This page records what was measured, when and how. No number here is a target,
-an estimate or marketing copy. Code snapshot: commit `212051c` (plus the docs and
-screenshots in this commit).
+an estimate or marketing copy. Code snapshot: commit `6636779` (later commits add
+docs and CI fixes only).
 
 ## Tests and CI
 
@@ -12,10 +12,26 @@ screenshots in this commit).
 | API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
 | Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
-| CI | success, 5/5 jobs | [run 48805662322](https://github.com/artur282/fin/actions/runs/48805662322) |
+| Android JVM tests | 11 passed (Money 7, BaseUrl 4) | `make android-check` on 2026-12-11 |
+| CI | success, 6/6 jobs | [run 48927130196](https://github.com/artur282/fin/actions/runs/48927130196) |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
-| OpenAPI paths | 41 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |
+| OpenAPI paths | 42 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |
 | Migration head | `a8e2901cb0b8` | `uv run alembic heads` |
+
+## Android
+
+| Metric | Value | How measured |
+|---|---|---|
+| Build | 1m33s, first full run | `./gradlew :app:assembleDebug` |
+| APK | 15,511,816 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
+| SHA-256 | `167ef2abb58938be80d87f7a4136c1798afea6d3007d490335a2149a22ac1c8e` | `sha256sum` |
+| JVM tests | 11 passed (Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
+| SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
+| Runtime | not verified | `adb devices` was empty; no emulator or device install |
+
+The Android client is a first scaffold: login, encrypted tokens, a single 401
+refresh, read-only Home and Reports, and Settings. It has no Room, WorkManager or
+offline outbox yet; those belong to the rest of issue #16.
 
 ## Demo
 
