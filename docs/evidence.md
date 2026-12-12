@@ -12,7 +12,7 @@ and its instrumented tests are part of it).
 | API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
 | Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
-| Android JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `make android-check` on 2026-12-12 |
+| Android JVM tests | 51 passed (34 existing + Semver 4, Release 5, Sha256Sums 5, ReleaseClient 3) | `make android-check` on 2026-12-12 |
 | Android instrumented tests | 2 passed (Room v1→v2 migration + sync-error persistence) | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | CI | success, 6/6 jobs | [run 48966787089](https://github.com/artur282/fin/actions/runs/48966787089) (65e83a8; the migration commit is newer) |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
@@ -24,10 +24,12 @@ and its instrumented tests are part of it).
 | Metric | Value | How measured |
 |---|---|---|
 | Build | 1m8s, migration slice | `./gradlew :app:assembleDebug :app:testDebugUnitTest` |
-| APK | 16,277,891 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
-| SHA-256 | `4b97326313a9278b0c377d566ff50a45fbabf7d4d5dfd2e6e1779d921ea4af14` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
+| APK | 16,753,696 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
+| SHA-256 | `3d1049cb0afa1be0ada71d3788e06eebffbca7ee1ca1a8302b1b3bffc0d3b38f` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
 | JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
 | Instrumented tests | 2 passed | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
+| Updater | 17 new JVM tests | GitHub latest release, semver, APK/SHA256SUMS selection and SHA-256 verification |
+| Update channel | GitHub latest release (`artur282/fin`) | APK + SHA256SUMS; installer prompt; same signing key and unknown-sources; no on-device E2E |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
 | Room | v2; schemas 1.json 22,196 B / 2.json 22,347 B; `lastError` persisted | `app/schemas/`; `MIGRATION_1_2` |
@@ -37,7 +39,9 @@ The Android client is now offline-capable for Moves: Room mirrors the six sync
 entities, the outbox coalesces offline create/edit/delete, WorkManager syncs with
 a network constraint and the UI exposes pending and conflict states. Home and
 Reports remain online-only; a physical device is the only remaining verification.
-The Room v1→v2 migration persists the last sync error and is covered by 2
+The GitHub-release updater checks the latest APK, verifies checksum and opens the
+installer; over-install requires the same signing key and unknown-sources permission,
+and that flow was not exercised on a device. The Room v1→v2 migration persists the last sync error and is covered by 2
 instrumented tests. Runtime is verified on the `lite_phone_37` emulator (login,
 Home, account detail, Moves, move detail + Edit/Delete, offline create/sync,
 Reports, Settings and WorkManager); the conflict UI is covered by the 8

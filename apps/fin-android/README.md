@@ -195,3 +195,20 @@ app/src/test/java/com/artur282/fin/
 - Transient network failures leave the outbox and the cursor untouched and surface
   as `Offline`; a manual sync shows it and the worker returns `Result.retry()`.
   A non-retryable failure returns `Result.failure()` with the state preserved.
+
+## Automatic updates (GitHub releases)
+
+On app start and from Settings > Updates, the app checks the latest public GitHub
+release of `artur282/fin`. It compares `vX.Y.Z` with `BuildConfig.VERSION_NAME`,
+downloads the `.apk` plus `SHA256SUMS` into `cache/updates`, verifies SHA-256 and
+opens the system installer through a FileProvider. The install is never silent:
+Android requires the user to allow unknown sources (`REQUEST_INSTALL_PACKAGES` /
+`canRequestPackageInstalls()`).
+
+- Over-install requires the release APK to be signed with the same key as the
+  installed app. The current CI APK is debug-signed, so a stable release keystore
+  is required for production updates.
+- The unauthenticated GitHub API allows 60 requests/hour; a 403 is shown in
+  Settings.
+- The FileProvider -> installer -> unknown-sources flow has not been exercised on
+  a device.

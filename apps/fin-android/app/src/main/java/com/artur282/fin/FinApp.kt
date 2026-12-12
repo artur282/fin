@@ -11,6 +11,7 @@ import com.artur282.fin.data.db.LocalStore
 import com.artur282.fin.data.sync.SyncEngine
 import com.artur282.fin.data.sync.SyncGate
 import com.artur282.fin.data.sync.SyncScheduler
+import com.artur282.fin.data.update.UpdateManager
 
 /**
  * Hand-rolled composition root. A scaffold this small does not justify a DI
@@ -30,6 +31,7 @@ class AppContainer(context: Context) {
     val syncEngine: SyncEngine = SyncEngine(api, localStore, syncGate)
     val movesRepository: MovesRepository = MovesRepository(localStore, syncGate)
     val syncScheduler: SyncScheduler = SyncScheduler(appContext)
+    val updateManager: UpdateManager = UpdateManager(appContext)
 
     val session: SessionRepository = SessionRepository(
         tokenStore = tokenStore,
@@ -58,5 +60,7 @@ class FinApp : Application() {
         if (container.tokenStore.hasSession()) {
             container.syncScheduler.onAppStart()
         }
+        // Public GitHub release feed: no session required.
+        container.updateManager.checkOnStart()
     }
 }

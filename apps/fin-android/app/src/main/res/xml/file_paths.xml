@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only the verified update APK is shared, and only through a grant URI. -->
+<paths>
+    <cache-path name="updates" path="updates/" />
+</paths>

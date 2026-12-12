@@ -34,7 +34,7 @@ Sign in with `demo@example.com` / `demo-password-123`. Follow the tour in
 | Sync | `apps/fin-api/src/fin_api/routes/sync.py`, `mutations.py`, `tests/test_sync.py` | `mutation_id` idempotency, `base_version` conflicts, monotonic `seq`, two-client proof |
 | Writes | `apps/fin-api/src/fin_api/mutations.py` | One write path for REST and sync; one change row per mutation; a per-user advisory lock makes seq order equal commit order |
 | Data ownership | `apps/fin-api/src/fin_api/routes/data.py`, `apps/fin-web/src/pages/SettingsPage.tsx` | Export excludes tokens and secrets; delete needs the password plus DELETE and cascades |
-| Android | `apps/fin-android/app/src/main/java/com/artur282/fin`, `app/src/androidTest/.../MigrationTest.kt` | Room mirror, outbox, WorkManager sync, account/move detail, explicit conflicts and a v1→v2 migration with instrumented tests; Home/Reports online; emulator runtime verified, physical device pending |
+| Android | `apps/fin-android/app/src/main/java/com/artur282/fin`, `app/src/androidTest/.../MigrationTest.kt` | Room mirror, outbox, WorkManager sync, account/move detail, explicit conflicts, a v1→v2 migration with instrumented tests and a GitHub-release APK updater; Home/Reports online; emulator runtime verified, physical device/install flow pending |
 | Desktop | `apps/fin-desktop`, `src-tauri/src/updater.rs` | Tauri 2 shell wrapping the fin-web build + GitHub-release updater (AppImage, SHA256SUMS, unsigned); API wiring/offline outbox/conflict UI pending |
 | Imports | `apps/fin-api/src/fin_api/services/csv_import.py`, `pdf_import.py`, `routes/imports.py` | Preview/commit share rules, duplicate detection, idempotent re-commit |
 | AI | `apps/fin-api/src/fin_api/crypto.py`, `services/ai_gateway.py` | AES-256-GCM, AAD `user_id\|provider`, keys never returned or logged, citations validated |
@@ -46,7 +46,7 @@ has 42 paths at the recorded commit.
 ## 4. Check the evidence (1 minute)
 
 - `make check` must be green: 60 py-core + 191 API + 78 CLI + 80 web tests;
-  `make android-check` adds 34 JVM tests; the emulator run adds 2 instrumented Room migration/persistence tests.
+  `make android-check` adds 51 JVM tests; the emulator run adds 2 instrumented Room migration/persistence tests.
 - CI run [48927130196](https://github.com/artur282/fin/actions/runs/48927130196)
   is the last recorded full run (6/6 jobs).
 - The screenshots in [`docs/screenshots/`](screenshots/) are real seeded data,
@@ -64,7 +64,7 @@ has 42 paths at the recorded commit.
   login, CRUD, export, Secure cookie and backup/restore) but has not been deployed
   to a real VPS or Cloudflare Tunnel. The Cloudflare account has no zones/tunnels.
   Do not read the deploy docs as a uptime claim; see `docs/deploy-local.md`.
-- **Desktop and Android.** Desktop is a Tauri 2 shell wrapping the web build with auto-update from GitHub releases (AppImage + SHA256SUMS, unsigned; happy path not E2E). It builds against the Flatpak GNOME SDK WebKitGTK but has no API wiring, offline outbox or conflict UI yet, and running it needs the SDK WebKit helper path. Android is offline-capable: Room, outbox, WorkManager, offline Moves, account/move detail, conflicts and a v1→v2 migration with 34 JVM + 2 instrumented tests; Home/Reports are online-only and a physical device is the only remaining verification.
+- **Desktop and Android.** Desktop is a Tauri 2 shell wrapping the web build with auto-update from GitHub releases (AppImage + SHA256SUMS, unsigned; happy path not E2E). It builds against the Flatpak GNOME SDK WebKitGTK but has no API wiring, offline outbox or conflict UI yet, and running it needs the SDK WebKit helper path. Android is offline-capable: Room, outbox, WorkManager, offline Moves, account/move detail, conflicts, a v1→v2 migration and a GitHub-release APK updater with 51 JVM + 2 instrumented tests; the installer requires the same signing key and unknown-sources permission, Home/Reports are online-only and a physical device is the only remaining verification.
 - **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because
   v1 has no OCR.

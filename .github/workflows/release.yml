@@ -69,9 +69,35 @@ jobs:
             apps/fin-desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             apps/fin-desktop/src-tauri/target/release/bundle/appimage/SHA256SUMS
 
+  android:
+    name: Build Android APK
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/fin-android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-37.0" "build-tools;36.0.0"
+      - name: Build debug APK
+        run: ./gradlew --no-daemon :app:assembleDebug
+      - name: Checksums
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk fin-android.apk
+          sha256sum fin-android.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fin-android-apk
+          path: |
+            apps/fin-android/fin-android.apk
+            apps/fin-android/SHA256SUMS
   publish:
     name: Publish GitHub release
-    needs: [build, desktop]
+    needs: [build, desktop, android]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -82,10 +108,14 @@ jobs:
         with:
           name: fin-desktop-appimage
           path: dist/desktop
+      - uses: actions/download-artifact@v4
+        with:
+          name: fin-android-apk
+          path: dist/android
       - name: Merge checksums
         run: |
           mv dist/SHA256SUMS dist/py-core-SHA256SUMS
-          cat dist/py-core-SHA256SUMS dist/desktop/SHA256SUMS > dist/SHA256SUMS
+          cat dist/py-core-SHA256SUMS dist/desktop/SHA256SUMS dist/android/SHA256SUMS > dist/SHA256SUMS
           rm dist/py-core-SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
@@ -94,4 +124,5 @@ jobs:
             dist/*.tar.gz
             dist/SHA256SUMS
             dist/desktop/*.AppImage
+            dist/android/*.apk
           generate_release_notes: true

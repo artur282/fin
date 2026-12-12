@@ -19,7 +19,6 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artur282.fin.AppContainer
-import com.artur282.fin.BuildConfig
 import com.artur282.fin.data.SessionState
 import com.artur282.fin.ui.accounts.AccountDetailScreen
 import com.artur282.fin.ui.accounts.AccountDetailViewModel
@@ -140,9 +139,9 @@ private fun MainShell(container: AppContainer) {
                     FinTab.SETTINGS -> SettingsScreen(
                         email = email,
                         baseUrl = baseUrl,
-                        versionName = BuildConfig.VERSION_NAME,
                         onSignOut = { container.session.signOut() },
                         syncStatus = syncStatus,
+                        updates = container.updateManager,
                     )
                 }
             }
