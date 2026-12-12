@@ -48,4 +48,23 @@ helper processes (untested here, serve as a local smoke recipe):
       --library-path "$SDK/lib/x86_64-linux-gnu:$SDK/lib" \
       ./src-tauri/target/release/fin-desktop
 
-A bundled package (AppImage/flatpak) is deferred to the packaging slice.
+## Automatic updates (GitHub releases)
+
+On startup, an AppImage build checks the latest published GitHub release of
+`artur282/fin` (`FIN_DESKTOP_UPDATE_REPO` can override; `FIN_DESKTOP_UPDATE_URL`
+accepts a full latest-release API URL). It compares the release tag `vX.Y.Z`
+with the running binary's Cargo version, downloads the `.AppImage` asset and
+`SHA256SUMS`, verifies SHA-256, writes a temp file next to the running AppImage,
+chmods 0755 and renames it over atomically. The new version starts on the next
+launch. Failures leave the current AppImage untouched and log to stderr.
+
+- Requires running from an AppImage (`APPIMAGE`); dev/binary builds skip.
+- `FIN_DESKTOP_AUTO_UPDATE=0` disables the check.
+- Updates are checksum-verified, not signed: the release `SHA256SUMS` is fetched
+  over HTTPS from GitHub; a compromised GitHub account could replace both.
+- The release workflow builds the AppImage and `SHA256SUMS` on `v*` tags and
+  attaches them to the GitHub release.
+- The happy download -> verify -> rename path is not exercised end to end in CI.
+
+A bundled AppImage is produced by `npm run build`; `--no-bundle` is for local
+binary builds.

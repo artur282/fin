@@ -30,16 +30,68 @@ jobs:
           name: py-core-dist
           path: packages/py-core/dist/*
 
+  desktop:
+    name: Build desktop AppImage
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: apps/fin-desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: |
+            apps/fin-web/package-lock.json
+            apps/fin-desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev patchelf
+      - name: Install web dependencies
+        working-directory: apps/fin-web
+        run: npm ci
+      - name: Install desktop dependencies
+        run: npm ci
+      - name: Build AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: "1"
+        run: npx tauri build --bundles appimage
+      - name: Checksums
+        working-directory: apps/fin-desktop/src-tauri/target/release/bundle/appimage
+        run: sha256sum *.AppImage > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fin-desktop-appimage
+          path: |
+            apps/fin-desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            apps/fin-desktop/src-tauri/target/release/bundle/appimage/SHA256SUMS
+
   publish:
     name: Publish GitHub release
-    needs: build
+    needs: [build, desktop]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: py-core-dist
           path: dist
+      - uses: actions/download-artifact@v4
+        with:
+          name: fin-desktop-appimage
+          path: dist/desktop
+      - name: Merge checksums
+        run: |
+          mv dist/SHA256SUMS dist/py-core-SHA256SUMS
+          cat dist/py-core-SHA256SUMS dist/desktop/SHA256SUMS > dist/SHA256SUMS
+          rm dist/py-core-SHA256SUMS
       - uses: softprops/action-gh-release@v2
         with:
-          files: dist/*
+          files: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/SHA256SUMS
+            dist/desktop/*.AppImage
           generate_release_notes: true

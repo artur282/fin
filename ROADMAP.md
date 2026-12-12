@@ -25,7 +25,7 @@ Android has an offline-capable first slice.
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
 - [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts and a v1→v2 Room migration with instrumented tests (issue #16; physical-device verification pending).
-- [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build and building against the Flatpak GNOME SDK WebKitGTK (issue #15; API wiring, offline outbox and conflict UI pending).
+- [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build, GitHub-release auto-update (AppImage + SHA256SUMS) and the AppImage release workflow (issue #15; API wiring, offline outbox, conflict UI and signed packages pending).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance, Cloudflare Tunnel/DNS and a restore drill.
 
 ## Next

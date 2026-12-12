@@ -52,11 +52,16 @@ SyncEngine tests, not exercised on the emulator.
 | No-bundle build | 2m15s | `npx tauri build --no-bundle` |
 | Binary | 11.8 MB | `src-tauri/target/release/fin-desktop` |
 | Runtime | not verified | host lacks `/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess`; `WEBKIT_EXEC_PATH` recipe documented |
+| Updater | 10 unit tests | `cargo test` for semver, SHA256SUMS and release JSON |
+| Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; not signed; happy path not E2E |
 
-This is a shell: it loads the existing `apps/fin-web` build in a native window.
-API wiring (`VITE_API_URL` + CORS), the offline SQLite outbox and the conflict UI
-are pending for the rest of #15. The CI desktop job installs WebKitGTK dev
-packages and runs `npm run build:no-bundle`.
+This is a shell: it loads the existing `apps/fin-web` build in a native window
+and checks GitHub releases on startup when running as an AppImage. The happy
+download -> verify -> rename path was not exercised end to end, and updates are
+checksum-verified but unsigned. API wiring (`VITE_API_URL` + CORS), the offline
+SQLite outbox and the conflict UI are pending for the rest of #15. The release
+workflow builds the AppImage and `SHA256SUMS` on `v*` tags; the CI desktop job
+installs WebKitGTK dev packages and runs `npm run build:no-bundle`.
 
 ## Local Compose deployment
 

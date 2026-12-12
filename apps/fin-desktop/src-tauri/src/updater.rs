@@ -1,0 +1,552 @@
+//! Automatic update check for the Fin desktop shell.
+//!
+//! The check runs at most once per launch, in a background thread, against the
+//! public GitHub latest-release API. The running AppImage is replaced only when
+//! the release ships an `.AppImage` asset whose SHA-256 matches the
+//! `SHA256SUMS` asset. Every failure is logged to stderr and leaves the
+//! installed AppImage untouched.
+
+use std::fs::{self, File};
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
+use std::sync::Once;
+use std::time::Duration;
+
+use reqwest::blocking::Client;
+use semver::Version;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+const DEFAULT_REPO: &str = "artur282/fin";
+const USER_AGENT: &str = "fin-desktop-updater";
+const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS";
+const APPIMAGE_EXTENSION: &str = ".appimage";
+const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// One downloadable file attached to a GitHub release.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct ReleaseAsset {
+    pub(crate) name: String,
+    #[serde(default)]
+    pub(crate) browser_download_url: String,
+}
+
+/// The subset of the GitHub latest-release payload the updater relies on.
+#[derive(Debug, Clone, Deserialize)]
+pub(crate) struct Release {
+    pub(crate) tag_name: String,
+    #[serde(default)]
+    pub(crate) html_url: String,
+    #[serde(default)]
+    pub(crate) draft: bool,
+    #[serde(default)]
+    pub(crate) prerelease: bool,
+    #[serde(default)]
+    pub(crate) assets: Vec<ReleaseAsset>,
+}
+
+static STARTED: Once = Once::new();
+
+/// Starts the update check once and returns immediately.
+///
+/// The network work happens on a detached thread, so the caller never blocks
+/// the UI. Later calls in the same process are ignored.
+pub fn spawn_background_update_check() {
+    STARTED.call_once(|| {
+        if !auto_update_enabled(env_value("FIN_DESKTOP_AUTO_UPDATE").as_deref()) {
+            eprintln!("[updater] update check disabled by FIN_DESKTOP_AUTO_UPDATE=0");
+            return;
+        }
+
+        let Some(appimage) = env_value("APPIMAGE").map(PathBuf::from) else {
+            eprintln!("[updater] not running as AppImage; update skipped");
+            return;
+        };
+
+        let url = resolve_release_url(
+            env_value("FIN_DESKTOP_UPDATE_URL").as_deref(),
+            env_value("FIN_DESKTOP_UPDATE_REPO").as_deref(),
+        );
+
+        let thread = std::thread::Builder::new()
+            .name("fin-desktop-updater".to_string())
+            .spawn(move || {
+                if let Err(error) = check_and_install(&url, &appimage) {
+                    eprintln!("[updater] update check failed: {error}");
+                }
+            });
+
+        if let Err(error) = thread {
+            eprintln!("[updater] cannot start the update thread: {error}");
+        }
+    });
+}
+
+/// Reports whether the opt-out switch allows an update check.
+pub(crate) fn auto_update_enabled(value: Option<&str>) -> bool {
+    !matches!(value.map(str::trim), Some("0"))
+}
+
+/// Resolves the release endpoint from the explicit override, then the repo.
+pub(crate) fn resolve_release_url(override_url: Option<&str>, repo: Option<&str>) -> String {
+    if let Some(url) = override_url.map(str::trim).filter(|url| !url.is_empty()) {
+        return url.to_string();
+    }
+    let repo = repo
+        .map(str::trim)
+        .filter(|repo| !repo.is_empty())
+        .unwrap_or(DEFAULT_REPO)
+        .trim_end_matches('/');
+    format!("https://api.github.com/repos/{repo}/releases/latest")
+}
+
+/// Parses a GitHub release payload, rejecting drafts and prereleases.
+pub(crate) fn parse_release(body: &str) -> Result<Release, String> {
+    let release: Release =
+        serde_json::from_str(body).map_err(|error| format!("invalid release JSON: {error}"))?;
+    if release.tag_name.trim().is_empty() {
+        return Err("release JSON has no tag_name".to_string());
+    }
+    if release.draft {
+        return Err(format!("release {} is a draft; ignored", release.tag_name));
+    }
+    if release.prerelease {
+        return Err(format!(
+            "release {} is a prerelease; ignored",
+            release.tag_name
+        ));
+    }
+    Ok(release)
+}
+
+/// Parses a release tag such as `v1.2.3` into a semver version.
+pub(crate) fn parse_version(raw: &str) -> Result<Version, String> {
+    let trimmed = raw.trim();
+    let without_prefix = trimmed.strip_prefix(['v', 'V']).unwrap_or(trimmed);
+    Version::parse(without_prefix).map_err(|error| format!("invalid version {trimmed:?}: {error}"))
+}
+
+/// Reports whether `candidate` is strictly newer than `current`.
+pub(crate) fn is_newer(current: &str, candidate: &str) -> bool {
+    match (parse_version(current), parse_version(candidate)) {
+        (Ok(current), Ok(candidate)) => candidate > current,
+        _ => false,
+    }
+}
+
+/// Reports whether an asset name uses the AppImage extension.
+pub(crate) fn is_appimage_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(APPIMAGE_EXTENSION) && lower.len() > APPIMAGE_EXTENSION.len()
+}
+
+/// Finds the AppImage asset.
+pub(crate) fn appimage_asset(release: &Release) -> Option<&ReleaseAsset> {
+    release
+        .assets
+        .iter()
+        .find(|asset| is_appimage_name(&asset.name))
+}
+
+/// Finds the SHA256SUMS asset.
+pub(crate) fn checksums_asset(release: &Release) -> Option<&ReleaseAsset> {
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name.eq_ignore_ascii_case(CHECKSUMS_ASSET_NAME))
+}
+
+/// Reads the expected hash of `file_name` from a SHA256SUMS document.
+pub(crate) fn parse_sha256sums(sums: &str, file_name: &str) -> Option<String> {
+    let wanted = base_name(file_name);
+    sums.lines().find_map(|line| {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            return None;
+        }
+        let (hash, rest) = line.split_once(char::is_whitespace)?;
+        if !is_sha256_hex(hash) {
+            return None;
+        }
+        let listed = rest.trim_start();
+        let listed = listed.strip_prefix('*').unwrap_or(listed).trim();
+        (base_name(listed) == wanted).then(|| hash.to_ascii_lowercase())
+    })
+}
+
+fn base_name(value: &str) -> &str {
+    value.rsplit('/').next().unwrap_or(value)
+}
+
+fn is_sha256_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+/// Verifies the SHA-256 of a file against an expected hex digest.
+pub(crate) fn verify_sha256_file(path: &Path, expected: &str) -> Result<(), String> {
+    let actual = sha256_file(path)?;
+    let expected = expected.trim();
+    if actual.eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err(format!(
+            "checksum mismatch for {}: expected {expected}, got {actual}",
+            path.display()
+        ))
+    }
+}
+
+fn sha256_file(path: &Path) -> Result<String, String> {
+    let mut file =
+        File::open(path).map_err(|error| format!("cannot open {}: {error}", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buffer)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+    }
+    Ok(to_hex(&hasher.finalize()))
+}
+
+fn to_hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(hex, "{byte:02x}");
+    }
+    hex
+}
+
+fn env_value(key: &str) -> Option<String> {
+    std::env::var(key)
+        .ok()
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+}
+
+fn build_client() -> Result<Client, String> {
+    Client::builder()
+        .user_agent(USER_AGENT)
+        .timeout(HTTP_TIMEOUT)
+        .connect_timeout(Duration::from_secs(10))
+        .build()
+        .map_err(|error| format!("cannot build the HTTP client: {error}"))
+}
+
+fn check_and_install(url: &str, appimage: &Path) -> Result<(), String> {
+    let client = build_client()?;
+    eprintln!("[updater] checking {url}");
+    let body = fetch_text(&client, url)?;
+    let release = parse_release(&body)?;
+    if !is_newer(CURRENT_VERSION, &release.tag_name) {
+        eprintln!("[updater] no release newer than {CURRENT_VERSION}; nothing to do");
+        return Ok(());
+    }
+    let version = parse_version(&release.tag_name)?;
+    eprintln!(
+        "[updater] {version} is newer than {CURRENT_VERSION} ({}); updating",
+        release.html_url
+    );
+    install_release(&client, &release, appimage)?;
+    eprintln!("[updater] {version} installed; restart Fin to use it");
+    Ok(())
+}
+
+fn fetch_text(client: &Client, url: &str) -> Result<String, String> {
+    client
+        .get(url)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| describe_request_error(url, &error))?
+        .text()
+        .map_err(|error| format!("cannot read the response from {url}: {error}"))
+}
+
+/// Formats a request failure together with its underlying causes.
+///
+/// `reqwest` only shows "error sending request" in its own Display, which hides
+/// DNS, TLS and connection failures that a user needs to act on.
+fn describe_request_error(url: &str, error: &reqwest::Error) -> String {
+    use std::error::Error as _;
+    let mut message = format!("request to {url} failed: {error}");
+    let mut source = error.source();
+    while let Some(cause) = source {
+        message.push_str(&format!(": {cause}"));
+        source = cause.source();
+    }
+    message
+}
+
+fn install_release(client: &Client, release: &Release, appimage: &Path) -> Result<(), String> {
+    let file_name = appimage
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("cannot read the file name of {}", appimage.display()))?
+        .to_string();
+
+    let asset = appimage_asset(release)
+        .ok_or_else(|| format!("release {} has no .AppImage asset", release.tag_name))?;
+    let checksums = checksums_asset(release).ok_or_else(|| {
+        format!(
+            "release {} has no {CHECKSUMS_ASSET_NAME} asset",
+            release.tag_name
+        )
+    })?;
+
+    let sums = fetch_text(client, &checksums.browser_download_url)?;
+    let expected = parse_sha256sums(&sums, &file_name)
+        .ok_or_else(|| format!("{CHECKSUMS_ASSET_NAME} has no checksum for {file_name}"))?;
+
+    let directory = appimage
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let temporary = directory.join(format!(".{file_name}.update-{}.tmp", std::process::id()));
+
+    eprintln!("[updater] downloading {}", asset.name);
+    let installed = (|| -> Result<(), String> {
+        download_to(client, &asset.browser_download_url, &temporary)?;
+        verify_sha256_file(&temporary, &expected)?;
+        make_executable(&temporary)?;
+        fs::rename(&temporary, appimage)
+            .map_err(|error| format!("cannot replace {}: {error}", appimage.display()))
+    })();
+
+    if installed.is_err() {
+        if let Err(error) = fs::remove_file(&temporary) {
+            if error.kind() != io::ErrorKind::NotFound {
+                eprintln!(
+                    "[updater] cannot remove the temporary file {}: {error}",
+                    temporary.display()
+                );
+            }
+        }
+    }
+
+    installed
+}
+
+fn download_to(client: &Client, url: &str, destination: &Path) -> Result<(), String> {
+    let mut response = client
+        .get(url)
+        .send()
+        .and_then(reqwest::blocking::Response::error_for_status)
+        .map_err(|error| describe_request_error(url, &error))?;
+    let mut file = File::create(destination)
+        .map_err(|error| format!("cannot create {}: {error}", destination.display()))?;
+    io::copy(&mut response, &mut file)
+        .map_err(|error| format!("cannot write {}: {error}", destination.display()))?;
+    file.sync_all()
+        .map_err(|error| format!("cannot flush {}: {error}", destination.display()))
+}
+
+fn make_executable(path: &Path) -> Result<(), String> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = fs::metadata(path)
+            .map_err(|error| format!("cannot stat {}: {error}", path.display()))?
+            .permissions();
+        permissions.set_mode(0o755);
+        fs::set_permissions(path, permissions)
+            .map_err(|error| format!("cannot make {} executable: {error}", path.display()))?;
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const RELEASE_FIXTURE: &str = r#"{
+        "url": "https://api.github.com/repos/artur282/fin/releases/123",
+        "html_url": "https://github.com/artur282/fin/releases/tag/v0.2.0",
+        "tag_name": "v0.2.0",
+        "name": "Fin 0.2.0",
+        "draft": false,
+        "prerelease": false,
+        "assets": [
+            {
+                "name": "Fin_0.2.0_amd64.AppImage",
+                "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/Fin_0.2.0_amd64.AppImage"
+            },
+            {
+                "name": "SHA256SUMS",
+                "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/SHA256SUMS"
+            },
+            {
+                "name": "Fin_0.2.0_amd64.deb",
+                "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/Fin_0.2.0_amd64.deb"
+            }
+        ]
+    }"#;
+
+    const HASH_A: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const HASH_B: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
+    #[test]
+    fn only_newer_semver_tags_trigger_an_update() {
+        assert!(is_newer("0.1.0", "v0.2.0"));
+        assert!(is_newer("0.1.0", "v0.1.1"));
+        assert!(is_newer("0.1.0", "0.2.0"));
+        assert!(!is_newer("0.2.0", "v0.2.0"));
+        assert!(!is_newer("0.2.0", "v0.1.9"));
+        assert!(!is_newer("0.2.0", "not-a-version"));
+    }
+
+    #[test]
+    fn release_fixture_parses_tag_url_and_assets() {
+        let release = parse_release(RELEASE_FIXTURE).expect("fixture must parse");
+        assert_eq!(release.tag_name, "v0.2.0");
+        assert_eq!(
+            release.html_url,
+            "https://github.com/artur282/fin/releases/tag/v0.2.0"
+        );
+        assert_eq!(release.assets.len(), 3);
+        assert!(!release.draft);
+        assert!(!release.prerelease);
+
+        let appimage = appimage_asset(&release).expect("fixture has an AppImage");
+        assert_eq!(appimage.name, "Fin_0.2.0_amd64.AppImage");
+        let sums = checksums_asset(&release).expect("fixture has SHA256SUMS");
+        assert_eq!(sums.name, "SHA256SUMS");
+    }
+
+    #[test]
+    fn release_without_assets_parses_and_has_no_download_target() {
+        let body = r#"{"tag_name": "v0.3.0", "html_url": "https://example.test/release"}"#;
+        let release = parse_release(body).expect("release without assets must parse");
+        assert!(release.assets.is_empty());
+        assert!(appimage_asset(&release).is_none());
+        assert!(checksums_asset(&release).is_none());
+
+        let empty = r#"{"tag_name": "v0.3.0", "assets": []}"#;
+        let release = parse_release(empty).expect("empty assets must parse");
+        assert!(release.assets.is_empty());
+        assert!(appimage_asset(&release).is_none());
+    }
+
+    #[test]
+    fn draft_and_prerelease_releases_are_ignored() {
+        let draft = r#"{"tag_name": "v9.9.9", "draft": true, "assets": []}"#;
+        let error = parse_release(draft).expect_err("draft must be ignored");
+        assert!(error.contains("draft"), "unexpected error: {error}");
+
+        let prerelease = r#"{"tag_name": "v9.9.9", "prerelease": true, "assets": []}"#;
+        let error = parse_release(prerelease).expect_err("prerelease must be ignored");
+        assert!(error.contains("prerelease"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn sha256sums_file_parses_both_checksum_formats() {
+        let sums = format!("{HASH_A}  Fin_0.2.0_amd64.AppImage\n{HASH_B} *Fin_0.2.0_amd64.deb\n");
+        assert_eq!(
+            parse_sha256sums(&sums, "Fin_0.2.0_amd64.AppImage").as_deref(),
+            Some(HASH_A)
+        );
+        assert_eq!(
+            parse_sha256sums(&sums, "Fin_0.2.0_amd64.deb").as_deref(),
+            Some(HASH_B)
+        );
+
+        let uppercase = format!(
+            "{}  ./dist/Fin_0.2.0_amd64.AppImage\n",
+            HASH_A.to_uppercase()
+        );
+        assert_eq!(
+            parse_sha256sums(&uppercase, "Fin_0.2.0_amd64.AppImage").as_deref(),
+            Some(HASH_A)
+        );
+    }
+
+    #[test]
+    fn sha256sums_without_the_appimage_entry_returns_none() {
+        let other_release = format!("{HASH_B}  Fin_0.1.0_amd64.AppImage\n");
+        assert_eq!(
+            parse_sha256sums(&other_release, "Fin_0.2.0_amd64.AppImage"),
+            None
+        );
+        assert_eq!(parse_sha256sums("", "Fin.AppImage"), None);
+        assert_eq!(
+            parse_sha256sums("not-a-hash  Fin.AppImage\n", "Fin.AppImage"),
+            None
+        );
+        assert_eq!(
+            parse_sha256sums("abc123  Fin.AppImage\n", "Fin.AppImage"),
+            None
+        );
+    }
+
+    #[test]
+    fn auto_update_is_disabled_only_by_an_explicit_zero() {
+        assert!(!auto_update_enabled(Some("0")));
+        assert!(!auto_update_enabled(Some(" 0 ")));
+        assert!(auto_update_enabled(Some("1")));
+        assert!(auto_update_enabled(Some("")));
+        assert!(auto_update_enabled(None));
+    }
+
+    #[test]
+    fn appimage_assets_are_detected_by_extension_only() {
+        assert!(is_appimage_name("Fin_0.2.0_amd64.AppImage"));
+        assert!(is_appimage_name("fin.AppImage"));
+        assert!(!is_appimage_name("Fin_0.2.0_amd64.AppImage.sha256"));
+        assert!(!is_appimage_name("Fin_0.2.0_amd64.deb"));
+        assert!(!is_appimage_name("SHA256SUMS"));
+        assert!(!is_appimage_name("AppImage"));
+    }
+
+    #[test]
+    fn checksum_verification_accepts_the_matching_file_and_rejects_mismatch() {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "fin-updater-check-{}-{}.bin",
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::Relaxed)
+        ));
+        fs::write(&path, b"abc").expect("temporary file must be writable");
+
+        let accepted = verify_sha256_file(&path, HASH_A);
+        let rejected = verify_sha256_file(&path, HASH_B);
+        let _ = fs::remove_file(&path);
+
+        accepted.expect("sha256 of \"abc\" must match the known digest");
+        let error = rejected.expect_err("a wrong digest must be rejected");
+        assert!(
+            error.contains("checksum mismatch"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn release_url_prefers_the_override_then_the_repo() {
+        assert_eq!(
+            resolve_release_url(None, None),
+            "https://api.github.com/repos/artur282/fin/releases/latest"
+        );
+        assert_eq!(
+            resolve_release_url(None, Some("someone/other")),
+            "https://api.github.com/repos/someone/other/releases/latest"
+        );
+        assert_eq!(
+            resolve_release_url(Some("https://example.test/latest"), Some("someone/other")),
+            "https://example.test/latest"
+        );
+        assert_eq!(
+            resolve_release_url(Some("   "), None),
+            "https://api.github.com/repos/artur282/fin/releases/latest"
+        );
+    }
+}

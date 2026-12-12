@@ -178,6 +178,11 @@ jobs:
         run: npm ci --prefix ../fin-web
       - name: Install desktop dependencies
         run: npm ci
+      - name: Rust tests and lints
+        working-directory: apps/fin-desktop/src-tauri
+        run: |
+          cargo test
+          cargo clippy --all-targets -- -D warnings
       - name: Build desktop
         run: npm run build:no-bundle
 

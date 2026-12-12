@@ -67,7 +67,7 @@ The product rules are deliberately boring:
 **`apps/fin-desktop`** — Tauri 2 shell:
 
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
-- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, checksum-verified but unsigned); runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. The stack was locally smoke-tested end to end with Caddy internal TLS, migrations, register/login, CRUD, export, the Secure refresh cookie and backup/restore ([docs/deploy-local.md](docs/deploy-local.md)); a real VPS and Cloudflare Tunnel remain pending.
 
@@ -244,12 +244,11 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## Limitations
 
-- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop client are not built yet; Android is an offline-capable first slice.
+- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts are not built yet; desktop is a Tauri shell with GitHub-release auto-update and Android is an offline-capable first slice.
 - The 60-second demo is local and seeded; there is no hosted demo.
 - Android: offline Moves, account/move detail, Room mirror, outbox and WorkManager work and were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass on the emulator. Home/Reports are online-only; a physical device is the only remaining verification.
-- Desktop: the Tauri 2 shell builds and wraps the web UI, but has no API wiring, offline outbox or conflict UI yet; running it needs the SDK WebKit helper path.
+- Desktop: the Tauri 2 shell builds and wraps the web UI and auto-updates from GitHub releases (AppImage + `SHA256SUMS`, checksum-verified but unsigned, AppImage-only), but has no API wiring, offline outbox or conflict UI yet; running it needs the SDK WebKit helper path.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
-- No desktop (Tauri) client yet; the Android client covers login, offline Moves, account detail and move detail, and the sync API is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
 - Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
