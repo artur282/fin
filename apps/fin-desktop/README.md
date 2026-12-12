@@ -68,3 +68,13 @@ launch. Failures leave the current AppImage untouched and log to stderr.
 
 A bundled AppImage is produced by `npm run build`; `--no-bundle` is for local
 binary builds.
+
+## Self-hosted web origin
+
+Set `FIN_DESKTOP_WEB_URL=https://fin.example.com` to load a self-hosted Fin web
+origin instead of the bundled `apps/fin-web/dist`. Use the web origin served by
+Caddy (the one that proxies `/v1`), not the API port: page and API stay
+same-origin, so the access token and httpOnly refresh cookie work without CORS
+changes. Invalid URLs, non-http(s) URLs or URLs with embedded credentials are
+ignored and logged (scheme/host/port/path only). Unset or blank keeps the bundled
+build.

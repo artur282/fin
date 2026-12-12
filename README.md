@@ -67,7 +67,7 @@ The product rules are deliberately boring:
 **`apps/fin-desktop`** — Tauri 2 shell:
 
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
-- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, checksum-verified but unsigned); runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, checksum-verified but unsigned); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). Runtime helpers (`WEBKIT_EXEC_PATH`) and the offline outbox/conflict UI are pending (#27).
 
 **`deploy/fin`** — optional self-hosting stack: Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. Smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); permanent VPS/public DNS/TLS/Cloudflare Tunnel are out of scope.
 

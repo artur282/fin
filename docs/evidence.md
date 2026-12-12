@@ -57,6 +57,7 @@ SyncEngine tests, not exercised on the emulator.
 | Binary | 11.8 MB | `src-tauri/target/release/fin-desktop` |
 | Runtime | not verified | host lacks `/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess`; `WEBKIT_EXEC_PATH` recipe documented |
 | Updater | 10 unit tests | `cargo test` for semver, SHA256SUMS and release JSON |
+| Web origin | 6 tests | `FIN_DESKTOP_WEB_URL`; invalid URLs/credentials ignored, logs redacted; 16 Rust tests total |
 | Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; not signed; happy path not E2E |
 
 This is a shell: it loads the existing `apps/fin-web` build in a native window

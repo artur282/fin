@@ -2,11 +2,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod updater;
+mod web_url;
 
 fn main() {
     tauri::Builder::default()
-        .setup(|_app| {
+        .setup(|app| {
             updater::spawn_background_update_check();
+            web_url::apply_main_window_url(app);
             Ok(())
         })
         .run(tauri::generate_context!())
