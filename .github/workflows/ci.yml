@@ -155,11 +155,16 @@ jobs:
           "$SDKMGR" "platforms;android-37.0" "build-tools;36.0.0"
       - name: Build and test
         run: |
-          ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest || {
-            echo 'Retrying Gradle after a transient dependency resolution failure'
-            sleep 15
-            ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest
-          }
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            echo "Retrying Gradle after a transient dependency resolution failure (attempt $attempt)"
+            sleep $((attempt * 20))
+          done
 
   desktop:
     name: Fin desktop (Tauri build)
