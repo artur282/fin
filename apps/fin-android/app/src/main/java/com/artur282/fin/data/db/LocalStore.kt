@@ -118,6 +118,12 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     // --- flows for the UI -------------------------------------------------
 
     fun observeSyncState(): Flow<SyncStateEntity?> = syncState.observe()
+
+    /** Persists the last failure message (null clears it). Creates the cursor row if needed. */
+    suspend fun setLastSyncError(message: String?) {
+        ensureState()
+        syncState.setLastError(message)
+    }
     fun observePendingCount(): Flow<Int> = outbox.observePendingCount()
     fun observeConflicts(): Flow<List<OutboxMutationEntity>> = outbox.observeConflicts()
     fun observeTransactionOutbox(): Flow<List<OutboxMutationEntity>> =

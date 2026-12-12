@@ -140,4 +140,6 @@ data class SyncStateEntity(
     val bootstrapDone: Boolean = false,
     /** Stable per-install client UUID sent with every mutation. */
     val clientId: String,
+    /** Message of the last failed or offline run; null after a successful sync. */
+    val lastError: String? = null,
 )

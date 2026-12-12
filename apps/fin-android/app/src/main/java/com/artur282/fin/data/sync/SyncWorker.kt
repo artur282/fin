@@ -17,10 +17,19 @@ class SyncWorker @JvmOverloads constructor(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val syncRunner = runner
-            ?: (applicationContext as? FinApp)?.container?.syncEngine
-            ?: return Result.failure()
-        return when (syncRunner.sync()) {
+        val container = (applicationContext as? FinApp)?.container
+        val syncRunner = runner ?: container?.syncEngine ?: return Result.failure()
+        val result = syncRunner.sync()
+        // Persist the outcome next to the cursor so Settings can show the last
+        // failure after a restart; a success clears it.
+        container?.localStore?.setLastSyncError(
+            when (result) {
+                is SyncResult.Success -> null
+                is SyncResult.Offline -> result.message
+                is SyncResult.Failed -> result.message
+            },
+        )
+        return when (result) {
             is SyncResult.Success -> Result.success()
             is SyncResult.Offline -> Result.retry()
             is SyncResult.Failed -> Result.failure()

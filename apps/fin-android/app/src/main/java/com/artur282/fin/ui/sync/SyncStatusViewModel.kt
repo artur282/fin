@@ -39,6 +39,8 @@ data class SyncStatusUiState(
     val busy: Boolean = false,
     val message: String? = null,
     val error: String? = null,
+    /** Persisted in sync_state: survives process death, unlike [error]. */
+    val lastError: String? = null,
 )
 
 /**
@@ -73,6 +75,7 @@ class SyncStatusViewModel(
             busy = local.busy,
             message = local.message,
             error = local.error,
+            lastError = sync?.lastError,
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SyncStatusUiState())
 
@@ -82,23 +85,30 @@ class SyncStatusViewModel(
             transient.update { it.copy(busy = true, message = null, error = null) }
             try {
                 when (val result = engine.sync()) {
-                    is SyncResult.Success -> transient.update {
-                        it.copy(
-                            busy = false,
-                            message = "Synced: ${result.pushed} pushed, ${result.pulled} pulled",
-                        )
+                    is SyncResult.Success -> {
+                        persistError(null)
+                        transient.update {
+                            it.copy(
+                                busy = false,
+                                message = "Synced: ${result.pushed} pushed, ${result.pulled} pulled",
+                            )
+                        }
                     }
-                    is SyncResult.Offline -> transient.update {
-                        it.copy(busy = false, error = result.message)
+                    is SyncResult.Offline -> {
+                        persistError(result.message)
+                        transient.update { it.copy(busy = false, error = result.message) }
                     }
-                    is SyncResult.Failed -> transient.update {
-                        it.copy(busy = false, error = result.message)
+                    is SyncResult.Failed -> {
+                        persistError(result.message)
+                        transient.update { it.copy(busy = false, error = result.message) }
                     }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                transient.update { it.copy(busy = false, error = e.message ?: "Sync failed") }
+                val message = e.message ?: "Sync failed"
+                persistError(message)
+                transient.update { it.copy(busy = false, error = message) }
             }
         }
     }
@@ -134,6 +144,17 @@ class SyncStatusViewModel(
 
     fun clearMessage() {
         transient.update { it.copy(message = null, error = null) }
+    }
+
+    /** The transient state already shows the message; a failed write must not hide it. */
+    private suspend fun persistError(message: String?) {
+        try {
+            store.setLastSyncError(message)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Settings still shows the transient error from this run.
+        }
     }
 
     companion object {

@@ -98,7 +98,9 @@ fun SettingsScreen(
                 value = sync.conflicts.size.toString(),
                 valueColor = if (sync.conflicts.isEmpty()) Ink else Signal,
             )
-            sync.error?.let { message ->
+            // The persisted error outlives the process; a fresh transient
+            // message from this session wins so it is never shown twice.
+            (sync.error ?: sync.lastError)?.let { message ->
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = message,

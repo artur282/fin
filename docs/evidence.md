@@ -1,8 +1,8 @@
 # Measured evidence
 
 This page records what was measured, when and how. No number here is a target,
-an estimate or marketing copy. Code snapshot: commit `6636779` (later commits add
-docs and CI fixes only).
+an estimate or marketing copy. Code snapshot: this commit (the Android v2 migration
+and its instrumented tests are part of it).
 
 ## Tests and CI
 
@@ -13,7 +13,8 @@ docs and CI fixes only).
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
 | Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
 | Android JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `make android-check` on 2026-12-12 |
-| CI | success, 6/6 jobs | [run 48927130196](https://github.com/artur282/fin/actions/runs/48927130196) |
+| Android instrumented tests | 2 passed (Room v1→v2 migration + sync-error persistence) | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
+| CI | success, 6/6 jobs | [run 48966787089](https://github.com/artur282/fin/actions/runs/48966787089) (65e83a8; the migration commit is newer) |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
 | OpenAPI paths | 42 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |
 | Migration head | `a8e2901cb0b8` | `uv run alembic heads` |
@@ -22,22 +23,25 @@ docs and CI fixes only).
 
 | Metric | Value | How measured |
 |---|---|---|
-| Build | 32 s fresh rerun; 1m33s first full build | `./gradlew --no-daemon :app:testDebugUnitTest --rerun-tasks :app:assembleDebug` |
-| APK | 16,331,675 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
-| SHA-256 | `f22a73c4ba0a715f75d2422daffe4274ec99bd6cdb7e7923616645a215952fc1` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
+| Build | 1m8s, migration slice | `./gradlew :app:assembleDebug :app:testDebugUnitTest` |
+| APK | 16,277,891 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
+| SHA-256 | `4b97326313a9278b0c377d566ff50a45fbabf7d4d5dfd2e6e1779d921ea4af14` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
 | JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
+| Instrumented tests | 2 passed | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
+| Room | v2; schemas 1.json 22,196 B / 2.json 22,347 B; `lastError` persisted | `app/schemas/`; `MIGRATION_1_2` |
 | Runtime | verified on emulator | `lite_phone_37` (API 37, x86_64, KVM) via `adb reverse`: login, Home, account detail, Moves, move detail + Edit/Delete, offline create, Sync Now push/pull, Reports, Settings, WorkManager scheduled; no physical device |
 
 The Android client is now offline-capable for Moves: Room mirrors the six sync
 entities, the outbox coalesces offline create/edit/delete, WorkManager syncs with
 a network constraint and the UI exposes pending and conflict states. Home and
-Reports remain online-only; a physical device and a Room migration test are
-pending. Runtime is verified on the `lite_phone_37` emulator (login, Home, account
-detail, Moves, move detail + Edit/Delete, offline create/sync, Reports, Settings
-and WorkManager); the conflict UI is covered by the 8 SyncEngine tests, not
-exercised on the emulator.
+Reports remain online-only; a physical device is the only remaining verification.
+The Room v1→v2 migration persists the last sync error and is covered by 2
+instrumented tests. Runtime is verified on the `lite_phone_37` emulator (login,
+Home, account detail, Moves, move detail + Edit/Delete, offline create/sync,
+Reports, Settings and WorkManager); the conflict UI is covered by the 8
+SyncEngine tests, not exercised on the emulator.
 
 ## Demo
 

@@ -207,6 +207,9 @@ interface SyncStateDao {
     @Query("UPDATE sync_state SET lastSyncAt = :at WHERE id = 1")
     suspend fun setLastSyncAt(at: String)
 
+    @Query("UPDATE sync_state SET lastError = :message WHERE id = 1")
+    suspend fun setLastError(message: String?)
+
     @Query("DELETE FROM sync_state")
     suspend fun deleteAll()
 }
