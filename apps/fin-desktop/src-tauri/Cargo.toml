@@ -3,11 +3,17 @@ name = "fin-desktop"
 version = "0.1.0"
 description = "Fin desktop shell: a Tauri 2 window around the fin-web build"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.89.0"
 publish = false
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
+
+[lib]
+# Native local store (SQLite mirror, outbox and sync cursor). A library target
+# keeps the store testable on its own while main.rs only owns the Tauri shell.
+name = "fin_desktop_local"
+path = "src/local/mod.rs"
 
 [dependencies]
 tauri = { version = "2", features = [] }
@@ -16,6 +22,8 @@ serde_json = "1"
 semver = "1"
 sha2 = "0.10"
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+rusqlite = { version = "0.44", default-features = false, features = ["bundled"] }
+uuid = { version = "1", features = ["v7"] }
 
 # No tray-icon / appindicator / rsvg features: this shell has no tray and
 # the Flatpak GNOME SDK sysroot used for WebKitGTK does not ship libappindicator.

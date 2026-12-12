@@ -78,3 +78,12 @@ same-origin, so the access token and httpOnly refresh cookie work without CORS
 changes. Invalid URLs, non-http(s) URLs or URLs with embedded credentials are
 ignored and logged (scheme/host/port/path only). Unset or blank keeps the bundled
 build.
+
+## Offline local store
+
+The Rust side now has a native SQLite foundation under `src-tauri/src/local/`:
+six entity mirrors plus `outbox_mutations` and `sync_state`, WAL, foreign keys,
+stable mutation IDs, outbox coalescing, tombstones and a transactional pull-batch
+apply with a version guard. It is covered by 18 tests (`cargo test --lib`) and is
+not wired to the UI or the sync worker yet; the next slice adds sync scheduling
+and the conflict UI.

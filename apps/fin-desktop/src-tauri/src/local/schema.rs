@@ -1,0 +1,158 @@
+//! Versioned DDL for the local mirror.
+//!
+//! Every migration is applied once, in order, inside its own transaction and
+//! recorded in `schema_migrations`. Tables are `STRICT`, so SQLite rejects a
+//! value whose type does not match the column and a mirror cannot silently
+//! drift into text money or blob dates.
+
+pub(crate) struct Migration {
+    pub(crate) version: u32,
+    pub(crate) sql: &'static str,
+}
+
+pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
+    version: 1,
+    sql: MIGRATION_1,
+}];
+
+const MIGRATION_1: &str = r#"
+CREATE TABLE accounts (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    type TEXT NOT NULL,
+    currency TEXT NOT NULL CHECK (length(currency) = 3),
+    institution TEXT,
+    opening_balance_minor INTEGER NOT NULL DEFAULT 0,
+    archived_at TEXT,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_accounts_deleted_at ON accounts(deleted_at);
+CREATE INDEX ix_accounts_name ON accounts(name, id);
+
+CREATE TABLE categories (
+    id TEXT PRIMARY KEY NOT NULL,
+    parent_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'expense'
+        CHECK (kind IN ('income', 'expense', 'transfer')),
+    color TEXT,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_categories_parent_id ON categories(parent_id);
+CREATE INDEX ix_categories_deleted_at ON categories(deleted_at);
+
+CREATE TABLE transactions (
+    id TEXT PRIMARY KEY NOT NULL,
+    account_id TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL CHECK (amount_minor <> 0),
+    currency TEXT NOT NULL CHECK (length(currency) = 3),
+    counterparty TEXT,
+    description TEXT,
+    category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+    notes TEXT,
+    source TEXT NOT NULL DEFAULT 'manual',
+    external_id TEXT,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_transactions_deleted_at
+    ON transactions(deleted_at, date DESC, id);
+CREATE INDEX ix_transactions_account_id
+    ON transactions(account_id, date DESC, id);
+CREATE INDEX ix_transactions_category_id
+    ON transactions(category_id, date DESC, id);
+CREATE UNIQUE INDEX ux_transactions_external_id
+    ON transactions(account_id, external_id)
+    WHERE external_id IS NOT NULL AND deleted_at IS NULL;
+
+CREATE TABLE subscriptions (
+    id TEXT PRIMARY KEY NOT NULL,
+    merchant TEXT NOT NULL,
+    amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+    currency TEXT NOT NULL CHECK (length(currency) = 3),
+    cadence TEXT NOT NULL DEFAULT 'monthly'
+        CHECK (cadence IN ('weekly', 'monthly', 'quarterly', 'yearly')),
+    next_renewal TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'detected'
+        CHECK (status IN ('detected', 'confirmed', 'ignored', 'cancelled')),
+    confidence INTEGER NOT NULL DEFAULT 50
+        CHECK (confidence >= 0 AND confidence <= 100),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_subscriptions_deleted_at
+    ON subscriptions(deleted_at, next_renewal, id);
+
+CREATE TABLE budgets (
+    id TEXT PRIMARY KEY NOT NULL,
+    category_id TEXT REFERENCES categories(id) ON DELETE SET NULL,
+    period TEXT NOT NULL DEFAULT 'month'
+        CHECK (period IN ('month', 'quarter', 'year')),
+    amount_minor INTEGER NOT NULL CHECK (amount_minor > 0),
+    currency TEXT NOT NULL CHECK (length(currency) = 3),
+    rollover INTEGER NOT NULL DEFAULT 0 CHECK (rollover IN (0, 1)),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_budgets_deleted_at ON budgets(deleted_at, period, id);
+
+CREATE TABLE goals (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    target_minor INTEGER NOT NULL CHECK (target_minor > 0),
+    currency TEXT NOT NULL CHECK (length(currency) = 3),
+    target_date TEXT NOT NULL,
+    account_id TEXT REFERENCES accounts(id) ON DELETE SET NULL,
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT
+) STRICT;
+
+CREATE INDEX ix_goals_deleted_at ON goals(deleted_at, target_date, id);
+
+CREATE TABLE outbox_mutations (
+    mutation_id TEXT PRIMARY KEY NOT NULL,
+    entity TEXT NOT NULL
+        CHECK (entity IN ('account', 'category', 'transaction',
+                          'subscription', 'budget', 'goal')),
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('create', 'update', 'delete')),
+    base_version INTEGER NOT NULL CHECK (base_version >= 0),
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (entity, entity_id)
+) STRICT;
+
+CREATE INDEX ix_outbox_mutations_created
+    ON outbox_mutations(created_at, mutation_id);
+CREATE INDEX ix_outbox_mutations_entity_id ON outbox_mutations(entity_id);
+
+CREATE TABLE sync_state (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    last_seq INTEGER NOT NULL DEFAULT 0 CHECK (last_seq >= 0),
+    updated_at TEXT NOT NULL
+) STRICT;
+
+INSERT INTO sync_state (id, last_seq, updated_at)
+VALUES (1, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+"#;
