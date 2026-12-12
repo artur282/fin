@@ -80,7 +80,7 @@ impl LocalStore {
     }
 }
 
-fn apply_change(conn: &Connection, change: &RemoteChange, now: &str) -> Result<bool> {
+pub(crate) fn apply_change(conn: &Connection, change: &RemoteChange, now: &str) -> Result<bool> {
     if change.seq < 0 {
         return Err(StoreError::InvalidPayload(format!(
             "seq must not be negative, got {}",

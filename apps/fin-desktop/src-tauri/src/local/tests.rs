@@ -10,10 +10,14 @@ use uuid::Uuid;
 
 use super::*;
 
+mod http_client;
+mod sync_engine;
+
 const ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000001";
 const OTHER_ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000002";
 const CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000003";
 const TRANSACTION_ID: &str = "0194f0a0-0000-7000-8000-000000000004";
+const CHILD_CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000005";
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -64,6 +68,20 @@ fn category_payload(name: &str) -> Value {
     json!({
         "id": CATEGORY_ID,
         "parent_id": null,
+        "name": name,
+        "kind": "expense",
+        "color": null,
+        "version": 1,
+        "created_at": "2026-12-01T00:00:00.000Z",
+        "updated_at": "2026-12-01T00:00:00.000Z",
+        "deleted_at": null
+    })
+}
+
+fn category_row(id: &str, parent_id: Option<&str>, name: &str) -> Value {
+    json!({
+        "id": id,
+        "parent_id": parent_id,
         "name": name,
         "kind": "expense",
         "color": null,
@@ -139,6 +157,7 @@ fn opening_a_database_creates_the_versioned_mirror_schema() {
             "accounts",
             "budgets",
             "categories",
+            "conflicts",
             "goals",
             "outbox_mutations",
             "schema_migrations",
@@ -196,7 +215,7 @@ fn reopening_does_not_reapply_migrations_or_reset_the_cursor() {
             row.get(0)
         })
         .expect("migration rows");
-    assert_eq!(migrations, 1);
+    assert_eq!(migrations, i64::from(SCHEMA_VERSION));
     let states: i64 = conn
         .query_row("SELECT COUNT(*) FROM sync_state", [], |row| row.get(0))
         .expect("cursor rows");
@@ -222,7 +241,7 @@ fn a_newer_schema_version_is_rejected() {
             error,
             StoreError::SchemaTooNew {
                 found: 99,
-                supported: 1
+                supported: SCHEMA_VERSION
             }
         ),
         "unexpected error: {error}"
@@ -848,4 +867,593 @@ fn a_child_change_without_its_parent_is_rejected_atomically() {
     );
     assert_eq!(store.last_seq().expect("cursor"), 0);
     assert_eq!(store.count_active(Entity::Transaction).expect("active"), 0);
+}
+
+#[test]
+fn migration_two_adds_the_conflict_store_and_the_bootstrap_marker() {
+    let dir = TempDir::new("schema-2");
+    let store = LocalStore::open(dir.db()).expect("open");
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        i64::from(SCHEMA_VERSION)
+    );
+    assert_eq!(store.schema_version().expect("schema version"), 2);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(store.conflict_count().expect("conflict count"), 0);
+
+    let conn = Connection::open(dir.db()).expect("inspect");
+    let columns: Vec<String> = conn
+        .prepare("SELECT name FROM pragma_table_info('sync_state') ORDER BY cid")
+        .expect("the column query must prepare")
+        .query_map([], |row| row.get(0))
+        .expect("the column query must run")
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .expect("the column names must be readable");
+    assert!(
+        columns.iter().any(|column| column == "bootstrapped_at"),
+        "missing bootstrapped_at in {columns:?}"
+    );
+
+    let indexes: Vec<String> = conn
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'index' ORDER BY name")
+        .expect("the index query must prepare")
+        .query_map([], |row| row.get(0))
+        .expect("the index query must run")
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .expect("the index names must be readable");
+    assert!(
+        indexes.iter().any(|index| index == "ix_conflicts_pending"),
+        "missing the pending conflict index in {indexes:?}"
+    );
+}
+
+#[test]
+fn push_result_removes_applied_mutations_and_advances_the_mirror_version() {
+    let dir = TempDir::new("push-applied");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+
+    let queued = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "Renamed" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("an update must queue");
+    };
+
+    let outcome = store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: mutation_id.clone(),
+                entity_id: ACCOUNT_ID.to_string(),
+                version: 2,
+            }],
+            &[],
+        )
+        .expect("apply");
+
+    assert_eq!(
+        outcome,
+        PushOutcome {
+            applied: 1,
+            conflicts: 0
+        }
+    );
+    assert_eq!(store.pending_count().expect("pending count"), 0);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(2));
+    // The payload itself arrives with the next pull, not from the push response.
+    assert_eq!(row["name"], json!("Everyday"));
+}
+
+#[test]
+fn a_push_result_never_rewinds_a_newer_mirror_version() {
+    let dir = TempDir::new("push-rewind");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+
+    let first = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "A" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued {
+        mutation_id: first_id,
+        ..
+    } = first
+    else {
+        panic!("an update must queue");
+    };
+    store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: first_id,
+                entity_id: ACCOUNT_ID.to_string(),
+                version: 5,
+            }],
+            &[],
+        )
+        .expect("the first response must apply");
+
+    let second = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 5,
+            payload: json!({ "name": "B" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued {
+        mutation_id: second_id,
+        ..
+    } = second
+    else {
+        panic!("an update must queue");
+    };
+    let stale = store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: second_id,
+                entity_id: ACCOUNT_ID.to_string(),
+                version: 2,
+            }],
+            &[],
+        )
+        .expect("a stale response must still clear the outbox");
+
+    assert_eq!(stale.applied, 1);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(5));
+}
+
+#[test]
+fn a_push_conflict_moves_from_the_outbox_into_the_conflict_store() {
+    let dir = TempDir::new("push-conflict");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+
+    let queued = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "Mine" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("an update must queue");
+    };
+
+    let outcome = store
+        .apply_push_result(
+            &[],
+            &[PushConflict {
+                mutation_id: mutation_id.clone(),
+                server_version: Some(3),
+                server_payload: Some(json!({ "name": "Theirs" })),
+                reason: "version_conflict".to_string(),
+            }],
+        )
+        .expect("apply");
+
+    assert_eq!(
+        outcome,
+        PushOutcome {
+            applied: 0,
+            conflicts: 1
+        }
+    );
+    assert_eq!(store.pending_count().expect("pending count"), 0);
+    assert_eq!(store.conflict_count().expect("conflict count"), 1);
+
+    let conflicts = store.conflicts(10).expect("list");
+    assert_eq!(conflicts.len(), 1);
+    let conflict = &conflicts[0];
+    assert_eq!(conflict.mutation_id, mutation_id);
+    assert_eq!(conflict.entity, Entity::Account);
+    assert_eq!(conflict.entity_id, ACCOUNT_ID);
+    assert_eq!(conflict.op, MutationOp::Update);
+    assert_eq!(conflict.base_version, 1);
+    assert_eq!(conflict.server_version, Some(3));
+    assert_eq!(conflict.server_payload, Some(json!({ "name": "Theirs" })));
+    assert_eq!(conflict.reason, "version_conflict");
+    assert!(!conflict.created_at.is_empty());
+    assert!(conflict.resolved_at.is_none());
+
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(1));
+}
+
+#[test]
+fn a_push_result_for_an_unknown_mutation_leaves_the_outbox_and_the_mirror_untouched() {
+    let dir = TempDir::new("push-unknown");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+    store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "Mine" }),
+        })
+        .expect("queue");
+
+    let error = store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: Uuid::now_v7().to_string(),
+                entity_id: ACCOUNT_ID.to_string(),
+                version: 2,
+            }],
+            &[],
+        )
+        .expect_err("an unknown mutation must fail the response");
+    assert!(
+        matches!(error, StoreError::UnknownMutation(_)),
+        "unexpected error: {error}"
+    );
+
+    assert_eq!(store.pending_count().expect("pending count"), 1);
+    assert_eq!(store.conflict_count().expect("conflict count"), 0);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(1));
+}
+
+#[test]
+fn a_push_result_for_another_entity_id_is_rejected() {
+    let dir = TempDir::new("push-entity");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+    let queued = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "Mine" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("an update must queue");
+    };
+
+    let error = store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id,
+                entity_id: OTHER_ACCOUNT_ID.to_string(),
+                version: 2,
+            }],
+            &[],
+        )
+        .expect_err("a mismatched entity id must fail the response");
+    assert!(
+        matches!(error, StoreError::InvalidMutation(_)),
+        "unexpected error: {error}"
+    );
+    assert_eq!(store.pending_count().expect("pending count"), 1);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(1));
+}
+
+#[test]
+fn conflicts_list_pending_rows_in_creation_order_and_resolve_hides_them() {
+    let dir = TempDir::new("conflicts");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+
+    let mut ids = Vec::new();
+    for (entity, entity_id, payload, reason) in [
+        (
+            Entity::Account,
+            ACCOUNT_ID,
+            account_payload("A"),
+            "version_conflict",
+        ),
+        (
+            Entity::Category,
+            CATEGORY_ID,
+            category_payload("Food"),
+            "duplicate_external_id",
+        ),
+    ] {
+        let queued = store
+            .enqueue(NewMutation {
+                entity,
+                entity_id: entity_id.to_string(),
+                op: MutationOp::Create,
+                base_version: 0,
+                payload,
+            })
+            .expect("queue");
+        let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+            panic!("a create must queue");
+        };
+        store
+            .apply_push_result(
+                &[],
+                &[PushConflict {
+                    mutation_id: mutation_id.clone(),
+                    server_version: None,
+                    server_payload: None,
+                    reason: reason.to_string(),
+                }],
+            )
+            .expect("record the conflict");
+        ids.push(mutation_id);
+    }
+    assert_eq!(store.conflict_count().expect("conflict count"), 2);
+
+    // Stamp the rows out of creation order so the list order proves the
+    // created_at sort instead of insertion order.
+    {
+        let conn = Connection::open(dir.db()).expect("inspect");
+        conn.execute(
+            "UPDATE conflicts SET created_at = '2026-12-12T09:00:00.000Z' WHERE mutation_id = ?1",
+            [&ids[0]],
+        )
+        .expect("stamp the first conflict");
+        conn.execute(
+            "UPDATE conflicts SET created_at = '2026-12-12T08:00:00.000Z' WHERE mutation_id = ?1",
+            [&ids[1]],
+        )
+        .expect("stamp the second conflict");
+    }
+
+    let listed: Vec<String> = store
+        .conflicts(10)
+        .expect("list")
+        .into_iter()
+        .map(|conflict| conflict.mutation_id)
+        .collect();
+    assert_eq!(listed, vec![ids[1].clone(), ids[0].clone()]);
+
+    assert!(store.resolve_conflict(&ids[0]).expect("resolve"));
+    assert_eq!(store.conflict_count().expect("conflict count"), 1);
+    assert_eq!(store.conflicts(10).expect("list").len(), 1);
+
+    let resolved: Option<String> = {
+        let conn = Connection::open(dir.db()).expect("inspect");
+        conn.query_row(
+            "SELECT resolved_at FROM conflicts WHERE mutation_id = ?1",
+            [&ids[0]],
+            |row| row.get(0),
+        )
+        .expect("read the resolution")
+    };
+    assert!(resolved.is_some());
+
+    assert!(!store.resolve_conflict(&ids[0]).expect("resolve again"));
+    assert!(!store
+        .resolve_conflict(&Uuid::now_v7().to_string())
+        .expect("resolve an unknown id"));
+}
+
+#[test]
+fn bootstrap_replaces_every_mirror_row_and_sets_the_cursor() {
+    let dir = TempDir::new("bootstrap");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(
+            &[
+                account_create(1, ACCOUNT_ID, "Old"),
+                RemoteChange {
+                    seq: 2,
+                    entity: Entity::Category,
+                    entity_id: CATEGORY_ID.to_string(),
+                    op: MutationOp::Create,
+                    version: 1,
+                    payload: category_payload("Food"),
+                },
+            ],
+            2,
+        )
+        .expect("seed");
+
+    let mut replacement = account_payload("Everyday");
+    replacement["id"] = json!(OTHER_ACCOUNT_ID);
+    let snapshot = BootstrapSnapshot {
+        accounts: vec![replacement],
+        last_seq: 7,
+        ..BootstrapSnapshot::default()
+    };
+    store
+        .replace_from_bootstrap(&snapshot)
+        .expect("the bootstrap must replace the mirror");
+
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    assert_eq!(store.count_active(Entity::Category).expect("categories"), 0);
+    assert!(store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .is_none());
+    let row = store
+        .entity_json(Entity::Account, OTHER_ACCOUNT_ID)
+        .expect("read")
+        .expect("the bootstrapped row must exist");
+    assert_eq!(row["name"], json!("Everyday"));
+    assert_eq!(store.last_seq().expect("cursor"), 7);
+    assert!(store.bootstrap_done().expect("bootstrap marker"));
+}
+
+#[test]
+fn bootstrap_is_rejected_while_the_outbox_has_mutations() {
+    let dir = TempDir::new("bootstrap-pending");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Old")], 2)
+        .expect("seed");
+    store
+        .enqueue(NewMutation {
+            entity: Entity::Category,
+            entity_id: CATEGORY_ID.to_string(),
+            op: MutationOp::Create,
+            base_version: 0,
+            payload: category_payload("Food"),
+        })
+        .expect("queue");
+
+    let mut replacement = account_payload("Everyday");
+    replacement["id"] = json!(OTHER_ACCOUNT_ID);
+    let snapshot = BootstrapSnapshot {
+        accounts: vec![replacement],
+        last_seq: 9,
+        ..BootstrapSnapshot::default()
+    };
+    let error = store
+        .replace_from_bootstrap(&snapshot)
+        .expect_err("a pending mutation must block the bootstrap");
+    assert!(
+        matches!(error, StoreError::InvalidBootstrap { pending: 1 }),
+        "unexpected error: {error}"
+    );
+
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    assert!(store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .is_some());
+    assert!(store
+        .entity_json(Entity::Account, OTHER_ACCOUNT_ID)
+        .expect("read")
+        .is_none());
+    assert_eq!(store.last_seq().expect("cursor"), 2);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+}
+
+#[test]
+fn bootstrap_inserts_a_child_category_after_its_parent() {
+    let dir = TempDir::new("bootstrap-categories");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let child = category_row(CHILD_CATEGORY_ID, Some(CATEGORY_ID), "Restaurants");
+    let parent = category_row(CATEGORY_ID, None, "Food");
+    let snapshot = BootstrapSnapshot {
+        categories: vec![child, parent],
+        last_seq: 1,
+        ..BootstrapSnapshot::default()
+    };
+
+    store
+        .replace_from_bootstrap(&snapshot)
+        .expect("the parent must be inserted first");
+
+    assert_eq!(store.count_active(Entity::Category).expect("categories"), 2);
+    let row = store
+        .entity_json(Entity::Category, CHILD_CATEGORY_ID)
+        .expect("read")
+        .expect("the child must exist");
+    assert_eq!(row["parent_id"], json!(CATEGORY_ID));
+}
+
+#[test]
+fn a_failing_bootstrap_leaves_the_previous_mirror_and_cursor_untouched() {
+    let dir = TempDir::new("bootstrap-rollback");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Old")], 3)
+        .expect("seed");
+
+    let broken = json!({ "id": OTHER_ACCOUNT_ID, "version": 1 });
+    let snapshot = BootstrapSnapshot {
+        accounts: vec![broken],
+        last_seq: 9,
+        ..BootstrapSnapshot::default()
+    };
+    let error = store
+        .replace_from_bootstrap(&snapshot)
+        .expect_err("an incomplete row must fail the bootstrap");
+    assert!(
+        matches!(error, StoreError::InvalidPayload(_)),
+        "unexpected error: {error}"
+    );
+
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the previous row must survive");
+    assert_eq!(row["name"], json!("Old"));
+    assert_eq!(store.last_seq().expect("cursor"), 3);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+}
+
+#[test]
+fn a_version_one_database_upgrades_in_place() {
+    let dir = TempDir::new("upgrade");
+    {
+        // Build the database exactly as version 1 of this build left it: the
+        // recorded migration SQL plus its row, one account and a live cursor.
+        let conn = Connection::open(dir.db()).expect("the fixture must open");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                applied_at TEXT NOT NULL
+            ) STRICT;",
+        )
+        .expect("the migration ledger must exist");
+        conn.execute_batch(schema::MIGRATIONS[0].sql)
+            .expect("the version one DDL must apply");
+        conn.execute(
+            "INSERT INTO schema_migrations (version, applied_at)
+             VALUES (1, '2026-12-01T00:00:00.000Z')",
+            [],
+        )
+        .expect("the version one row must be recorded");
+        conn.execute(
+            "INSERT INTO accounts
+                (id, name, type, currency, version, created_at, updated_at)
+             VALUES (?1, 'Everyday', 'checking', 'EUR', 1,
+                     '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')",
+            [ACCOUNT_ID],
+        )
+        .expect("the version one row must be writable");
+        conn.execute(
+            "UPDATE sync_state SET last_seq = 12, updated_at = '2026-12-01T00:00:00.000Z' WHERE id = 1",
+            [],
+        )
+        .expect("the version one cursor must be writable");
+    }
+
+    let store = LocalStore::open(dir.db()).expect("the upgrade must run");
+    assert_eq!(store.schema_version().expect("schema version"), 2);
+    assert_eq!(store.last_seq().expect("cursor"), 12);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(store.conflict_count().expect("conflict count"), 0);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
 }

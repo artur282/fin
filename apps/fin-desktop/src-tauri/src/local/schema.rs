@@ -10,10 +10,16 @@ pub(crate) struct Migration {
     pub(crate) sql: &'static str,
 }
 
-pub(crate) const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: MIGRATION_1,
-}];
+pub(crate) const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: MIGRATION_1,
+    },
+    Migration {
+        version: 2,
+        sql: MIGRATION_2,
+    },
+];
 
 const MIGRATION_1: &str = r#"
 CREATE TABLE accounts (
@@ -155,4 +161,26 @@ CREATE TABLE sync_state (
 
 INSERT INTO sync_state (id, last_seq, updated_at)
 VALUES (1, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+"#;
+
+const MIGRATION_2: &str = r#"
+CREATE TABLE conflicts (
+    mutation_id TEXT PRIMARY KEY NOT NULL,
+    entity TEXT NOT NULL
+        CHECK (entity IN ('account', 'category', 'transaction',
+                          'subscription', 'budget', 'goal')),
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('create', 'update', 'delete')),
+    base_version INTEGER NOT NULL CHECK (base_version >= 0),
+    server_version INTEGER CHECK (server_version IS NULL OR server_version >= 1),
+    server_payload TEXT CHECK (server_payload IS NULL OR json_valid(server_payload)),
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+) STRICT;
+
+CREATE INDEX ix_conflicts_pending ON conflicts(resolved_at, created_at);
+CREATE INDEX ix_conflicts_entity_id ON conflicts(entity, entity_id);
+
+ALTER TABLE sync_state ADD COLUMN bootstrapped_at TEXT;
 "#;

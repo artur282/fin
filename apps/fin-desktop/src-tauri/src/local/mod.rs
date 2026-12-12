@@ -2,9 +2,10 @@
 //!
 //! The store is a single-user SQLite mirror of the six synced entities
 //! (`accounts`, `categories`, `transactions`, `subscriptions`, `budgets`,
-//! `goals`) plus the write outbox and the pull cursor. It is the data
-//! foundation of the offline slice: no network, no Tauri and no UI code lives
-//! here.
+//! `goals`) plus the write outbox, the pull cursor and the conflicts the
+//! server refused. It is the data foundation of the offline slice: no Tauri
+//! and no UI code lives here, and the store itself never opens a socket — the
+//! sync engine talks to the API through the [`SyncApi`] trait.
 //!
 //! Invariants:
 //!
@@ -22,13 +23,26 @@
 #![forbid(unsafe_code)]
 
 mod apply;
+mod bootstrap;
+mod conflicts;
+mod http;
 mod outbox;
+mod push;
 mod schema;
+mod sync;
 #[cfg(test)]
 mod tests;
 
 pub use apply::{BatchOutcome, RemoteChange};
+pub use bootstrap::BootstrapSnapshot;
+pub use conflicts::Conflict;
+pub use http::SyncHttpClient;
 pub use outbox::{EnqueueOutcome, NewMutation, PendingMutation};
+pub use push::{AppliedPush, PushConflict, PushOutcome};
+pub use sync::{
+    AppliedMutation, BootstrapResponse, ConflictEntry, PullChange, PullResponse, PushMutation,
+    PushRequest, PushResponse, SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
+};
 
 use std::fmt;
 use std::path::Path;
@@ -39,7 +53,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 /// Schema version implemented by this build.
-pub const SCHEMA_VERSION: u32 = 1;
+pub const SCHEMA_VERSION: u32 = 2;
 
 /// The six entities mirrored from the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -153,6 +167,10 @@ pub enum StoreError {
     InvalidPayload(String),
     /// A local mutation cannot be enqueued as requested.
     InvalidMutation(String),
+    /// The mirror cannot be replaced while mutations are queued.
+    InvalidBootstrap { pending: i64 },
+    /// A push response named a mutation the outbox does not hold.
+    UnknownMutation(String),
 }
 
 impl fmt::Display for StoreError {
@@ -174,6 +192,13 @@ impl fmt::Display for StoreError {
                 write!(formatter, "invalid change payload: {error}")
             }
             StoreError::InvalidMutation(error) => write!(formatter, "invalid mutation: {error}"),
+            StoreError::InvalidBootstrap { pending } => write!(
+                formatter,
+                "cannot replace the mirror from a bootstrap while {pending} mutation(s) are pending"
+            ),
+            StoreError::UnknownMutation(mutation_id) => {
+                write!(formatter, "the outbox has no mutation {mutation_id}")
+            }
         }
     }
 }

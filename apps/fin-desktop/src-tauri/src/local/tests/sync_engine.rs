@@ -1,0 +1,555 @@
+//! The sync engine against a fake API.
+//!
+//! Every test drives the real [`SyncRunner`] and the real store; only the three
+//! network calls are faked, so loop guards, batching and failure atomicity are
+//! observed through the same code the desktop shell will run.
+
+use std::collections::VecDeque;
+
+use serde_json::json;
+
+use super::{account_payload, category_payload, TempDir, ACCOUNT_ID, CATEGORY_ID};
+use crate::{
+    AppliedMutation, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome, Entity,
+    LocalStore, MutationOp, NewMutation, PullChange, PullResponse, PushRequest, PushResponse,
+    SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
+};
+
+#[derive(Debug)]
+enum Call {
+    Bootstrap,
+    Push(PushRequest),
+    Pull { since: i64, limit: u32 },
+}
+
+type ApiResult<T> = std::result::Result<T, SyncError>;
+
+#[derive(Debug, Default)]
+struct FakeApi {
+    bootstrap: Option<ApiResult<BootstrapResponse>>,
+    pushes: VecDeque<ApiResult<PushResponse>>,
+    pulls: VecDeque<ApiResult<PullResponse>>,
+    calls: Vec<Call>,
+}
+
+impl FakeApi {
+    fn count(&self, predicate: impl Fn(&Call) -> bool) -> usize {
+        self.calls.iter().filter(|call| predicate(call)).count()
+    }
+
+    fn pull_cursors(&self) -> Vec<i64> {
+        self.calls
+            .iter()
+            .filter_map(|call| match call {
+                Call::Pull { since, .. } => Some(*since),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+impl SyncApi for FakeApi {
+    fn bootstrap(&mut self) -> ApiResult<BootstrapResponse> {
+        self.calls.push(Call::Bootstrap);
+        self.bootstrap
+            .take()
+            .unwrap_or_else(|| Ok(BootstrapResponse::default()))
+    }
+
+    fn push(&mut self, request: &PushRequest) -> ApiResult<PushResponse> {
+        self.calls.push(Call::Push(request.clone()));
+        self.pushes
+            .pop_front()
+            .unwrap_or_else(|| Ok(PushResponse::default()))
+    }
+
+    fn pull(&mut self, since: i64, limit: u32) -> ApiResult<PullResponse> {
+        self.calls.push(Call::Pull { since, limit });
+        self.pulls.pop_front().unwrap_or_else(|| {
+            Ok(PullResponse {
+                next_seq: since,
+                ..PullResponse::default()
+            })
+        })
+    }
+}
+
+fn bootstrapped_store(dir: &TempDir, last_seq: i64) -> LocalStore {
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .replace_from_bootstrap(&BootstrapSnapshot {
+            last_seq,
+            ..BootstrapSnapshot::default()
+        })
+        .expect("the fixture store must bootstrap");
+    store
+}
+
+fn applied_response(mutation_id: &str, entity_id: &str, version: i64) -> PushResponse {
+    PushResponse {
+        applied: vec![AppliedMutation {
+            mutation_id: mutation_id.to_string(),
+            entity_id: entity_id.to_string(),
+            version,
+            seq: None,
+            duplicate: false,
+        }],
+        conflicts: Vec::new(),
+        next_seq: version,
+    }
+}
+
+fn queue_create(
+    store: &mut LocalStore,
+    entity: Entity,
+    entity_id: &str,
+    payload: serde_json::Value,
+) -> String {
+    let queued = store
+        .enqueue(NewMutation {
+            entity,
+            entity_id: entity_id.to_string(),
+            op: MutationOp::Create,
+            base_version: 0,
+            payload,
+        })
+        .expect("a create must queue");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("a create must queue");
+    };
+    mutation_id
+}
+
+#[test]
+fn a_first_sync_bootstraps_then_pushes_and_pulls() {
+    let dir = TempDir::new("sync-happy");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let mut api = FakeApi {
+        bootstrap: Some(Ok(BootstrapResponse {
+            accounts: vec![account_payload("Everyday")],
+            last_seq: 5,
+            ..BootstrapResponse::default()
+        })),
+        ..FakeApi::default()
+    };
+    api.pulls.push_back(Ok(PullResponse {
+        next_seq: 5,
+        has_more: false,
+        changes: Vec::new(),
+    }));
+
+    let first = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the first sync must finish");
+    assert_eq!(
+        first,
+        SyncSummary {
+            bootstrapped: true,
+            pushed: 0,
+            pulled: 0,
+            conflicts: 0
+        }
+    );
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    assert_eq!(store.last_seq().expect("cursor"), 5);
+    assert!(store.bootstrap_done().expect("bootstrap marker"));
+
+    // A local create leaves no mirror row, so the pull that follows is what
+    // lands it. The page also carries a remote edit from another device.
+    let mutation_id = queue_create(
+        &mut store,
+        Entity::Category,
+        CATEGORY_ID,
+        category_payload("Food"),
+    );
+    api.pushes
+        .push_back(Ok(applied_response(&mutation_id, CATEGORY_ID, 1)));
+    let mut updated = account_payload("Renamed");
+    updated["version"] = json!(2);
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![
+            PullChange {
+                seq: 6,
+                entity: "category".to_string(),
+                entity_id: CATEGORY_ID.to_string(),
+                op: "create".to_string(),
+                version: 1,
+                payload: category_payload("Food"),
+                deleted_at: None,
+            },
+            PullChange {
+                seq: 7,
+                entity: "account".to_string(),
+                entity_id: ACCOUNT_ID.to_string(),
+                op: "update".to_string(),
+                version: 2,
+                payload: updated,
+                deleted_at: None,
+            },
+        ],
+        next_seq: 7,
+        has_more: false,
+    }));
+
+    let second = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the second sync must finish");
+    assert_eq!(
+        second,
+        SyncSummary {
+            bootstrapped: false,
+            pushed: 1,
+            pulled: 2,
+            conflicts: 0
+        }
+    );
+    assert_eq!(store.pending_count().expect("pending count"), 0);
+    assert_eq!(store.count_active(Entity::Category).expect("categories"), 1);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["name"], json!("Renamed"));
+    assert_eq!(row["version"], json!(2));
+    assert_eq!(store.last_seq().expect("cursor"), 7);
+    assert_eq!(api.pull_cursors(), vec![5, 5]);
+}
+
+#[test]
+fn push_batches_the_outbox_by_one_hundred() {
+    let dir = TempDir::new("sync-batches");
+    let mut store = bootstrapped_store(&dir, 0);
+    let mut queued = Vec::new();
+    for _ in 0..(PUSH_BATCH + 50) {
+        let entity_id = uuid::Uuid::now_v7().to_string();
+        let mutation_id = queue_create(
+            &mut store,
+            Entity::Account,
+            &entity_id,
+            account_payload("Offline"),
+        );
+        queued.push((mutation_id, entity_id));
+    }
+    assert_eq!(store.pending_count().expect("pending count"), 150);
+
+    let mut api = FakeApi::default();
+    for batch in [&queued[..100], &queued[100..]] {
+        api.pushes.push_back(Ok(PushResponse {
+            applied: batch
+                .iter()
+                .map(|(mutation_id, entity_id)| AppliedMutation {
+                    mutation_id: mutation_id.clone(),
+                    entity_id: entity_id.clone(),
+                    version: 1,
+                    seq: None,
+                    duplicate: false,
+                })
+                .collect(),
+            conflicts: Vec::new(),
+            next_seq: 150,
+        }));
+    }
+    api.pulls.push_back(Ok(PullResponse::default()));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the batched push must finish");
+    assert_eq!(summary.pushed, 150);
+    assert!(!summary.bootstrapped);
+    assert_eq!(store.pending_count().expect("pending count"), 0);
+
+    let sizes: Vec<usize> = api
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            Call::Push(request) => Some(request.mutations.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(sizes, vec![100, 50]);
+}
+
+#[test]
+fn bootstrap_waits_for_an_empty_outbox() {
+    let dir = TempDir::new("sync-bootstrap-pending");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let mutation_id = queue_create(
+        &mut store,
+        Entity::Account,
+        ACCOUNT_ID,
+        account_payload("Offline"),
+    );
+
+    let mut api = FakeApi {
+        bootstrap: Some(Ok(BootstrapResponse {
+            accounts: vec![account_payload("Server")],
+            last_seq: 4,
+            ..BootstrapResponse::default()
+        })),
+        ..FakeApi::default()
+    };
+    api.pushes
+        .push_back(Ok(applied_response(&mutation_id, ACCOUNT_ID, 1)));
+    api.pulls.push_back(Ok(PullResponse {
+        next_seq: 4,
+        ..PullResponse::default()
+    }));
+
+    let first = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the first sync must finish");
+    assert!(!first.bootstrapped);
+    assert_eq!(first.pushed, 1);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(api.count(|call| matches!(call, Call::Bootstrap)), 0);
+
+    api.pulls.push_back(Ok(PullResponse {
+        next_seq: 4,
+        ..PullResponse::default()
+    }));
+    let second = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the second sync must finish");
+    assert!(second.bootstrapped);
+    assert!(store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(api.count(|call| matches!(call, Call::Bootstrap)), 1);
+}
+
+#[test]
+fn a_push_conflict_drains_the_outbox_and_is_counted() {
+    let dir = TempDir::new("sync-conflict");
+    let mut store = bootstrapped_store(&dir, 0);
+    let queued = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: json!({ "name": "Mine" }),
+        })
+        .expect("queue");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("an update must queue");
+    };
+
+    let mut api = FakeApi::default();
+    api.pushes.push_back(Ok(PushResponse {
+        applied: Vec::new(),
+        conflicts: vec![ConflictEntry {
+            mutation_id: mutation_id.clone(),
+            server_version: Some(4),
+            server_payload: Some(json!({ "name": "Theirs" })),
+            reason: "version_conflict".to_string(),
+        }],
+        next_seq: 4,
+    }));
+    api.pulls.push_back(Ok(PullResponse::default()));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("a conflicted push must still complete");
+    assert_eq!(summary.pushed, 0);
+    assert_eq!(summary.conflicts, 1);
+    assert_eq!(store.pending_count().expect("pending count"), 0);
+    assert_eq!(store.conflict_count().expect("conflict count"), 1);
+}
+
+#[test]
+fn the_push_loop_ends_when_the_server_reports_nothing() {
+    let dir = TempDir::new("sync-no-progress");
+    let mut store = bootstrapped_store(&dir, 0);
+    queue_create(
+        &mut store,
+        Entity::Account,
+        ACCOUNT_ID,
+        account_payload("Offline"),
+    );
+
+    let mut api = FakeApi::default();
+    api.pushes.push_back(Ok(PushResponse::default()));
+    api.pulls.push_back(Ok(PullResponse::default()));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("an empty push response must end the loop");
+    assert_eq!(summary.pushed, 0);
+    assert_eq!(summary.conflicts, 0);
+    assert_eq!(store.pending_count().expect("pending count"), 1);
+    assert_eq!(api.count(|call| matches!(call, Call::Push(_))), 1);
+}
+
+#[test]
+fn pull_pages_until_has_more_is_false() {
+    let dir = TempDir::new("sync-pages");
+    let mut store = bootstrapped_store(&dir, 0);
+    let mut api = FakeApi::default();
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![
+            PullChange {
+                seq: 1,
+                entity: "account".to_string(),
+                entity_id: ACCOUNT_ID.to_string(),
+                op: "create".to_string(),
+                version: 1,
+                payload: account_payload("Everyday"),
+                deleted_at: None,
+            },
+            PullChange {
+                seq: 2,
+                entity: "category".to_string(),
+                entity_id: CATEGORY_ID.to_string(),
+                op: "create".to_string(),
+                version: 1,
+                payload: category_payload("Food"),
+                deleted_at: None,
+            },
+        ],
+        next_seq: 2,
+        has_more: true,
+    }));
+    api.pulls.push_back(Ok(PullResponse {
+        changes: Vec::new(),
+        next_seq: 2,
+        has_more: false,
+    }));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("a paginated pull must finish");
+    assert_eq!(summary.pulled, 2);
+    assert_eq!(store.last_seq().expect("cursor"), 2);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    assert_eq!(store.count_active(Entity::Category).expect("categories"), 1);
+    assert_eq!(api.pull_cursors(), vec![0, 2]);
+
+    let limits: Vec<u32> = api
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            Call::Pull { limit, .. } => Some(*limit),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(limits, vec![PULL_PAGE, PULL_PAGE]);
+}
+
+#[test]
+fn the_pull_loop_ends_when_the_cursor_does_not_advance() {
+    let dir = TempDir::new("sync-stuck-cursor");
+    let mut store = bootstrapped_store(&dir, 0);
+    let mut api = FakeApi::default();
+    api.pulls.push_back(Ok(PullResponse {
+        changes: Vec::new(),
+        next_seq: 0,
+        has_more: true,
+    }));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("a stuck cursor must end the loop");
+    assert_eq!(summary.pulled, 0);
+    assert_eq!(store.last_seq().expect("cursor"), 0);
+    assert_eq!(api.count(|call| matches!(call, Call::Pull { .. })), 1);
+}
+
+#[test]
+fn a_failed_push_leaves_the_outbox_and_the_cursor_untouched() {
+    let dir = TempDir::new("sync-push-failure");
+    let mut store = bootstrapped_store(&dir, 4);
+    queue_create(
+        &mut store,
+        Entity::Account,
+        ACCOUNT_ID,
+        account_payload("Offline"),
+    );
+
+    let mut api = FakeApi::default();
+    api.pushes.push_back(Err(SyncError::Status {
+        status: 500,
+        body: "server exploded".to_string(),
+    }));
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect_err("a failed push must fail the pass");
+    assert!(
+        matches!(error, SyncError::Status { status: 500, .. }),
+        "unexpected error: {error}"
+    );
+    assert_eq!(store.pending_count().expect("pending count"), 1);
+    assert_eq!(store.last_seq().expect("cursor"), 4);
+    assert_eq!(api.count(|call| matches!(call, Call::Pull { .. })), 0);
+}
+
+#[test]
+fn a_failed_pull_leaves_the_cursor_untouched() {
+    let dir = TempDir::new("sync-pull-failure");
+    let mut store = bootstrapped_store(&dir, 3);
+    let mut api = FakeApi::default();
+    api.pulls
+        .push_back(Err(SyncError::Transport("connection refused".to_string())));
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect_err("a failed pull must fail the pass");
+    assert!(
+        matches!(error, SyncError::Transport(_)),
+        "unexpected error: {error}"
+    );
+    assert_eq!(store.last_seq().expect("cursor"), 3);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 0);
+}
+
+#[test]
+fn a_failed_bootstrap_leaves_the_mirror_untouched() {
+    let dir = TempDir::new("sync-bootstrap-failure");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let mut api = FakeApi {
+        bootstrap: Some(Err(SyncError::Status {
+            status: 401,
+            body: "unauthorized".to_string(),
+        })),
+        ..FakeApi::default()
+    };
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect_err("a failed bootstrap must fail the pass");
+    assert!(
+        matches!(error, SyncError::Status { status: 401, .. }),
+        "unexpected error: {error}"
+    );
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(store.last_seq().expect("cursor"), 0);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 0);
+    assert_eq!(api.count(|call| matches!(call, Call::Pull { .. })), 0);
+}
+
+#[test]
+fn an_unknown_entity_in_a_pull_page_fails_without_moving_the_cursor() {
+    let dir = TempDir::new("sync-decode");
+    let mut store = bootstrapped_store(&dir, 2);
+    let mut api = FakeApi::default();
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![PullChange {
+            seq: 3,
+            entity: "invoice".to_string(),
+            entity_id: ACCOUNT_ID.to_string(),
+            op: "create".to_string(),
+            version: 1,
+            payload: json!({}),
+            deleted_at: None,
+        }],
+        next_seq: 3,
+        has_more: false,
+    }));
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect_err("an unknown entity must fail the pass");
+    assert!(
+        matches!(error, SyncError::Decode(_)),
+        "unexpected error: {error}"
+    );
+    assert_eq!(store.last_seq().expect("cursor"), 2);
+}

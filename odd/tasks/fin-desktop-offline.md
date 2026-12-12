@@ -30,3 +30,15 @@ A4. No new system packages.
 L1 (user, verbatim): "QUITA EL Deploy permanente DEL PLAN y continua con el desarrollo de lo que falta"
 
 L2: Plan scope updated (permanent VPS out of scope, 0494ee8). Desktop API wiring via FIN_DESKTOP_WEB_URL committed 5f23634. Starting the native offline foundation before the conflict UI.
+
+### Slice 2 — sync engine, conflicts and HTTP client
+
+S5. Sync engine. `LocalStore` plus a `SyncApi` trait (bootstrap/push/pull) run one sync: bootstrap only when the mirror has never bootstrapped and the outbox is empty; then push pending mutations in batches of 100 until none remain; then pull pages of 200 from the stored cursor until `has_more` is false or the cursor stops advancing. The cursor moves only through `apply_batch`. Any failure leaves the outbox and cursor untouched. A server that answers with no applied and no conflicts ends the push loop; `next_seq <= since` ends the pull loop. The engine never logs tokens or payload bodies.
+
+S6. Conflict storage. Migration 2 adds `conflicts` (mutation_id, entity, entity_id, op, base_version, server_version, server_payload JSON, reason, created_at, resolved_at) and a `bootstrapped_at` column on `sync_state`. Push conflicts move out of the outbox into `conflicts` in the same transaction; applied mutations leave the outbox and refresh the mirror row version. Conflict count/list/resolve queries exist for the future UI.
+
+S7. HTTP client. `SyncHttpClient` built on the existing blocking reqwest dependency: base URL, bearer token, request timeout, `/v1/sync/bootstrap|push|pull`. Non-2xx maps to a typed error with status and a bounded body snippet; never echoes the token. Wire shapes match `apps/fin-api/src/fin_api/schemas.py` (PushRequest mutations max 100 with mutation_id/client_id/entity/entity_id/op/base_version/payload).
+
+S8. Quality. Tests: fake `SyncApi` for engine paths (bootstrap, push loop, conflicts, pull pagination, failure atomicity, loop guards), conflict store queries, HTTP client request/response against a std TcpListener mock including a 401 and a malformed body. All previous tests stay green; fmt, clippy -D warnings, cargo test and cargo build pass with the Flatpak GNOME SDK sysroot; reqwest stays the only HTTP dependency (already in Cargo.toml, blocking + json + rustls).
+
+| T2 | S5-S8 | delegated | in progress | apps/fin-desktop/src-tauri/src/local |
