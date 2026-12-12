@@ -279,6 +279,41 @@ fn a_large_error_body_is_bounded_in_the_error() {
 }
 
 #[test]
+fn plaintext_http_is_rejected_for_non_loopback_hosts_and_allowed_for_loopback() {
+    let rejected = SyncHttpClient::new("http://fin.example.test", TOKEN)
+        .expect_err("a plaintext non-loopback host must be rejected");
+    assert!(
+        matches!(rejected, SyncError::Request(_)),
+        "unexpected error: {rejected}"
+    );
+    assert!(
+        !rejected.to_string().contains(TOKEN),
+        "the error must not echo the token: {rejected}"
+    );
+
+    SyncHttpClient::new("http://127.0.0.1:8443", TOKEN)
+        .expect("loopback plaintext must be allowed for local servers");
+    SyncHttpClient::new("http://localhost:8443", TOKEN)
+        .expect("localhost plaintext must be allowed for local servers");
+    SyncHttpClient::new("https://fin.example.test", TOKEN)
+        .expect("https must be allowed for any host");
+}
+
+#[test]
+fn bootstrap_without_the_entity_arrays_is_rejected() {
+    let (server, _handle) = MockServer::serve("200 OK", "{}");
+    let mut client = server.client();
+
+    let error = client
+        .bootstrap()
+        .expect_err("an incomplete bootstrap body must not decode");
+    assert!(
+        matches!(error, SyncError::Decode(_)),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
 fn the_client_rejects_a_bad_base_url_and_an_empty_token() {
     let bad_url = SyncHttpClient::new("ftp://fin.example.test", TOKEN)
         .expect_err("a non-HTTP scheme must be rejected");

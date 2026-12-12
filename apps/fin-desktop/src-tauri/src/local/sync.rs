@@ -221,21 +221,17 @@ pub struct PullResponse {
 }
 
 /// The `GET /v1/sync/bootstrap` response.
+///
+/// Every field is required: a 2xx body that is not a complete bootstrap snapshot
+/// must fail to decode before the destructive local replacement runs.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct BootstrapResponse {
-    #[serde(default)]
     pub accounts: Vec<Value>,
-    #[serde(default)]
     pub categories: Vec<Value>,
-    #[serde(default)]
     pub transactions: Vec<Value>,
-    #[serde(default)]
     pub subscriptions: Vec<Value>,
-    #[serde(default)]
     pub budgets: Vec<Value>,
-    #[serde(default)]
     pub goals: Vec<Value>,
-    #[serde(default)]
     pub last_seq: i64,
 }
 

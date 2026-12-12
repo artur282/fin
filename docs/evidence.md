@@ -61,7 +61,7 @@ SyncEngine tests, not exercised on the emulator.
 | Local store | 18 tests | SQLite six-entity mirror, outbox coalescing and pull apply; `cargo test --lib` |
 | Sync engine | 30 tests | bootstrap, push/conflict drain, pull pagination, loop guards, failure atomicity; fake `SyncApi` |
 | HTTP client | included above | `/v1/sync/*` against a std TcpListener mock; 401 and malformed bodies |
-| Rust tests | 64 total | 48 lib + 16 bin |
+| Rust tests | 67 total | 51 lib + 16 bin |
 | Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; not signed; happy path not E2E |
 
 This is a shell: it loads the existing `apps/fin-web` build in a native window

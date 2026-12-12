@@ -643,7 +643,7 @@ fn applying_a_create_inserts_the_row_and_advances_the_cursor() {
 }
 
 #[test]
-fn updates_apply_only_when_the_incoming_version_is_newer() {
+fn pull_updates_apply_at_the_same_or_a_newer_version_and_skip_older_ones() {
     let dir = TempDir::new("apply-version");
     let mut store = LocalStore::open(dir.db()).expect("open");
     store
@@ -662,27 +662,37 @@ fn updates_apply_only_when_the_incoming_version_is_newer() {
         }
     );
 
-    let duplicate = store
-        .apply_batch(&[account_change(2, MutationOp::Update, 2, "Duplicate")], 2)
-        .expect("duplicate");
+    // The pull is server-authoritative: the change a push produced carries the
+    // same version the push already stored, and its payload must still land.
+    let same_version = store
+        .apply_batch(
+            &[account_change(
+                3,
+                MutationOp::Update,
+                2,
+                "ServerAuthoritative",
+            )],
+            3,
+        )
+        .expect("same version");
     assert_eq!(
-        duplicate,
+        same_version,
         BatchOutcome {
-            applied: 0,
-            skipped: 1,
-            last_seq: 2
+            applied: 1,
+            skipped: 0,
+            last_seq: 3
         }
     );
 
     let stale = store
-        .apply_batch(&[account_change(3, MutationOp::Update, 1, "Stale")], 3)
+        .apply_batch(&[account_change(4, MutationOp::Update, 1, "Stale")], 4)
         .expect("stale");
     assert_eq!(
         stale,
         BatchOutcome {
             applied: 0,
             skipped: 1,
-            last_seq: 3
+            last_seq: 4
         }
     );
 
@@ -690,7 +700,7 @@ fn updates_apply_only_when_the_incoming_version_is_newer() {
         .entity_json(Entity::Account, ACCOUNT_ID)
         .expect("read")
         .expect("the row must exist");
-    assert_eq!(row["name"], json!("Updated"));
+    assert_eq!(row["name"], json!("ServerAuthoritative"));
     assert_eq!(row["version"], json!(2));
 }
 
@@ -759,7 +769,7 @@ fn applying_a_delete_for_an_absent_row_inserts_the_tombstone() {
 }
 
 #[test]
-fn replaying_a_batch_is_idempotent() {
+fn replaying_a_batch_leaves_the_same_rows_and_cursor() {
     let dir = TempDir::new("replay");
     let mut store = LocalStore::open(dir.db()).expect("open");
     let changes = vec![
@@ -783,14 +793,28 @@ fn replaying_a_batch_is_idempotent() {
             last_seq: 2
         }
     );
+    let account_before = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read");
+    let category_before = store
+        .entity_json(Entity::Category, CATEGORY_ID)
+        .expect("read");
+
+    // A replay re-applies the same server rows: the writes are idempotent, so
+    // the stored JSON and the cursor stay identical.
     let second = store.apply_batch(&changes, 2).expect("replay");
+    assert_eq!(second.last_seq, 2);
     assert_eq!(
-        second,
-        BatchOutcome {
-            applied: 0,
-            skipped: 2,
-            last_seq: 2
-        }
+        store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read"),
+        account_before
+    );
+    assert_eq!(
+        store
+            .entity_json(Entity::Category, CATEGORY_ID)
+            .expect("read"),
+        category_before
     );
     assert_eq!(store.last_seq().expect("cursor"), 2);
     assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);

@@ -1,11 +1,12 @@
 //! Applying pull batches to the local mirror.
 //!
 //! A batch is applied in one SQLite transaction. Each change is matched by
-//! `(entity, entity_id, version)`: a missing row is created, a newer version
-//! overwrites the row, an equal or older version is skipped, and a delete is
-//! written as a tombstone. The pull cursor advances only after every change in
-//! the batch succeeded, so a replay of the same page is a no-op and a failed
-//! page leaves both the rows and `last_seq` untouched.
+//! `(entity, entity_id, version)`: a missing row is created, an equal or newer
+//! version overwrites the row because the pull is server-authoritative, an older
+//! version is skipped, and a delete is written as a tombstone. The pull cursor
+//! advances only after every change in the batch succeeded, so a replay of the
+//! same page is idempotent and a failed page leaves both the rows and `last_seq`
+//! untouched.
 
 use rusqlite::{params, Connection};
 use serde::de::DeserializeOwned;
@@ -32,7 +33,7 @@ pub struct RemoteChange {
 pub struct BatchOutcome {
     /// Changes that inserted or advanced a row.
     pub applied: usize,
-    /// Changes that were stale, duplicated or already replayed.
+    /// Changes older than the stored row.
     pub skipped: usize,
     /// The cursor after the batch.
     pub last_seq: i64,
@@ -438,7 +439,7 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > accounts.version
+WHERE excluded.version >= accounts.version
 ";
 
 const CATEGORY_UPSERT: &str = "
@@ -454,7 +455,7 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > categories.version
+WHERE excluded.version >= categories.version
 ";
 
 const TRANSACTION_UPSERT: &str = "
@@ -478,7 +479,7 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > transactions.version
+WHERE excluded.version >= transactions.version
 ";
 
 const SUBSCRIPTION_UPSERT: &str = "
@@ -498,7 +499,7 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > subscriptions.version
+WHERE excluded.version >= subscriptions.version
 ";
 
 const BUDGET_UPSERT: &str = "
@@ -516,7 +517,7 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > budgets.version
+WHERE excluded.version >= budgets.version
 ";
 
 const GOAL_UPSERT: &str = "
@@ -534,5 +535,5 @@ ON CONFLICT(id) DO UPDATE SET
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
-WHERE excluded.version > goals.version
+WHERE excluded.version >= goals.version
 ";

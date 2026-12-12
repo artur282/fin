@@ -12,7 +12,7 @@ use super::{account_payload, category_payload, TempDir, ACCOUNT_ID, CATEGORY_ID}
 use crate::{
     AppliedMutation, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome, Entity,
     LocalStore, MutationOp, NewMutation, PullChange, PullResponse, PushRequest, PushResponse,
-    SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
+    RemoteChange, SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
 };
 
 #[derive(Debug)]
@@ -213,6 +213,71 @@ fn a_first_sync_bootstraps_then_pushes_and_pulls() {
     assert_eq!(row["version"], json!(2));
     assert_eq!(store.last_seq().expect("cursor"), 7);
     assert_eq!(api.pull_cursors(), vec![5, 5]);
+}
+
+#[test]
+fn push_then_pull_applies_the_server_payload_at_the_same_version() {
+    let dir = TempDir::new("sync-push-pull-update");
+    let mut store = bootstrapped_store(&dir, 0);
+    store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 1,
+                entity: Entity::Account,
+                entity_id: ACCOUNT_ID.to_string(),
+                op: MutationOp::Create,
+                version: 1,
+                payload: account_payload("Before"),
+            }],
+            1,
+        )
+        .expect("seed the mirror");
+    let queued = store
+        .enqueue(NewMutation {
+            entity: Entity::Account,
+            entity_id: ACCOUNT_ID.to_string(),
+            op: MutationOp::Update,
+            base_version: 1,
+            payload: account_payload("Local edit"),
+        })
+        .expect("queue the update");
+    let EnqueueOutcome::Queued { mutation_id, .. } = queued else {
+        panic!("an update must queue");
+    };
+
+    let mut api = FakeApi::default();
+    api.pushes
+        .push_back(Ok(applied_response(&mutation_id, ACCOUNT_ID, 2)));
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![PullChange {
+            seq: 2,
+            entity: "account".to_string(),
+            entity_id: ACCOUNT_ID.to_string(),
+            op: "update".to_string(),
+            version: 2,
+            payload: account_payload("Server payload"),
+            deleted_at: None,
+        }],
+        next_seq: 2,
+        has_more: false,
+    }));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the sync must finish");
+    assert_eq!(summary.pushed, 1);
+    assert_eq!(summary.pulled, 1);
+
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(
+        row["name"],
+        json!("Server payload"),
+        "the pull change at the pushed version must land its payload"
+    );
+    assert_eq!(row["version"], json!(2));
 }
 
 #[test]
