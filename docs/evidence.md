@@ -12,7 +12,7 @@ docs and CI fixes only).
 | API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
 | Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
-| Android JVM tests | 11 passed (Money 7, BaseUrl 4) | `make android-check` on 2026-12-11 |
+| Android JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `make android-check` on 2026-12-12 |
 | CI | success, 6/6 jobs | [run 48927130196](https://github.com/artur282/fin/actions/runs/48927130196) |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
 | OpenAPI paths | 42 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |
@@ -22,16 +22,20 @@ docs and CI fixes only).
 
 | Metric | Value | How measured |
 |---|---|---|
-| Build | 1m33s, first full run | `./gradlew :app:assembleDebug` |
-| APK | 15,511,816 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
-| SHA-256 | `167ef2abb58938be80d87f7a4136c1798afea6d3007d490335a2149a22ac1c8e` | `sha256sum` |
-| JVM tests | 11 passed (Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
+| Build | 32 s fresh rerun; 1m33s first full build | `./gradlew --no-daemon :app:testDebugUnitTest --rerun-tasks :app:assembleDebug` |
+| APK | 16,245,123 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
+| SHA-256 | `9ba28db01a2918c84e0dbc31018292352610f742e98832dba2ef4ec3f1b74d90` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
+| JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
+| Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
 | Runtime | not verified | `adb devices` was empty; no emulator or device install |
 
-The Android client is a first scaffold: login, encrypted tokens, a single 401
-refresh, read-only Home and Reports, and Settings. It has no Room, WorkManager or
-offline outbox yet; those belong to the rest of issue #16.
+The Android client is now offline-capable for Moves: Room mirrors the six sync
+entities, the outbox coalesces offline create/edit/delete, WorkManager syncs with
+a network constraint and the UI exposes pending and conflict states. Home and
+Reports remain online-only; accounts/detail screens and a Room migration test are
+pending. No emulator or device was available, so install, WorkManager scheduling
+and the Compose UI are unverified at runtime.
 
 ## Demo
 

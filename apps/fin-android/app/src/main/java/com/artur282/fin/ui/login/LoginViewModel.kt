@@ -31,6 +31,7 @@ class LoginViewModel(
     private val api: FinApiClient,
     private val tokenStore: TokenStore,
     private val session: SessionRepository,
+    private val onSignedIn: () -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LoginUiState(baseUrl = tokenStore.baseUrl()))
@@ -78,6 +79,7 @@ class LoginViewModel(
                 )
                 _state.update { it.copy(submitting = false, password = "") }
                 session.onSignedIn()
+                onSignedIn()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -96,8 +98,9 @@ class LoginViewModel(
             api: FinApiClient,
             tokenStore: TokenStore,
             session: SessionRepository,
+            onSignedIn: () -> Unit = {},
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LoginViewModel(api, tokenStore, session) }
+            initializer { LoginViewModel(api, tokenStore, session, onSignedIn) }
         }
     }
 }

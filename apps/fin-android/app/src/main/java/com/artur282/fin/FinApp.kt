@@ -2,18 +2,49 @@ package com.artur282.fin
 
 import android.app.Application
 import android.content.Context
+import com.artur282.fin.data.MovesRepository
 import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.auth.TokenStore
+import com.artur282.fin.data.db.FinDatabase
+import com.artur282.fin.data.db.LocalStore
+import com.artur282.fin.data.sync.SyncEngine
+import com.artur282.fin.data.sync.SyncGate
+import com.artur282.fin.data.sync.SyncScheduler
 
 /**
  * Hand-rolled composition root. A scaffold this small does not justify a DI
- * framework: the container is created once and read from the activity.
+ * framework: the container is created once and read from the activity and the
+ * sync worker.
  */
 class AppContainer(context: Context) {
-    val tokenStore: TokenStore = TokenStore(context)
+    private val appContext = context.applicationContext
+
+    val tokenStore: TokenStore = TokenStore(appContext)
     val api: FinApiClient = FinApiClient(tokenStore)
-    val session: SessionRepository = SessionRepository(tokenStore, api)
+
+    private val database: FinDatabase = FinDatabase.build(appContext)
+    val localStore: LocalStore = LocalStore(database)
+    private val syncGate = SyncGate()
+
+    val syncEngine: SyncEngine = SyncEngine(api, localStore, syncGate)
+    val movesRepository: MovesRepository = MovesRepository(localStore, syncGate)
+    val syncScheduler: SyncScheduler = SyncScheduler(appContext)
+
+    val session: SessionRepository = SessionRepository(
+        tokenStore = tokenStore,
+        api = api,
+        // Single user per device: a different sign-in must not see the previous
+        // ledger, and unsent rows after an explicit sign-out are stale.
+        onSessionEnded = {
+            syncGate.run { localStore.clearAll() }
+            syncScheduler.cancelAll()
+        },
+    )
+
+    fun onSignedIn() {
+        syncScheduler.onSignedIn()
+    }
 }
 
 class FinApp : Application() {
@@ -24,5 +55,8 @@ class FinApp : Application() {
     override fun onCreate() {
         super.onCreate()
         container = AppContainer(this)
+        if (container.tokenStore.hasSession()) {
+            container.syncScheduler.onAppStart()
+        }
     }
 }

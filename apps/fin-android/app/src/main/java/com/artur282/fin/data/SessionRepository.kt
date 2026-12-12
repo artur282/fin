@@ -18,11 +18,13 @@ sealed interface SessionState {
 
 /**
  * Owns "is there a session?" and the sign-out path. Tokens stay inside
- * [TokenStore]; this class never exposes them.
+ * [TokenStore]; this class never exposes them. [onSessionEnded] clears the
+ * local ledger so the next account starts from a fresh bootstrap.
  */
 class SessionRepository(
     private val tokenStore: TokenStore,
     private val api: FinApiClient,
+    private val onSessionEnded: suspend () -> Unit = {},
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -40,9 +42,10 @@ class SessionRepository(
     fun onExpired() {
         tokenStore.clear()
         _state.value = SessionState.SignedOut(expired = true)
+        scope.launch { onSessionEnded() }
     }
 
-    /** Revokes the device when possible, then clears local tokens. */
+    /** Revokes the device when possible, then clears local tokens and data. */
     fun signOut() {
         scope.launch {
             try {
@@ -50,6 +53,7 @@ class SessionRepository(
             } finally {
                 tokenStore.clear()
                 _state.value = SessionState.SignedOut()
+                onSessionEnded()
             }
         }
     }

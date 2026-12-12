@@ -1,11 +1,12 @@
 # Fin Android
 
-First Android client for Fin: a Kotlin + Jetpack Compose scaffold with the Señal
-design system. It signs in against the FastAPI service, keeps tokens encrypted on
-the device and reads account balances and the monthly report.
+Android client for Fin: Kotlin + Jetpack Compose with the Señal design system,
+an on-device Room ledger and WorkManager sync against the FastAPI service. It
+signs in against the API, keeps tokens encrypted on the device, mirrors the six
+synced entities locally and lets you create, edit and delete moves offline.
 
-This is the first Android slice, **not** milestone #16 complete. There is no
-offline store and no sync yet; see [Limits](#limits).
+This is milestone #16: Room + WorkManager + an offline outbox. Account and
+category editing is still server-side only; see [Limits](#limits).
 
 ## Requirements
 
@@ -14,9 +15,10 @@ offline store and no sync yet; see [Limits](#limits).
   - platform `android-37.0` (compileSdk 37, Android 17)
   - build-tools `36.0.0`
 - Gradle is provided by the wrapper (9.7.1); no system Gradle is needed.
-- Versions: AGP 9.4.0, Kotlin 2.4.20, Compose BOM 2026.09.00, Ktor 3.6.2.
-  AGP 9 compiles Kotlin itself, so no `kotlin-android` plugin is applied; the
-  KGP version is pinned on the root buildscript classpath.
+- Versions: AGP 9.4.0, Kotlin 2.4.20, Compose BOM 2026.09.00, Ktor 3.6.2,
+  Room 2.8.5, WorkManager 2.11.2, KSP 2.3.15. AGP 9 compiles Kotlin itself, so
+  no `kotlin-android` plugin is applied; the KGP version is pinned on the root
+  buildscript classpath and KSP compiles the Room schema.
 
 ## Build and test
 
@@ -75,18 +77,52 @@ platform default policy.
   fails the tokens are cleared and the login screen reports an expired session.
 - **Reports** — the monthly report: income, expenses, net, top categories,
   subscriptions and the API note.
-- **Moves** — honest read-only placeholder; the transaction list is not part of
-  this scaffold.
-- **Settings** — email, API URL and sign-out. Sign-out revokes the device through
-  `POST /v1/auth/logout` when reachable and always clears the local tokens.
+- **Moves** — the real ledger, read from Room newest first with account and
+  category names, signed amounts in Señal colours and a `Pending sync` marker.
+  The form creates, edits and deletes offline: each action writes the local row
+  and one outbox mutation in a single transaction. Repeated offline edits coalesce
+  into the open mutation instead of queueing versions that would conflict with
+  themselves; deleting a still-unsent draft removes both sides.
+- **Sync engine** — bootstraps when `bootstrap_done = false` (GET
+  `/v1/sync/bootstrap`, replace the mirror, store `last_seq`), pushes the outbox
+  in batches of at most 100 stable `mutation_id`s (POST `/v1/sync/push`), applies
+  `applied` versions and stores `conflicts` with the server version/payload, then
+  pulls every page (GET `/v1/sync/pull?since=&limit=`) and applies each page in a
+  Room transaction. The cursor is only advanced inside that transaction, to the
+  server's `next_seq`; nothing computes `last_seq + 1`. A lost push response is
+  replayed with the same mutation id, so the server reports it as a duplicate
+  instead of creating a second row.
+- **Background sync** — `SyncWorker` (CoroutineWorker) with a connected-network
+  constraint. WorkManager runs a unique 6-hour periodic job and a unique one-time
+  job on login and app start, both with exponential backoff. Settings and Moves
+  expose `Sync now`, the last sync time, the pending count and the conflict count.
+- **Conflicts** — a banner and a dialog list entity, entity id, server version and
+  reason. `Use server` replaces or drops the local row from `server_payload` and
+  removes the mutation; `Retry` rebases `base_version` to the server version,
+  keeps the local payload and re-enqueues. Nothing is merged automatically, and an
+  unresolved update/delete keeps both the local row and its outbox entry.
+- **Settings** — email, API URL, sync status, manual sync and sign-out. Sign-out
+  revokes the device through `POST /v1/auth/logout` when reachable, clears the
+  tokens and drops the local ledger so the next account starts fresh.
 
 ## Limits
 
-- **No Room, no WorkManager, no offline outbox.** Every screen reads from the API;
-  when the API is unreachable the app says so instead of showing stale numbers.
-  Offline reads and a mutation queue belong to the Android sync milestone.
-- No transaction list, filtering, editing or categorisation yet.
+- **Room is not encrypted.** Tokens stay in `EncryptedSharedPreferences`; the
+  ledger relies on the device sandbox (assumption A2 of the milestone). Clearing
+  the app data removes `fin.db` with the outbox.
+- **Single user per install.** Signing out clears the local ledger; a sign-in
+  bootstraps again. There is no multi-account switching.
+- **Read-only mirrors.** Only transactions are editable on the device; accounts,
+  categories, subscriptions, budgets and goals are synced but not edited here.
+- **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
+  retry), not merged field by field.
+- **Background timing is the OS's.** WorkManager starts the 6-hour job when the
+  device and the system allow it; there is no foreground service.
+- Home and Reports still read the API directly; they report an unreachable API
+  instead of falling back to the Room mirror. Moves is the offline surface.
 - No biometric re-authentication and no app-level PIN.
+- Runtime install is not exercised in this environment (no emulator/device); the
+  debug APK and the full JVM test suite are the verification.
 - `androidx.security:security-crypto` is deprecated upstream. The store is
   isolated behind `data/auth/TokenStore.kt`; migrating it to a Keystore-backed
   DataStore is a contained follow-up.
@@ -111,17 +147,51 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
   License: `assets/licenses/archivo-OFL.txt`.
 - Bottom navigation is an ink bar with paper labels and a signal-red marker.
 
+## Local store
+
+`fin.db` (Room schema v1, exported to `app/schemas/`) has eight tables:
+
+| Table | Contents |
+| --- | --- |
+| `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals` | the six sync mirrors; ids/versions/soft deletes and the API payload fields |
+| `outbox_mutations` | one pending `create`/`update`/`delete` per entity, stable `mutation_id`, `base_version`, canonical payload, conflict state |
+| `sync_state` | `last_seq`, `last_sync_at`, `bootstrap_done` and the per-install client UUID |
+
+Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
+Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
+push outcome, pull page) is a single Room transaction. Tokens never enter Room.
+
 ## Layout
 
 ```
 app/src/main/java/com/artur282/fin/
-  FinApp.kt                  application + hand-rolled container
-  MainActivity.kt            edge-to-edge host
-  data/SessionRepository.kt  session state and sign-out
-  data/auth/TokenStore.kt    encrypted token storage
-  data/api/                  Ktor client, DTOs, error envelope
-  domain/                    Money and BaseUrl (pure Kotlin, unit tested)
-  ui/                        theme, Señal primitives, one package per tab
+  FinApp.kt                     application + hand-rolled container
+  MainActivity.kt               edge-to-edge host
+  data/SessionRepository.kt     session state, sign-out and local wipe
+  data/MovesRepository.kt       offline create/edit/delete + outbox coalescing
+  data/auth/TokenStore.kt       encrypted token storage
+  data/api/                     Ktor client, DTOs, error envelope, sync endpoints
+  data/db/                      Room entities, DAOs, database, payload mapping
+  data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
+  domain/                       Money and BaseUrl (pure Kotlin, unit tested)
+  ui/                           theme, Señal primitives, one package per tab
 app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
+  data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)
+  data/db/LocalStoreTest.kt     Robolectric Room tests
+  data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
+  data/sync/SyncWorkerTest.kt   worker result mapping
 ```
+
+## Sync protocol notes
+
+- `bootstrap` reads and stores the server's `last_seq` with the snapshot; the
+  following pull starts at that value, so a change committed after the snapshot is
+  not skipped.
+- `push` sends at most 100 mutations, then the engine re-reads the pending queue.
+  `mutation_id` is generated once at enqueue time and never regenerated.
+- `pull` loops while `has_more` is true. `next_seq` comes from the server; the
+  client never increments a cursor.
+- Transient network failures leave the outbox and the cursor untouched and surface
+  as `Offline`; a manual sync shows it and the worker returns `Result.retry()`.
+  A non-retryable failure returns `Result.failure()` with the state preserved.

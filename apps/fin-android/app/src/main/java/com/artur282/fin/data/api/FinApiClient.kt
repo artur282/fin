@@ -1,8 +1,10 @@
 package com.artur282.fin.data.api
 
-import com.artur282.fin.data.auth.TokenStore
+import com.artur282.fin.data.auth.TokenSource
+import com.artur282.fin.data.sync.SyncApi
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
+import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -33,14 +35,17 @@ import java.io.IOException
  * session alive: only a refused refresh signs the user out. Tokens are never
  * written to the log.
  */
-class FinApiClient(private val tokenStore: TokenStore) {
+class FinApiClient(
+    private val tokenStore: TokenSource,
+    engine: HttpClientEngine? = null,
+) : SyncApi {
 
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
     }
 
-    private val client = HttpClient(OkHttp) {
+    private val client = HttpClient(engine ?: OkHttp.create()) {
         expectSuccess = false
         install(ContentNegotiation) { json(json) }
         install(HttpTimeout) {
@@ -95,15 +100,39 @@ class FinApiClient(private val tokenStore: TokenStore) {
         return authorizedGet("/v1/reports/monthly$query").body()
     }
 
-    private suspend fun authorizedGet(path: String): HttpResponse {
+    // --- sync -------------------------------------------------------------
+
+    override suspend fun bootstrap(): BootstrapDto =
+        authorizedGet("/v1/sync/bootstrap").body()
+
+    override suspend fun pull(since: Long, limit: Int): PullResponseDto =
+        authorizedGet("/v1/sync/pull?since=$since&limit=$limit").body()
+
+    override suspend fun push(mutations: List<MutationDto>): PushResponseDto {
+        val request = PushRequestDto(mutations = mutations)
+        return authorizedPost("/v1/sync/push", request).body()
+    }
+
+    private suspend fun authorizedGet(path: String): HttpResponse =
+        authorized { token -> sendGet(path, token) }
+
+    private suspend fun authorizedPost(path: String, request: PushRequestDto): HttpResponse =
+        authorized { token -> sendPost(path, token, request) }
+
+    /**
+     * Sends an authenticated request, refreshing once on a 401 `unauthorized`.
+     * A transport failure during refresh keeps the session alive: only a
+     * refused refresh signs the user out.
+     */
+    private suspend fun authorized(send: suspend (String?) -> HttpResponse): HttpResponse {
         val usedToken = tokenStore.accessToken()
-        var response = sendGet(path, usedToken)
+        var response = send(usedToken)
         if (response.status == HttpStatusCode.Unauthorized) {
             val failure = response.toApiException()
             if (failure.code != CODE_UNAUTHORIZED) throw failure
             when (refreshIfNeeded(usedToken)) {
                 RefreshOutcome.REFRESHED ->
-                    response = sendGet(path, tokenStore.accessToken())
+                    response = send(tokenStore.accessToken())
                 // A dead network is not proof that the refresh token is invalid:
                 // keep the session and let the user retry.
                 RefreshOutcome.UNAVAILABLE -> throw ApiException.offline()
@@ -119,6 +148,27 @@ class FinApiClient(private val tokenStore: TokenStore) {
         return try {
             client.get(url) {
                 if (token != null) bearerAuth(token)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException.offline()
+        } catch (e: Exception) {
+            throw ApiException.offline()
+        }
+    }
+
+    private suspend fun sendPost(
+        path: String,
+        token: String?,
+        request: PushRequestDto,
+    ): HttpResponse {
+        val url = tokenStore.baseUrl().trimEnd('/') + path
+        return try {
+            client.post(url) {
+                if (token != null) bearerAuth(token)
+                contentType(ContentType.Application.Json)
+                setBody(request)
             }
         } catch (e: CancellationException) {
             throw e

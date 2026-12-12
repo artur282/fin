@@ -3,8 +3,8 @@
 **Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
 accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
 cashflow forecast, CSV/PDF imports and an optional AI gateway; the Compose deployment stack
-exists but has not been deployed to a real VPS. Desktop, Android and scanned-PDF OCR are not
-built.
+exists but has not been deployed to a real VPS. Desktop and scanned-PDF OCR are not built;
+Android has an offline-capable first slice.
 
 ## Now
 
@@ -23,13 +23,13 @@ built.
 - [x] Phase 1: Señal design system applied to the web client (desktop sidebar, mobile bottom nav/drawer, self-hosted Archivo) with reusable tokens for desktop/Android (issue #25).
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
-- [x] Phase 4 first slice: Android Compose scaffold with Señal, login, encrypted tokens and a read-only dashboard (issue #16; Room/WorkManager and offline sync pending).
+- [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves and explicit conflicts (issue #16; device verification, accounts/detail screens and Room migrations pending).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next
 
 - [ ] Phase 2: Tauri 2 desktop with SQLite outbox and conflict UI.
-- [ ] Phase 4: Android client with Room and WorkManager sync.
+- [ ] Phase 4: Android real-device verification, accounts/detail screens and release.
 
 ## Later
 

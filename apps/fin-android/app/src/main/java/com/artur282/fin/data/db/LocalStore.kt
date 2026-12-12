@@ -1,0 +1,336 @@
+package com.artur282.fin.data.db
+
+import androidx.room.withTransaction
+import com.artur282.fin.data.api.AccountDto
+import com.artur282.fin.data.api.BootstrapDto
+import com.artur282.fin.data.api.BudgetDto
+import com.artur282.fin.data.api.CategoryDto
+import com.artur282.fin.data.api.ChangeDto
+import com.artur282.fin.data.api.GoalDto
+import com.artur282.fin.data.api.PushResponseDto
+import com.artur282.fin.data.api.SubscriptionDto
+import com.artur282.fin.data.api.TransactionDto
+import com.artur282.fin.data.sync.PendingMutation
+import com.artur282.fin.data.sync.SyncStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.util.UUID
+
+/**
+ * The Room implementation of local storage: the six sync mirrors, the outbox
+ * and the cursor. Every mutation of more than one row runs in one Room
+ * transaction, so a crash cannot leave a half-applied page or batch.
+ */
+class LocalStore(private val db: FinDatabase) : SyncStore {
+
+    private val accounts = db.accountDao()
+    private val categories = db.categoryDao()
+    private val transactions = db.transactionDao()
+    private val subscriptions = db.subscriptionDao()
+    private val budgets = db.budgetDao()
+    private val goals = db.goalDao()
+    private val outbox = db.outboxDao()
+    private val syncState = db.syncStateDao()
+
+    // --- SyncStore --------------------------------------------------------
+
+    override suspend fun bootstrapDone(): Boolean = syncState.get()?.bootstrapDone ?: false
+
+    override suspend fun lastSeq(): Long = syncState.get()?.lastSeq ?: 0
+
+    override suspend fun replaceFromBootstrap(snapshot: BootstrapDto) {
+        db.withTransaction {
+            ensureState()
+            // Bootstrap happens before any local write is possible (the form
+            // needs server accounts), so a clean replace is safe.
+            outbox.deleteAll()
+            accounts.deleteAll()
+            categories.deleteAll()
+            transactions.deleteAll()
+            subscriptions.deleteAll()
+            budgets.deleteAll()
+            goals.deleteAll()
+
+            accounts.upsertAll(snapshot.accounts.map { it.toEntity() })
+            categories.upsertAll(snapshot.categories.map { it.toEntity() })
+            transactions.upsertAll(snapshot.transactions.map { it.toEntity() })
+            subscriptions.upsertAll(snapshot.subscriptions.map { it.toEntity() })
+            budgets.upsertAll(snapshot.budgets.map { it.toEntity() })
+            goals.upsertAll(snapshot.goals.map { it.toEntity() })
+            syncState.markBootstrapDone(snapshot.lastSeq)
+        }
+    }
+
+    override suspend fun pendingMutations(limit: Int): List<PendingMutation> =
+        outbox.pending(limit).map {
+            PendingMutation(
+                mutationId = it.mutationId,
+                clientId = it.clientId,
+                entity = it.entity,
+                entityId = it.entityId,
+                op = it.op,
+                baseVersion = it.baseVersion,
+                payloadJson = it.payloadJson,
+            )
+        }
+
+    override suspend fun applyPushResult(response: PushResponseDto) {
+        db.withTransaction {
+            response.applied.forEach { applied ->
+                val row = outbox.get(applied.mutationId) ?: return@forEach
+                setVersion(row.entity, row.entityId, applied.version)
+                outbox.delete(applied.mutationId)
+            }
+            response.conflicts.forEach { conflict ->
+                val row = outbox.get(conflict.mutationId) ?: return@forEach
+                outbox.upsert(
+                    row.copy(
+                        state = OutboxMutationEntity.STATE_CONFLICT,
+                        serverVersion = conflict.serverVersion,
+                        serverPayloadJson = conflict.serverPayload?.toString(),
+                        conflictReason = conflict.reason,
+                        lastError = conflict.reason,
+                    ),
+                )
+            }
+        }
+    }
+
+    override suspend fun applyPullPage(changes: List<ChangeDto>, nextSeq: Long) {
+        db.withTransaction {
+            ensureState()
+            changes.forEach { change -> PayloadMapping.apply(change.entity, change.payload, db) }
+            // The cursor moves last, inside the same transaction: a failure
+            // above rolls it back with the page.
+            syncState.setLastSeq(nextSeq)
+        }
+    }
+
+    override suspend fun markSyncCompleted(at: String) {
+        db.withTransaction {
+            ensureState()
+            syncState.setLastSyncAt(at)
+        }
+    }
+
+    // --- flows for the UI -------------------------------------------------
+
+    fun observeSyncState(): Flow<SyncStateEntity?> = syncState.observe()
+    fun observePendingCount(): Flow<Int> = outbox.observePendingCount()
+    fun observeConflicts(): Flow<List<OutboxMutationEntity>> = outbox.observeConflicts()
+    fun observeTransactionOutbox(): Flow<List<OutboxMutationEntity>> =
+        outbox.observeForTransactions()
+
+    fun observeAccounts(): Flow<List<AccountEntity>> = accounts.observeActive()
+    fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeActive()
+    fun observeTransactions(): Flow<List<TransactionEntity>> = transactions.observeActive()
+
+    // --- write primitives used by MovesRepository ------------------------
+
+    suspend fun <T> inTransaction(block: suspend () -> T): T = db.withTransaction { block() }
+
+    suspend fun clientId(): String = ensureState().clientId
+
+    suspend fun account(id: String): AccountEntity? = accounts.get(id)
+
+    suspend fun transaction(id: String): TransactionEntity? = transactions.get(id)
+
+    suspend fun upsertTransaction(row: TransactionEntity) = transactions.upsert(row)
+
+    suspend fun deleteTransaction(id: String) = transactions.delete(id)
+
+    suspend fun outboxForEntity(entityId: String): List<OutboxMutationEntity> =
+        outbox.forEntity(entityId)
+
+    suspend fun putOutbox(row: OutboxMutationEntity) = outbox.upsert(row)
+
+    suspend fun deleteOutbox(mutationId: String) = outbox.delete(mutationId)
+
+    suspend fun deleteOutboxForEntity(entityId: String) = outbox.deleteForEntity(entityId)
+
+    // --- conflict resolution ---------------------------------------------
+
+    /** Use server: replace the local row with server_payload, or drop it, then remove the mutation. */
+    suspend fun useServer(mutationId: String) {
+        db.withTransaction {
+            val row = outbox.get(mutationId) ?: return@withTransaction
+            val payload = row.serverPayloadJson
+            if (payload != null) {
+                PayloadMapping.apply(
+                    row.entity,
+                    Json.parseToJsonElement(payload).jsonObject,
+                    db,
+                )
+            } else {
+                deleteRow(row.entity, row.entityId)
+            }
+            outbox.delete(mutationId)
+        }
+    }
+
+    /**
+     * Retry: rebase on the server version, keep the local payload and put the
+     * mutation back in the pending queue. Nothing is merged.
+     */
+    suspend fun retryConflict(mutationId: String) {
+        db.withTransaction {
+            val row = outbox.get(mutationId) ?: return@withTransaction
+            // A create whose id already exists cannot be retried as a create:
+            // re-apply the local payload as an update of the server row. The
+            // transaction update schema forbids `source`, so drop it.
+            val rebasedOp =
+                if (row.op == "create" && row.serverVersion != null) "update" else row.op
+            val payload =
+                if (rebasedOp != row.op) withoutSource(row.payloadJson) else row.payloadJson
+            outbox.upsert(
+                row.copy(
+                    op = rebasedOp,
+                    payloadJson = payload,
+                    state = OutboxMutationEntity.STATE_PENDING,
+                    baseVersion = row.serverVersion ?: row.baseVersion,
+                    serverVersion = null,
+                    serverPayloadJson = null,
+                    conflictReason = null,
+                    attempts = row.attempts + 1,
+                    lastError = null,
+                ),
+            )
+        }
+    }
+
+    /** Drops every local row and the cursor; called when the session ends. */
+    suspend fun clearAll() {
+        db.withTransaction {
+            outbox.deleteAll()
+            accounts.deleteAll()
+            categories.deleteAll()
+            transactions.deleteAll()
+            subscriptions.deleteAll()
+            budgets.deleteAll()
+            goals.deleteAll()
+            syncState.deleteAll()
+        }
+    }
+
+    private suspend fun ensureState(): SyncStateEntity {
+        syncState.get()?.let { return it }
+        syncState.insertIfMissing(SyncStateEntity(clientId = UUID.randomUUID().toString()))
+        return syncState.get() ?: error("sync_state row missing")
+    }
+
+    private fun withoutSource(payloadJson: String): String {
+        val payload = Json.parseToJsonElement(payloadJson).jsonObject
+        return JsonObject(payload.filterKeys { it != "source" }).toString()
+    }
+
+    private suspend fun setVersion(entity: String, id: String, version: Int) {
+        when (entity) {
+            "account" -> accounts.setVersion(id, version)
+            "category" -> categories.setVersion(id, version)
+            "transaction" -> transactions.setVersion(id, version)
+            "subscription" -> subscriptions.setVersion(id, version)
+            "budget" -> budgets.setVersion(id, version)
+            "goal" -> goals.setVersion(id, version)
+            else -> error("unknown entity: $entity")
+        }
+    }
+
+    private suspend fun deleteRow(entity: String, id: String) {
+        when (entity) {
+            "account" -> accounts.delete(id)
+            "category" -> categories.delete(id)
+            "transaction" -> transactions.delete(id)
+            "subscription" -> subscriptions.delete(id)
+            "budget" -> budgets.delete(id)
+            "goal" -> goals.delete(id)
+            else -> error("unknown entity: $entity")
+        }
+    }
+}
+
+private fun AccountDto.toEntity() = AccountEntity(
+    id = id,
+    name = name,
+    type = type,
+    currency = currency,
+    institution = institution,
+    openingBalanceMinor = openingBalanceMinor,
+    archivedAt = archivedAt,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun CategoryDto.toEntity() = CategoryEntity(
+    id = id,
+    parentId = parentId,
+    name = name,
+    kind = kind,
+    color = color,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun TransactionDto.toEntity() = TransactionEntity(
+    id = id,
+    accountId = accountId,
+    date = date,
+    amountMinor = amountMinor,
+    currency = currency,
+    counterparty = counterparty,
+    description = description,
+    categoryId = categoryId,
+    notes = notes,
+    source = source,
+    externalId = externalId,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun SubscriptionDto.toEntity() = SubscriptionEntity(
+    id = id,
+    merchant = merchant,
+    amountMinor = amountMinor,
+    currency = currency,
+    cadence = cadence,
+    nextRenewal = nextRenewal,
+    status = status,
+    confidence = confidence,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun BudgetDto.toEntity() = BudgetEntity(
+    id = id,
+    categoryId = categoryId,
+    period = period,
+    amountMinor = amountMinor,
+    currency = currency,
+    rollover = rollover,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun GoalDto.toEntity() = GoalEntity(
+    id = id,
+    name = name,
+    targetMinor = targetMinor,
+    currency = currency,
+    targetDate = targetDate,
+    accountId = accountId,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)

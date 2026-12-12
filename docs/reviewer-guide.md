@@ -34,7 +34,7 @@ Sign in with `demo@example.com` / `demo-password-123`. Follow the tour in
 | Sync | `apps/fin-api/src/fin_api/routes/sync.py`, `mutations.py`, `tests/test_sync.py` | `mutation_id` idempotency, `base_version` conflicts, monotonic `seq`, two-client proof |
 | Writes | `apps/fin-api/src/fin_api/mutations.py` | One write path for REST and sync; one change row per mutation; a per-user advisory lock makes seq order equal commit order |
 | Data ownership | `apps/fin-api/src/fin_api/routes/data.py`, `apps/fin-web/src/pages/SettingsPage.tsx` | Export excludes tokens and secrets; delete needs the password plus DELETE and cascades |
-| Android | `apps/fin-android/app/src/main/java/com/artur282/fin` | Señal tokens, EncryptedSharedPreferences, single 401 refresh; no offline store yet |
+| Android | `apps/fin-android/app/src/main/java/com/artur282/fin` | Room mirror, outbox, WorkManager sync and explicit conflicts; Home/Reports online; no device runtime yet |
 | Imports | `apps/fin-api/src/fin_api/services/csv_import.py`, `pdf_import.py`, `routes/imports.py` | Preview/commit share rules, duplicate detection, idempotent re-commit |
 | AI | `apps/fin-api/src/fin_api/crypto.py`, `services/ai_gateway.py` | AES-256-GCM, AAD `user_id\|provider`, keys never returned or logged, citations validated |
 | Web auth | `apps/fin-web/src/lib/api.ts`, `auth.tsx` | Access token in memory only, refresh in an httpOnly cookie, single-flight refresh |
@@ -45,7 +45,7 @@ has 42 paths at the recorded commit.
 ## 4. Check the evidence (1 minute)
 
 - `make check` must be green: 60 py-core + 191 API + 78 CLI + 80 web tests;
-  `make android-check` adds 11 JVM tests.
+  `make android-check` adds 34 JVM tests.
 - CI run [48927130196](https://github.com/artur282/fin/actions/runs/48927130196)
   is the last recorded full run (6/6 jobs).
 - The screenshots in [`docs/screenshots/`](screenshots/) are real seeded data,
@@ -61,7 +61,7 @@ has 42 paths at the recorded commit.
 - **Deployment.** The Compose stack is validated (`docker compose config`, image
   builds, in-image migrations) but has not been deployed to a real VPS in this
   repository's history. Do not read the deploy docs as a uptime claim.
-- **Desktop and Android.** Desktop is not built (no WebKitGTK on the development machine). Android is a first scaffold: login, encrypted tokens and a read-only Home/Reports, with 11 JVM tests; Room, WorkManager and offline sync are not implemented.
+- **Desktop and Android.** Desktop is not built (no WebKitGTK on the development machine). Android has an offline-capable first slice: Room mirror, outbox, WorkManager, offline Moves and a conflict dialog, with 34 JVM tests. Home/Reports are online-only, accounts/detail and Room migrations are pending, and no device runtime was verified.
 - **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because
   v1 has no OCR.

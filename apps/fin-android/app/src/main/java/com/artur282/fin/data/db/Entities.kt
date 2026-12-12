@@ -1,0 +1,143 @@
+package com.artur282.fin.data.db
+
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+// Room mirrors of the six synced entities. Every row keeps the server fields:
+// the UUID string id, the optimistic version, deleted_at for soft deletes and
+// the payload fields the UI reads. Money is Long minor units; every date and
+// timestamp is an ISO-8601 string, so SQLite text ordering is chronological.
+// Tokens never enter Room.
+
+@Entity(tableName = "accounts", indices = [Index("deletedAt")])
+data class AccountEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val type: String,
+    val currency: String,
+    val institution: String? = null,
+    val openingBalanceMinor: Long = 0,
+    val archivedAt: String? = null,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+@Entity(tableName = "categories", indices = [Index("deletedAt"), Index("kind")])
+data class CategoryEntity(
+    @PrimaryKey val id: String,
+    val parentId: String? = null,
+    val name: String,
+    val kind: String = "expense",
+    val color: String? = null,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+@Entity(tableName = "transactions", indices = [Index("deletedAt"), Index("date"), Index("accountId")])
+data class TransactionEntity(
+    @PrimaryKey val id: String,
+    val accountId: String,
+    val date: String,
+    val amountMinor: Long,
+    val currency: String,
+    val counterparty: String? = null,
+    val description: String? = null,
+    val categoryId: String? = null,
+    val notes: String? = null,
+    val source: String = "android",
+    val externalId: String? = null,
+    val version: Int = 0,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+@Entity(tableName = "subscriptions", indices = [Index("deletedAt"), Index("nextRenewal")])
+data class SubscriptionEntity(
+    @PrimaryKey val id: String,
+    val merchant: String,
+    val amountMinor: Long,
+    val currency: String,
+    val cadence: String = "monthly",
+    val nextRenewal: String,
+    val status: String = "detected",
+    val confidence: Int = 50,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+@Entity(tableName = "budgets", indices = [Index("deletedAt"), Index("period")])
+data class BudgetEntity(
+    @PrimaryKey val id: String,
+    val categoryId: String? = null,
+    val period: String = "month",
+    val amountMinor: Long,
+    val currency: String,
+    val rollover: Boolean = false,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+@Entity(tableName = "goals", indices = [Index("deletedAt")])
+data class GoalEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val targetMinor: Long,
+    val currency: String,
+    val targetDate: String,
+    val accountId: String? = null,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+/** One queued local write. A row is only removed after the server applied it. */
+@Entity(
+    tableName = "outbox_mutations",
+    indices = [Index("entityId"), Index("state"), Index("createdAt")],
+)
+data class OutboxMutationEntity(
+    @PrimaryKey val mutationId: String,
+    val clientId: String,
+    val entity: String,
+    val entityId: String,
+    /** create, update or delete. */
+    val op: String,
+    val baseVersion: Int,
+    /** Canonical API payload, encoded with explicit nulls so a cleared field stays cleared. */
+    val payloadJson: String,
+    val createdAt: Long,
+    /** pending or conflict. */
+    val state: String = STATE_PENDING,
+    val serverVersion: Int? = null,
+    val serverPayloadJson: String? = null,
+    val conflictReason: String? = null,
+    val attempts: Int = 0,
+    val lastError: String? = null,
+) {
+    companion object {
+        const val STATE_PENDING = "pending"
+        const val STATE_CONFLICT = "conflict"
+    }
+}
+
+/** The single sync cursor row (id = 1). */
+@Entity(tableName = "sync_state")
+data class SyncStateEntity(
+    @PrimaryKey val id: Int = 1,
+    val lastSeq: Long = 0,
+    val lastSyncAt: String? = null,
+    val bootstrapDone: Boolean = false,
+    /** Stable per-install client UUID sent with every mutation. */
+    val clientId: String,
+)

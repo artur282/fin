@@ -26,9 +26,11 @@ import com.artur282.fin.ui.home.HomeViewModel
 import com.artur282.fin.ui.login.LoginScreen
 import com.artur282.fin.ui.login.LoginViewModel
 import com.artur282.fin.ui.moves.MovesScreen
+import com.artur282.fin.ui.moves.MovesViewModel
 import com.artur282.fin.ui.reports.ReportsScreen
 import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.SettingsScreen
+import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
 
 @Composable
@@ -42,6 +44,7 @@ fun FinRoot(container: AppContainer) {
                     api = container.api,
                     tokenStore = container.tokenStore,
                     session = container.session,
+                    onSignedIn = container::onSignedIn,
                 ),
             )
             LoginScreen(viewModel = loginViewModel, expired = current.expired)
@@ -54,6 +57,9 @@ private fun MainShell(container: AppContainer) {
     var selectedTab by rememberSaveable { mutableStateOf(FinTab.HOME) }
     val email = remember { container.tokenStore.email() }
     val baseUrl = remember { container.tokenStore.baseUrl() }
+    val syncStatus: SyncStatusViewModel = viewModel(
+        factory = SyncStatusViewModel.factory(container.localStore, container.syncEngine),
+    )
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -74,7 +80,15 @@ private fun MainShell(container: AppContainer) {
                     HomeScreen(homeViewModel)
                 }
 
-                FinTab.MOVES -> MovesScreen(onOpenReports = { selectedTab = FinTab.REPORTS })
+                FinTab.MOVES -> {
+                    val movesViewModel: MovesViewModel = viewModel(
+                        factory = MovesViewModel.factory(
+                            repository = container.movesRepository,
+                            store = container.localStore,
+                        ),
+                    )
+                    MovesScreen(viewModel = movesViewModel, syncStatus = syncStatus)
+                }
 
                 FinTab.REPORTS -> {
                     val reportsViewModel: ReportsViewModel = viewModel(
@@ -88,6 +102,7 @@ private fun MainShell(container: AppContainer) {
                     baseUrl = baseUrl,
                     versionName = BuildConfig.VERSION_NAME,
                     onSignOut = { container.session.signOut() },
+                    syncStatus = syncStatus,
                 )
             }
         }

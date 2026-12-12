@@ -2,6 +2,7 @@ package com.artur282.fin.data.api
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 // Wire shapes mirroring apps/fin-api/src/fin_api/schemas.py. Only the fields
 // this scaffold reads are modelled; the client ignores unknown keys, so adding
@@ -86,4 +87,173 @@ data class ApiErrorDetail(
     val code: String = "internal_error",
     val message: String = "Request failed",
     @SerialName("request_id") val requestId: String? = null,
+)
+
+// --- sync -----------------------------------------------------------------
+// Wire shapes for GET /v1/sync/bootstrap, POST /v1/sync/push and
+// GET /v1/sync/pull. Payloads stay JsonObject: the server owns the canonical
+// shape and the app maps the fields it stores.
+
+@Serializable
+data class AccountDto(
+    val id: String,
+    val name: String,
+    val type: String,
+    val currency: String,
+    val institution: String? = null,
+    @SerialName("opening_balance_minor") val openingBalanceMinor: Long = 0,
+    @SerialName("archived_at") val archivedAt: String? = null,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class CategoryDto(
+    val id: String,
+    @SerialName("parent_id") val parentId: String? = null,
+    val name: String,
+    val kind: String = "expense",
+    val color: String? = null,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class TransactionDto(
+    val id: String,
+    @SerialName("account_id") val accountId: String,
+    val date: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val counterparty: String? = null,
+    val description: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val notes: String? = null,
+    val source: String = "manual",
+    @SerialName("external_id") val externalId: String? = null,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class SubscriptionDto(
+    val id: String,
+    val merchant: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val cadence: String = "monthly",
+    @SerialName("next_renewal") val nextRenewal: String,
+    val status: String = "detected",
+    val confidence: Int = 50,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class BudgetDto(
+    val id: String,
+    @SerialName("category_id") val categoryId: String? = null,
+    val period: String = "month",
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val rollover: Boolean = false,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class GoalDto(
+    val id: String,
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    val currency: String,
+    @SerialName("target_date") val targetDate: String,
+    @SerialName("account_id") val accountId: String? = null,
+    @SerialName("progress_minor") val progressMinor: Long = 0,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class BootstrapDto(
+    val accounts: List<AccountDto> = emptyList(),
+    val categories: List<CategoryDto> = emptyList(),
+    val transactions: List<TransactionDto> = emptyList(),
+    val subscriptions: List<SubscriptionDto> = emptyList(),
+    val budgets: List<BudgetDto> = emptyList(),
+    val goals: List<GoalDto> = emptyList(),
+    @SerialName("last_seq") val lastSeq: Long = 0,
+)
+
+@Serializable
+data class PushRequestDto(
+    @SerialName("device_id") val deviceId: String? = null,
+    val mutations: List<MutationDto>,
+)
+
+@Serializable
+data class MutationDto(
+    @SerialName("mutation_id") val mutationId: String,
+    @SerialName("client_id") val clientId: String? = null,
+    val entity: String,
+    @SerialName("entity_id") val entityId: String,
+    val op: String,
+    @SerialName("base_version") val baseVersion: Int,
+    val payload: JsonObject = JsonObject(emptyMap()),
+)
+
+@Serializable
+data class AppliedMutationDto(
+    @SerialName("mutation_id") val mutationId: String,
+    @SerialName("entity_id") val entityId: String,
+    val version: Int,
+    val seq: Long? = null,
+    val duplicate: Boolean = false,
+)
+
+@Serializable
+data class ConflictDto(
+    @SerialName("mutation_id") val mutationId: String,
+    val entity: String,
+    @SerialName("entity_id") val entityId: String,
+    @SerialName("server_version") val serverVersion: Int? = null,
+    @SerialName("server_payload") val serverPayload: JsonObject? = null,
+    val reason: String,
+)
+
+@Serializable
+data class PushResponseDto(
+    val applied: List<AppliedMutationDto> = emptyList(),
+    val conflicts: List<ConflictDto> = emptyList(),
+    @SerialName("next_seq") val nextSeq: Long = 0,
+)
+
+@Serializable
+data class ChangeDto(
+    val seq: Long,
+    val entity: String,
+    @SerialName("entity_id") val entityId: String,
+    val op: String,
+    val version: Int,
+    val payload: JsonObject,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class PullResponseDto(
+    val changes: List<ChangeDto> = emptyList(),
+    @SerialName("next_seq") val nextSeq: Long = 0,
+    @SerialName("has_more") val hasMore: Boolean = false,
 )

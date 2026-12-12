@@ -1,0 +1,97 @@
+package com.artur282.fin.data.api
+
+import com.artur282.fin.data.auth.TokenSource
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Preserve tests for the API client behavior the sync work reuses: a 401 with
+ * `code == "unauthorized"` refreshes once and replays with the new token, and
+ * the server error envelope still becomes a typed [ApiException].
+ */
+class FinApiClientTest {
+
+    @Test
+    fun refreshesOnceAndReplaysWithTheNewToken() = runTest {
+        val tokens = FakeTokens()
+        val seen = mutableListOf<String?>()
+        val engine = MockEngine { request ->
+            seen += request.headers[HttpHeaders.Authorization]
+            when {
+                request.url.encodedPath == "/v1/auth/refresh" -> respondJson(
+                    """{"access_token":"new-access","refresh_token":"rotated","token_type":"bearer","expires_in":900}""",
+                )
+                request.headers[HttpHeaders.Authorization] == "Bearer new-access" -> respondJson(
+                    """[{"account_id":"a1","name":"Checking","currency":"EUR","balance_minor":12345}]""",
+                )
+                else -> respondJson(
+                    """{"error":{"code":"unauthorized","message":"expired token","request_id":"req-1"}}""",
+                    HttpStatusCode.Unauthorized,
+                )
+            }
+        }
+
+        val client = FinApiClient(tokens, engine)
+        val balances = client.accountBalances()
+
+        assertEquals(1, balances.size)
+        assertEquals(12345L, balances.single().balanceMinor)
+        assertEquals("new-access" to "rotated", tokens.saved)
+        assertEquals(
+            listOf("Bearer old-access", null, "Bearer new-access"),
+            seen,
+        )
+    }
+
+    @Test
+    fun serverErrorsBecomeTypedApiExceptions() = runTest {
+        val engine = MockEngine {
+            respondJson(
+                """{"error":{"code":"validation_error","message":"bad input","request_id":"req-9"}}""",
+                HttpStatusCode.UnprocessableEntity,
+            )
+        }
+        val client = FinApiClient(FakeTokens(), engine)
+
+        val failure = runCatching { client.accountBalances() }.exceptionOrNull()
+
+        assertTrue(failure is ApiException)
+        failure as ApiException
+        assertEquals(422, failure.status)
+        assertEquals("validation_error", failure.code)
+        assertEquals("bad input", failure.message)
+        assertEquals("req-9", failure.requestId)
+    }
+
+    private fun MockRequestHandleScope.respondJson(
+        content: String,
+        status: HttpStatusCode = HttpStatusCode.OK,
+    ) = respond(
+        content = content,
+        status = status,
+        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+    )
+
+    private class FakeTokens : TokenSource {
+        private var access = "old-access"
+        private var refresh = "refresh-1"
+        var saved: Pair<String, String>? = null
+
+        override fun baseUrl(): String = "http://test.local"
+        override fun accessToken(): String = access
+        override fun refreshToken(): String = refresh
+        override fun saveTokens(accessToken: String, refreshToken: String) {
+            access = accessToken
+            refresh = refreshToken
+            saved = accessToken to refreshToken
+        }
+    }
+}

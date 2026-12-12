@@ -17,7 +17,7 @@ import com.artur282.fin.BuildConfig
  * migration to a Keystore-backed DataStore is documented in the README.
  */
 @Suppress("DEPRECATION")
-class TokenStore(context: Context) {
+class TokenStore(context: Context) : TokenSource {
 
     private val appContext = context.applicationContext
 
@@ -34,11 +34,12 @@ class TokenStore(context: Context) {
         )
     }
 
-    fun baseUrl(): String = prefs.getString(KEY_BASE_URL, null) ?: BuildConfig.DEFAULT_API_BASE_URL
+    override fun baseUrl(): String =
+        prefs.getString(KEY_BASE_URL, null) ?: BuildConfig.DEFAULT_API_BASE_URL
 
-    fun accessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
+    override fun accessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
 
-    fun refreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
+    override fun refreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
 
     fun email(): String? = prefs.getString(KEY_EMAIL, null)
 
@@ -60,7 +61,7 @@ class TokenStore(context: Context) {
     }
 
     /** Stores the rotated pair returned by /v1/auth/refresh. */
-    fun saveTokens(accessToken: String, refreshToken: String) {
+    override fun saveTokens(accessToken: String, refreshToken: String) {
         prefs.edit()
             .putString(KEY_ACCESS_TOKEN, accessToken)
             .putString(KEY_REFRESH_TOKEN, refreshToken)

@@ -1,6 +1,8 @@
 package com.artur282.fin.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,8 +13,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
@@ -22,9 +27,13 @@ import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.sync.SyncStatusViewModel
+import com.artur282.fin.ui.sync.formatSyncTime
 import com.artur282.fin.ui.theme.Gray
+import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Signal
 
 @Composable
 fun SettingsScreen(
@@ -32,8 +41,11 @@ fun SettingsScreen(
     baseUrl: String,
     versionName: String,
     onSignOut: () -> Unit,
+    syncStatus: SyncStatusViewModel,
     modifier: Modifier = Modifier,
 ) {
+    val sync by syncStatus.state.collectAsStateWithLifecycle()
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -61,13 +73,60 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
 
         SenalCard(background = LightGray) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SenalSectionTitle("Sync")
+                SenalLabel(
+                    when {
+                        sync.busy -> "Syncing"
+                        !sync.bootstrapDone -> "First sync pending"
+                        else -> "Idle"
+                    },
+                    color = Muted,
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            SenalKeyValueRow(label = "Last sync", value = formatSyncTime(sync.lastSyncAt))
+            SenalDivider()
+            SenalKeyValueRow(label = "Pending", value = sync.pendingCount.toString())
+            SenalDivider()
+            SenalKeyValueRow(
+                label = "Conflicts",
+                value = sync.conflicts.size.toString(),
+                valueColor = if (sync.conflicts.isEmpty()) Ink else Signal,
+            )
+            sync.error?.let { message ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Signal,
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            SenalButton(
+                text = if (sync.busy) "Syncing" else "Sync now",
+                onClick = syncStatus::syncNow,
+                enabled = !sync.busy,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+
+        SenalCard(background = LightGray) {
             SenalSectionTitle("About")
             Spacer(Modifier.height(4.dp))
             SenalKeyValueRow(label = "App", value = "Fin Android $versionName")
             SenalDivider()
-            SenalKeyValueRow(label = "Storage", value = "Encrypted prefs")
+            SenalKeyValueRow(label = "Tokens", value = "Encrypted prefs")
             SenalDivider()
-            SenalKeyValueRow(label = "Offline", value = "No cache")
+            SenalKeyValueRow(label = "Ledger", value = "Room · fin.db")
+            SenalDivider()
+            SenalKeyValueRow(label = "Offline", value = "Outbox + background sync")
             SenalDivider()
             SenalField(
                 label = "Design",
@@ -77,7 +136,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            text = "Requests go straight to the API. When the API is unreachable every screen reports it instead of showing stale numbers.",
+            text = "Moves read and write the on-device ledger. Background and manual sync exchange changes with the server; unresolved conflicts stay visible until you choose a side.",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
