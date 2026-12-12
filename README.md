@@ -10,7 +10,7 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 > auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
 > goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
 > gateway covers provider configuration, ask and categorization. A Docker Compose deployment
-> exists. Desktop is not built yet; Android has an offline-capable first slice (Room mirror, outbox, WorkManager sync and offline Moves), and scanned-PDF OCR is not built yet.
+> exists. Desktop is not built yet; Android has an offline-capable first slice (Room mirror, outbox, WorkManager sync and offline Moves), verified on the lite_phone_37 emulator, and scanned-PDF OCR is not built yet.
 
 ## Why Fin
 
@@ -62,7 +62,7 @@ The product rules are deliberately boring:
 - Señal theme, login against the API, access/refresh tokens in EncryptedSharedPreferences and a single mutex 401 refresh.
 - Room mirrors the six sync entities; Moves lists, creates, edits and deletes offline through a coalesced outbox with pending markers and an explicit conflict dialog (Use server / Retry).
 - WorkManager syncs with a network constraint (6 h periodic + one-time on login/start, manual Sync now, backoff); Home and Reports stay online-only.
-- `./gradlew :app:testDebugUnitTest :app:assembleDebug` (JDK 21 + Android SDK 37); 34 JVM tests. No emulator/device runtime yet, no accounts/detail screens, no Room migration test (issue #16).
+- `./gradlew :app:testDebugUnitTest :app:assembleDebug` (JDK 21 + Android SDK 37); 34 JVM tests. Runtime verified on the `lite_phone_37` emulator (login, offline create/sync, Reports, Settings, WorkManager); no physical device, accounts/detail screens or Room migration test yet (issue #16).
 
 **`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
 
@@ -240,7 +240,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 - Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts and the desktop client are not built yet; Android is an offline-capable first slice.
 - The 60-second demo is local and seeded; there is no hosted demo.
-- Android: offline Moves, Room mirror, outbox and WorkManager work; Home/Reports are online-only, accounts/detail screens are pending and no emulator/device runtime has been verified.
+- Android: offline Moves, Room mirror, outbox and WorkManager work and were verified on the lite_phone_37 emulator; Home/Reports are online-only, and a physical device, accounts/detail screens and a Room migration test are pending.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
 - No desktop (Tauri) client yet; the Android client covers login and offline Moves, and the sync API is implemented and tested.
 - The web app has PWA metadata but no service worker or offline cache.

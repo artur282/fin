@@ -28,14 +28,15 @@ docs and CI fixes only).
 | JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
-| Runtime | not verified | `adb devices` was empty; no emulator or device install |
+| Runtime | verified on emulator | `lite_phone_37` (API 37, x86_64, KVM) via `adb reverse`: login, Home, Moves, offline create, Sync Now push/pull, Reports, Settings, WorkManager scheduled; no physical device |
 
 The Android client is now offline-capable for Moves: Room mirrors the six sync
 entities, the outbox coalesces offline create/edit/delete, WorkManager syncs with
 a network constraint and the UI exposes pending and conflict states. Home and
 Reports remain online-only; accounts/detail screens and a Room migration test are
-pending. No emulator or device was available, so install, WorkManager scheduling
-and the Compose UI are unverified at runtime.
+pending. Runtime is verified on the `lite_phone_37` emulator (login, Home, Moves,
+offline create/sync, Reports, Settings and WorkManager); a physical device, the
+accounts/detail screens and a Room migration test remain.
 
 ## Demo
 
