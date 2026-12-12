@@ -58,6 +58,25 @@ API wiring (`VITE_API_URL` + CORS), the offline SQLite outbox and the conflict U
 are pending for the rest of #15. The CI desktop job installs WebKitGTK dev
 packages and runs `npm run build:no-bundle`.
 
+## Local Compose deployment
+
+The #14 stack was smoke-tested locally with Caddy internal TLS for `localhost`;
+this is not a real VPS or Cloudflare test. Full runbook: [docs/deploy-local.md](deploy-local.md).
+
+| Check | Result |
+|---|---|
+| Services | db/api healthy; web, caddy 80/443 and backup running |
+| Migrations | API log `database is up to date` |
+| API through Caddy | `/health` 200, `/ready` 200 |
+| Auth | register 201, login 200; refresh cookie `HttpOnly; Path=/v1/auth; SameSite=lax; Secure` |
+| Data | 1 account and 1 transaction through Caddy; export schema_version 1 |
+| Web | login, dashboard and transactions through Caddy in Chromium |
+| Backup/restore | manual dump 36,510 B; restore into scratch DB: 1 account, 1 transaction, user `vps@example.com` |
+| Cloudflare | 0 zones, 0 tunnels, no `cloudflared`; no mutation |
+
+The stack was stopped with `docker compose down -v`; only the separate test DB
+container remains.
+
 ## Demo
 
 | Metric | Value | How measured |

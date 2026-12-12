@@ -59,9 +59,11 @@ has 42 paths at the recorded commit.
 - **AI providers.** Only the deterministic `mock` provider is exercised in CI and
   the demo; real providers need a key and network. The gateway strips provider
   error bodies and never returns a key.
-- **Deployment.** The Compose stack is validated (`docker compose config`, image
-  builds, in-image migrations) but has not been deployed to a real VPS in this
-  repository's history. Do not read the deploy docs as a uptime claim.
+- **Deployment.** The Compose stack is locally smoke-tested end to end (`docker
+  compose config`, image builds, in-image migrations, Caddy internal TLS, register/
+  login, CRUD, export, Secure cookie and backup/restore) but has not been deployed
+  to a real VPS or Cloudflare Tunnel. The Cloudflare account has no zones/tunnels.
+  Do not read the deploy docs as a uptime claim; see `docs/deploy-local.md`.
 - **Desktop and Android.** Desktop is a Tauri 2 shell wrapping the web build; it builds against the Flatpak GNOME SDK WebKitGTK but has no API wiring, offline outbox or conflict UI yet, and running it needs the SDK WebKit helper path. Android is offline-capable: Room, outbox, WorkManager, offline Moves, account/move detail, conflicts and a v1→v2 migration with 34 JVM + 2 instrumented tests; Home/Reports are online-only and a physical device is the only remaining verification.
 - **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because

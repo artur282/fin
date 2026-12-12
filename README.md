@@ -69,7 +69,7 @@ The product rules are deliberately boring:
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
 - Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
 
-**`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving.
+**`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. The stack was locally smoke-tested end to end with Caddy internal TLS, migrations, register/login, CRUD, export, the Secure refresh cookie and backup/restore ([docs/deploy-local.md](docs/deploy-local.md)); a real VPS and Cloudflare Tunnel remain pending.
 
 **`packages/py-core`** — the shared core: configuration, provider catalog and adapters, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
 
@@ -253,7 +253,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
 - Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
-- The Compose stack is validated with `docker compose config` and image builds, but it has not been deployed to a real VPS in this repository's history.
+- The Compose stack is validated with `docker compose config`, image builds and a local smoke test (Caddy internal TLS, migrations, CRUD, export, Secure cookie, backup/restore), but it has not been deployed to a real VPS or Cloudflare Tunnel; the Cloudflare account has no zones or tunnels.
 - The provider catalog is a starting point, not a live model registry.
 - The Python core lives in `packages/py-core`; product code must never leak into it.
 
