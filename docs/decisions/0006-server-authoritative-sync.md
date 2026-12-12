@@ -60,10 +60,11 @@ sync writes must not diverge, and PostgreSQL is the only canonical store.
   that UI exists, a client must retry with a fresh `base_version` or stop.
 - `seq` is monotonic per database, not per user: a user's changes have gaps. Clients must
   use `seq > last_seq`, never `last_seq + 1`.
-- `seq` comes from a PostgreSQL sequence, which is allocated at insert time, not at
-  commit time. A client that advances past a lower `seq` still uncommitted could miss
-  that change when it commits. v1 accepts this low-concurrency window; a commit-ordered
-  cursor or per-user serialization would close it.
+- `seq` comes from a PostgreSQL sequence, allocated at insert time. `apply_mutation`
+  takes a transaction-level advisory lock per user (`pg_advisory_xact_lock(hashtext(user_id))`)
+  before any write, so change inserts and commits are serialized per user and `seq`
+  order equals commit order. A client never skips a committed change; `seq > last_seq`
+  remains the contract.
 - The log grows without bound. There is no compaction or retention policy, and bootstrap
   is unpaginated.
 - Per-device rate limiting from the plan is not implemented; the only limit is 100

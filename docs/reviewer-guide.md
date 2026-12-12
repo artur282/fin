@@ -58,7 +58,7 @@ has 41 paths at the recorded commit.
   builds, in-image migrations) but has not been deployed to a real VPS in this
   repository's history. Do not read the deploy docs as a uptime claim.
 - **Desktop and Android.** Not built. The sync API they need exists and is tested.
-- **Change-log commit order.** ADR 0006 documents a low-concurrency window where a lower `seq` that commits after a higher one can be missed; issue #24 tracks the commit-order-safe fix. Challenge the tradeoff.
+- **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because
   v1 has no OCR.
 

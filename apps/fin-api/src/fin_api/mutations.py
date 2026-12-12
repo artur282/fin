@@ -8,12 +8,16 @@ from typing import Any
 from uuid import UUID
 
 from py_core.errors import AppError, ErrorCode
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.entities import EntitySpec, spec_for, validated_payload
 from fin_api.models import Change
+
+# Transaction-level advisory lock keyed by the user: hashtext collisions only add
+# serialization, never share data. Released at commit/rollback.
+_LOCK_USER_CHANGES = text("SELECT pg_advisory_xact_lock(hashtext(:user_key))")
 
 
 @dataclass(frozen=True)
@@ -63,6 +67,19 @@ def _conflict(spec: EntitySpec, row: Any, reason: str) -> AppError:
     )
 
 
+async def _lock_user_changes(session: AsyncSession, user_id: UUID) -> None:
+    """Serialize this user's change-log inserts for the rest of the transaction.
+
+    ``changes.seq`` is allocated at insert time, so without serialization a lower
+    seq could commit after a higher one and a pull cursor advanced to the higher
+    value would skip it forever. The lock makes seq order equal commit order; it is
+    released on commit/rollback, so a failed push savepoint frees it for the next
+    mutation while a successful one keeps it until the batch commits.
+    """
+
+    await session.execute(_LOCK_USER_CHANGES, {"user_key": str(user_id)})
+
+
 async def _find_existing_mutation(
     session: AsyncSession, user_id: UUID, mutation_id: UUID | None
 ) -> Change | None:
@@ -106,6 +123,9 @@ async def apply_mutation(
             payload=existing_change.payload,
             duplicate=True,
         )
+
+    # A replay needs no new change, so only new writes take the lock.
+    await _lock_user_changes(session, user_id)
 
     if op == "create":
         if base_version != 0:
