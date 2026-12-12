@@ -54,3 +54,15 @@ S10. Store queries. Add a list-active query per entity to the local store (order
 S11. Enable `app.withGlobalTauri` in `tauri.conf.json` so the same-origin web build can feature-detect and call the commands; no React change in this slice.
 
 S12. Quality. Tests for the command functions against a temporary store: status, list, conflicts, resolve, and a sync command with a fake or refused transport; `main.rs` registers the commands and manages the state. fmt/clippy/test/build green with the SDK sysroot.
+
+### Slice 4 — offline write commands
+
+S13. Write commands. `local_create(entity, payload)`, `local_update(entity, entity_id, payload)` and `local_delete(entity, entity_id)` write the local mirror optimistically and queue the matching outbox mutation in one transaction, returning `{ entityId, mutationId, version }` (camelCase IPC). Creates generate a UUIDv7 id when the payload has none. Updates and deletes require an active mirror row. Invalid payloads are typed errors and leave mirror and outbox untouched.
+
+S14. Atomic write path. A new store method applies the mirror change (through the existing `apply_change`) and enqueues the mutation inside one SQLite transaction, preserving the outbox coalescing rules (a second edit reuses the pending mutation id; a delete over a pending create cancels). The optimistic version is the version the pending mutation will produce (1 for a coalesced create, otherwise pending base + 1; row + 1 with no pending mutation), so a coalesced edit never speculates past the server; the pull's equal-version rule keeps the server payload authoritative later.
+
+S15. IPC surface. The three commands are registered in `main.rs`; arguments use the existing camelCase binding; errors never echo tokens or full payloads.
+
+S16. Quality. Tests: create/update/delete, two-update coalescing, delete-after-create cancellation, missing row, invalid payload rollback, version progression, outbox payload matches the mirror, and pinned JSON keys. 10+ new tests; the existing 52 lib + 30 bin tests stay green; fmt/clippy/build with the SDK sysroot.
+
+L5: Slice 4 (offline writes) implemented with 56 lib + 45 bin tests. A reliability review found that repeated edits could leave the mirror above the version a coalesced mutation produces; edits now clamp to the pending mutation's version (create 1, otherwise pending base + 1), with round-trip, boolean-rollover, managed-key and pull-equal-version tests. The reliability lens then got stuck in the OpenCode transport (`lens_already_in_progress`, persisting after interrupt and withdraw), so the user chose to skip native review for this candidate; the preceding risk-lens review of the same slice had no findings.

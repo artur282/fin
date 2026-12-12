@@ -32,6 +32,7 @@ mod schema;
 mod sync;
 #[cfg(test)]
 mod tests;
+mod write;
 
 pub use apply::{BatchOutcome, RemoteChange};
 pub use bootstrap::BootstrapSnapshot;
@@ -43,6 +44,7 @@ pub use sync::{
     AppliedMutation, BootstrapResponse, ConflictEntry, PullChange, PullResponse, PushMutation,
     PushRequest, PushResponse, SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
 };
+pub use write::{LocalWrite, LocalWriteRequest};
 
 use std::fmt;
 use std::path::Path;
@@ -166,8 +168,10 @@ pub enum StoreError {
     UnsupportedOperation(String),
     /// The database schema is newer than this build understands.
     SchemaTooNew { found: i64, supported: u32 },
-    /// A remote change did not carry the fields the mirror needs.
+    /// A remote change or write did not carry the fields the mirror needs.
     InvalidPayload(String),
+    /// A local write targets a row the mirror does not hold as active.
+    MissingRow { entity: String, entity_id: String },
     /// A local mutation cannot be enqueued as requested.
     InvalidMutation(String),
     /// The mirror cannot be replaced while mutations are queued.
@@ -193,6 +197,9 @@ impl fmt::Display for StoreError {
             ),
             StoreError::InvalidPayload(error) => {
                 write!(formatter, "invalid change payload: {error}")
+            }
+            StoreError::MissingRow { entity, entity_id } => {
+                write!(formatter, "no active {entity} row with id {entity_id}")
             }
             StoreError::InvalidMutation(error) => write!(formatter, "invalid mutation: {error}"),
             StoreError::InvalidBootstrap { pending } => write!(
@@ -282,14 +289,7 @@ impl LocalStore {
     /// Money stays in minor units and SQLite booleans stay 0/1. Tombstones are
     /// returned: the row is gone from lists but still on disk.
     pub fn entity_json(&self, entity: Entity, entity_id: &str) -> Result<Option<Value>> {
-        let sql = format!("SELECT * FROM {} WHERE id = ?1", entity.table());
-        let mut statement = self.conn.prepare(&sql)?;
-        let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
-        let mut rows = statement.query([entity_id])?;
-        let Some(row) = rows.next()? else {
-            return Ok(None);
-        };
-        Ok(Some(row_json(row, &columns)?))
+        entity_json_in(&self.conn, entity, entity_id)
     }
 
     /// Active rows of `entity`, oldest first, at most [`LIST_LIMIT`] rows.
@@ -326,6 +326,23 @@ impl LocalStore {
     pub(crate) fn connection_mut(&mut self) -> &mut Connection {
         &mut self.conn
     }
+}
+
+/// [`LocalStore::entity_json`] against an explicit connection, so a caller
+/// inside a transaction reads the row it is about to change.
+pub(crate) fn entity_json_in(
+    conn: &Connection,
+    entity: Entity,
+    entity_id: &str,
+) -> Result<Option<Value>> {
+    let sql = format!("SELECT * FROM {} WHERE id = ?1", entity.table());
+    let mut statement = conn.prepare(&sql)?;
+    let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let mut rows = statement.query([entity_id])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(Some(row_json(row, &columns)?))
 }
 
 /// Renders one row as a JSON object keyed by column name.

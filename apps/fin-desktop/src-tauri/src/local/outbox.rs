@@ -60,28 +60,15 @@ pub enum EnqueueOutcome {
 impl LocalStore {
     /// Queues a create, update or delete, coalescing with a pending mutation.
     pub fn enqueue(&mut self, mutation: NewMutation) -> Result<EnqueueOutcome> {
-        let entity_id = canonical_uuid(&mutation.entity_id).map_err(|error| {
-            StoreError::InvalidMutation(format!("entity_id is not a UUID: {error}"))
-        })?;
-        if mutation.base_version < 0 {
-            return Err(StoreError::InvalidMutation(format!(
-                "base_version must not be negative, got {}",
-                mutation.base_version
-            )));
-        }
-        if mutation.op == MutationOp::Create && mutation.base_version != 0 {
-            return Err(StoreError::InvalidMutation(format!(
-                "create mutations must use base_version 0, got {}",
-                mutation.base_version
-            )));
-        }
-
-        let transaction = self.connection_mut().transaction()?;
-        let pending = fetch_pending(&transaction, mutation.entity, &entity_id)?;
-        let outcome = match pending {
-            None => insert_new(&transaction, &mutation, &entity_id)?,
-            Some(pending) => coalesce(&transaction, pending, &mutation)?,
+        // A delete queued through this API carries no payload: the server
+        // derives the tombstone from the row it deletes. The optimistic write
+        // path goes through enqueue_in with the tombstoned row instead.
+        let mutation = NewMutation {
+            payload: payload_for(mutation.op, &mutation.payload),
+            ..mutation
         };
+        let transaction = self.connection_mut().transaction()?;
+        let outcome = enqueue_in(&transaction, &mutation)?;
         transaction.commit()?;
         Ok(outcome)
     }
@@ -125,6 +112,33 @@ impl LocalStore {
     }
 }
 
+/// Queues a mutation against an explicit connection.
+///
+/// The caller owns the transaction boundary: LocalStore::enqueue opens one, and
+/// the optimistic write path calls this inside the transaction that also
+/// changed the mirror, so a refused mutation rolls the mirror back too.
+pub(crate) fn enqueue_in(conn: &Connection, mutation: &NewMutation) -> Result<EnqueueOutcome> {
+    let entity_id = canonical_uuid(&mutation.entity_id).map_err(|error| {
+        StoreError::InvalidMutation(format!("entity_id is not a UUID: {error}"))
+    })?;
+    if mutation.base_version < 0 {
+        return Err(StoreError::InvalidMutation(format!(
+            "base_version must not be negative, got {}",
+            mutation.base_version
+        )));
+    }
+    if mutation.op == MutationOp::Create && mutation.base_version != 0 {
+        return Err(StoreError::InvalidMutation(format!(
+            "create mutations must use base_version 0, got {}",
+            mutation.base_version
+        )));
+    }
+    match fetch_pending(conn, mutation.entity, &entity_id)? {
+        None => insert_new(conn, mutation, &entity_id),
+        Some(pending) => coalesce(conn, pending, mutation),
+    }
+}
+
 fn insert_new(
     conn: &Connection,
     mutation: &NewMutation,
@@ -142,7 +156,7 @@ fn insert_new(
             entity_id,
             mutation.op.as_str(),
             mutation.base_version,
-            serde_json::to_string(&payload_for(mutation.op, &mutation.payload))?,
+            serde_json::to_string(&mutation.payload)?,
             now,
         ],
     )?;
@@ -188,12 +202,14 @@ fn coalesce(
             Ok(queued(true))
         }
         (MutationOp::Update, MutationOp::Delete) => {
+            // The public enqueue normalizes a delete payload to an empty
+            // object; the optimistic write path passes the tombstoned row.
             update_pending(
                 conn,
                 &pending.mutation_id,
                 MutationOp::Delete,
                 pending.base_version,
-                &empty_payload(),
+                &mutation.payload,
                 &now,
             )?;
             Ok(queued(true))
@@ -217,6 +233,24 @@ fn coalesce(
             )))
         }
     }
+}
+
+/// The op of the pending mutation for an entity, read inside the caller's
+/// transaction so a write can decide whether it coalesces into a create.
+pub(crate) fn pending_meta(
+    conn: &Connection,
+    entity: Entity,
+    entity_id: &str,
+) -> Result<Option<(MutationOp, i64)>> {
+    let raw: Option<(String, i64)> = conn
+        .query_row(
+            "SELECT op, base_version FROM outbox_mutations WHERE entity = ?1 AND entity_id = ?2",
+            params![entity.as_str(), entity_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?;
+    raw.map(|(op, base)| Ok((MutationOp::from_str(&op)?, base)))
+        .transpose()
 }
 
 fn fetch_pending(

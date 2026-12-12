@@ -94,7 +94,7 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 52 lib tests (`cargo test --lib`).
+Covered by 56 lib tests (`cargo test --lib`).
 
 ## Command layer
 
@@ -103,4 +103,12 @@ web build: `local_status`, `local_list`, `local_conflicts`,
 `local_resolve_conflict` and `local_sync` (base URL + access token per call; the
 token is never stored or rendered). The store lives in the app data directory
 behind a mutex, and the shell still starts with typed command errors when it
-cannot open. 14 command tests; the conflict UI is the next slice.
+cannot open. 29 command tests; the conflict UI is the next slice.
+
+## Offline writes
+
+`local_create`, `local_update` and `local_delete` apply the mirror change and
+queue the outbox mutation in one transaction. The optimistic version is the one
+the pending mutation will produce (a coalesced create stays at 1, later edits at
+pending base + 1), so a sync never bases itself on a speculative version; a pull
+at the same version still overwrites the local payload with the server's.

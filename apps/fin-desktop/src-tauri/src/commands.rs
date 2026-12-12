@@ -23,12 +23,13 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
-    Conflict, Entity, LocalStore, StoreError, SyncApi, SyncError, SyncHttpClient, SyncRunner,
-    SyncSummary, LIST_LIMIT,
+    Conflict, Entity, LocalStore, LocalWrite, LocalWriteRequest, MutationOp, StoreError, SyncApi,
+    SyncError, SyncHttpClient, SyncRunner, SyncSummary, LIST_LIMIT,
 };
 use serde::ser::Serializer;
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
+use uuid::Uuid;
 
 /// The `local_status` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -93,6 +94,30 @@ impl From<SyncSummary> for SyncReport {
     }
 }
 
+/// The `local_create`, `local_update` and `local_delete` response.
+///
+/// The webview reads camelCase keys: `entityId`, `mutationId` and `version`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteResult {
+    /// The mirror row id; a create generates it when the payload has none.
+    pub entity_id: String,
+    /// The pending mutation, either new or coalesced into the existing one.
+    pub mutation_id: String,
+    /// The optimistic version the mirror row now carries.
+    pub version: i64,
+}
+
+impl From<LocalWrite> for WriteResult {
+    fn from(write: LocalWrite) -> Self {
+        Self {
+            entity_id: write.entity_id,
+            mutation_id: write.mutation_id,
+            version: write.version,
+        }
+    }
+}
+
 /// What a command can fail with.
 ///
 /// The variants are the typed part the Rust tests assert on; the webview
@@ -106,6 +131,10 @@ pub enum CommandError {
     Store(String),
     /// The requested entity is not one of the six synced entities.
     UnknownEntity(String),
+    /// The entity has no active mirror row with that id.
+    MissingRow { entity: String, entity_id: String },
+    /// The write payload is not a valid document for that entity.
+    InvalidPayload(String),
     /// The mutation id names no pending conflict.
     UnknownConflict(String),
     /// The sync request could not be built or did not complete.
@@ -122,6 +151,12 @@ impl fmt::Display for CommandError {
             CommandError::Store(message) => write!(formatter, "local store error: {message}"),
             CommandError::UnknownEntity(entity) => {
                 write!(formatter, "unsupported entity: {entity}")
+            }
+            CommandError::MissingRow { entity, entity_id } => {
+                write!(formatter, "no active {entity} row with id {entity_id}")
+            }
+            CommandError::InvalidPayload(message) => {
+                write!(formatter, "invalid write payload: {message}")
             }
             CommandError::UnknownConflict(mutation_id) => {
                 write!(formatter, "no pending conflict for mutation {mutation_id}")
@@ -146,6 +181,10 @@ impl From<StoreError> for CommandError {
     fn from(error: StoreError) -> Self {
         match error {
             StoreError::UnsupportedEntity(entity) => CommandError::UnknownEntity(entity),
+            StoreError::MissingRow { entity, entity_id } => {
+                CommandError::MissingRow { entity, entity_id }
+            }
+            StoreError::InvalidPayload(message) => CommandError::InvalidPayload(message),
             other => CommandError::Store(other.to_string()),
         }
     }
@@ -236,6 +275,68 @@ impl LocalState {
         }
     }
 
+    /// Writes a new row and queues its create in one transaction.
+    ///
+    /// A payload without an `id` gets a fresh UUIDv7 id, which is written back
+    /// into the document the store applies so the mirror row and the result
+    /// carry the same id.
+    pub fn create(&self, entity: &str, payload: Value) -> Result<WriteResult, CommandError> {
+        let entity = Entity::from_str(entity)?;
+        let mut payload = payload_object(payload)?;
+        let entity_id = match payload.get("id") {
+            None | Some(Value::Null) => {
+                let id = Uuid::now_v7().to_string();
+                payload.insert("id".to_string(), Value::String(id.clone()));
+                id
+            }
+            Some(Value::String(value)) => canonical_write_id(value)?,
+            Some(_) => {
+                return Err(CommandError::InvalidPayload(
+                    "the id field must be a string".to_string(),
+                ))
+            }
+        };
+        let mut store = self.lock()?;
+        let write = store.apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id,
+            payload: Value::Object(payload),
+        })?;
+        Ok(WriteResult::from(write))
+    }
+
+    /// Applies one optimistic edit to an active row and queues it.
+    pub fn update(
+        &self,
+        entity: &str,
+        entity_id: &str,
+        payload: Value,
+    ) -> Result<WriteResult, CommandError> {
+        let entity = Entity::from_str(entity)?;
+        let mut store = self.lock()?;
+        let write = store.apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: entity_id.to_string(),
+            payload,
+        })?;
+        Ok(WriteResult::from(write))
+    }
+
+    /// Writes a tombstone on an active row and queues the delete.
+    pub fn delete(&self, entity: &str, entity_id: &str) -> Result<WriteResult, CommandError> {
+        let entity = Entity::from_str(entity)?;
+        let mut store = self.lock()?;
+        let write = store.apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Delete,
+            entity_id: entity_id.to_string(),
+            payload: Value::Object(Map::new()),
+        })?;
+        Ok(WriteResult::from(write))
+    }
+
     /// Runs one sync pass against the API at `base_url`.
     pub fn sync(&self, base_url: &str, access_token: &str) -> Result<SyncReport, CommandError> {
         let mut api = SyncHttpClient::new(base_url, access_token)?;
@@ -248,6 +349,23 @@ impl LocalState {
         let summary = SyncRunner::new(api, &mut store).run()?;
         Ok(SyncReport::from(summary))
     }
+}
+
+fn payload_object(payload: Value) -> Result<Map<String, Value>, CommandError> {
+    match payload {
+        Value::Object(map) => Ok(map),
+        _ => Err(CommandError::InvalidPayload(
+            "the write payload must be a JSON object".to_string(),
+        )),
+    }
+}
+
+fn canonical_write_id(value: &str) -> Result<String, CommandError> {
+    Uuid::parse_str(value)
+        .map(|id| id.to_string())
+        .map_err(|error| {
+            CommandError::InvalidPayload(format!("the id field is not a UUID: {error}"))
+        })
 }
 
 /// `local_status`: the outbox and conflict counts plus the cursor.
@@ -282,6 +400,37 @@ pub fn local_resolve_conflict(
     state.resolve_conflict(&mutation_id)
 }
 
+/// `local_create`: writes a new local row and queues its create.
+#[tauri::command(async)]
+pub fn local_create(
+    state: tauri::State<'_, LocalState>,
+    entity: String,
+    payload: Value,
+) -> Result<WriteResult, CommandError> {
+    state.create(&entity, payload)
+}
+
+/// `local_update`: applies one optimistic edit and queues it.
+#[tauri::command(async)]
+pub fn local_update(
+    state: tauri::State<'_, LocalState>,
+    entity: String,
+    entity_id: String,
+    payload: Value,
+) -> Result<WriteResult, CommandError> {
+    state.update(&entity, &entity_id, payload)
+}
+
+/// `local_delete`: writes a tombstone and queues the delete.
+#[tauri::command(async)]
+pub fn local_delete(
+    state: tauri::State<'_, LocalState>,
+    entity: String,
+    entity_id: String,
+) -> Result<WriteResult, CommandError> {
+    state.delete(&entity, &entity_id)
+}
+
 /// `local_sync`: one sync pass, run off the UI thread.
 #[tauri::command]
 pub async fn local_sync(
@@ -304,8 +453,8 @@ mod tests {
 
     use fin_desktop_local::{
         AppliedPush, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome,
-        MutationOp, NewMutation, PullResponse, PushConflict, PushRequest, PushResponse,
-        RemoteChange, SyncApi, SyncError,
+        MutationOp, NewMutation, PendingMutation, PullResponse, PushConflict, PushRequest,
+        PushResponse, RemoteChange, SyncApi, SyncError,
     };
     use serde_json::json;
 
@@ -529,6 +678,19 @@ mod tests {
         );
         assert_eq!(
             state.sync("https://fin.example.test", TOKEN),
+            Err(CommandError::Unavailable)
+        );
+        let payload = json!({ "name": "Everyday", "type": "checking", "currency": "EUR" });
+        assert_eq!(
+            state.create("account", payload.clone()),
+            Err(CommandError::Unavailable)
+        );
+        assert_eq!(
+            state.update("account", ACCOUNT_ID, payload),
+            Err(CommandError::Unavailable)
+        );
+        assert_eq!(
+            state.delete("account", ACCOUNT_ID),
             Err(CommandError::Unavailable)
         );
 
@@ -920,5 +1082,602 @@ mod tests {
         let status = state.status().expect("status");
         assert_eq!(status.pending, 1, "the outbox must stay untouched");
         assert_eq!(status.last_seq, 0, "the cursor must stay untouched");
+    }
+
+    /// A store with one account pulled at version 1.
+    fn seeded_accounts_store(dir: &TempDir) -> LocalStore {
+        let mut store = LocalStore::open(dir.db()).expect("open");
+        store
+            .apply_batch(
+                &[account_change(
+                    1,
+                    ACCOUNT_ID,
+                    "Everyday",
+                    "2026-12-01T00:00:00.000Z",
+                )],
+                1,
+            )
+            .expect("the seeded row must apply");
+        store
+    }
+
+    /// Reopens the same database to inspect what a command committed.
+    ///
+    /// The managed state keeps its own connection; every command commits before
+    /// it returns, and WAL lets this second connection read the result.
+    fn inspect(dir: &TempDir) -> LocalStore {
+        LocalStore::open(dir.db()).expect("the database must reopen for inspection")
+    }
+
+    fn pending_account(store: &LocalStore, entity_id: &str) -> PendingMutation {
+        store
+            .pending_for_entity(Entity::Account, entity_id)
+            .expect("the outbox lookup must run")
+            .expect("the write must leave a pending mutation")
+    }
+
+    #[test]
+    fn create_writes_the_mirror_and_queues_the_api_payload() {
+        let dir = TempDir::new("write-create");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let result = state
+            .create(
+                "account",
+                json!({
+                    "name": "Everyday",
+                    "type": "checking",
+                    "currency": "EUR",
+                    "opening_balance_minor": 500,
+                }),
+            )
+            .expect("a valid create must write");
+
+        assert_eq!(result.version, 1, "a create starts at version 1");
+        assert_eq!(
+            uuid::Uuid::parse_str(&result.entity_id)
+                .expect("the generated id must be a UUID")
+                .get_version_num(),
+            7,
+            "creates generate a UUIDv7 id"
+        );
+
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, &result.entity_id)
+            .expect("the mirror read must run")
+            .expect("the create must insert the row");
+        assert_eq!(row["id"], json!(result.entity_id));
+        assert_eq!(row["name"], json!("Everyday"));
+        assert_eq!(row["type"], json!("checking"));
+        assert_eq!(row["opening_balance_minor"], json!(500));
+        assert_eq!(row["version"], json!(1));
+        assert_eq!(row["deleted_at"], Value::Null);
+        assert!(
+            row["created_at"]
+                .as_str()
+                .is_some_and(|stamp| !stamp.is_empty()),
+            "the shell stamps the row so the list order stays stable: {row:?}"
+        );
+
+        let pending = pending_account(&store, &result.entity_id);
+        assert_eq!(pending.mutation_id, result.mutation_id);
+        assert_eq!(pending.op, MutationOp::Create);
+        assert_eq!(pending.base_version, 0);
+        assert_eq!(
+            pending.payload,
+            json!({
+                "name": "Everyday",
+                "type": "checking",
+                "currency": "EUR",
+                "opening_balance_minor": 500,
+            }),
+            "the outbox carries the API payload, without the mirror-managed keys"
+        );
+        assert_eq!(state.status().expect("status").pending, 1);
+    }
+
+    #[test]
+    fn create_uses_the_id_in_the_payload_and_canonicalizes_it() {
+        let dir = TempDir::new("write-create-id");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let result = state
+            .create(
+                "account",
+                json!({
+                    "id": ACCOUNT_ID.to_uppercase(),
+                    "name": "Everyday",
+                    "type": "checking",
+                    "currency": "EUR",
+                }),
+            )
+            .expect("a payload with an id must keep it");
+
+        assert_eq!(result.entity_id, ACCOUNT_ID);
+        let store = inspect(&dir);
+        assert!(
+            store
+                .entity_json(Entity::Account, ACCOUNT_ID)
+                .expect("read")
+                .is_some(),
+            "the mirror row is keyed by the canonical id"
+        );
+    }
+
+    #[test]
+    fn an_invalid_id_in_the_create_payload_is_a_typed_error() {
+        let dir = TempDir::new("write-create-bad-id");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let error = state
+            .create(
+                "account",
+                json!({
+                    "id": "not-a-uuid",
+                    "name": "Everyday",
+                    "type": "checking",
+                    "currency": "EUR",
+                }),
+            )
+            .expect_err("a malformed id must be rejected");
+        assert!(
+            matches!(error, CommandError::InvalidPayload(_)),
+            "unexpected error: {error:?}"
+        );
+
+        let store = inspect(&dir);
+        assert_eq!(store.count_active(Entity::Account).expect("count"), 0);
+        assert_eq!(store.pending_count().expect("pending"), 0);
+    }
+
+    #[test]
+    fn update_advances_the_row_and_queues_the_patch() {
+        let dir = TempDir::new("write-update");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let result = state
+            .update("account", ACCOUNT_ID, json!({ "name": "Main" }))
+            .expect("a valid update must write");
+        assert_eq!(result.entity_id, ACCOUNT_ID);
+        assert_eq!(result.version, 2);
+
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the update must keep the row");
+        assert_eq!(row["name"], json!("Main"));
+        assert_eq!(
+            row["type"],
+            json!("checking"),
+            "the fields the patch omits keep their row value"
+        );
+        assert_eq!(row["version"], json!(2));
+        assert_ne!(
+            row["updated_at"],
+            json!("2026-12-01T00:00:00.000Z"),
+            "an edit restamps the row"
+        );
+
+        let pending = pending_account(&store, ACCOUNT_ID);
+        assert_eq!(pending.mutation_id, result.mutation_id);
+        assert_eq!(pending.op, MutationOp::Update);
+        assert_eq!(
+            pending.base_version, 1,
+            "the update is based on the row version"
+        );
+        assert_eq!(pending.payload, json!({ "name": "Main" }));
+    }
+
+    #[test]
+    fn two_updates_coalesce_into_one_mutation_with_the_first_id() {
+        let dir = TempDir::new("write-coalesce");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let first = state
+            .update("account", ACCOUNT_ID, json!({ "name": "Main" }))
+            .expect("the first update must write");
+        let second = state
+            .update("account", ACCOUNT_ID, json!({ "institution": "Bank" }))
+            .expect("the second update must write");
+
+        assert_eq!(
+            second.mutation_id, first.mutation_id,
+            "the second edit reuses the pending mutation id"
+        );
+        assert_eq!(
+            second.version, 2,
+            "a second edit stays at the version the pending mutation will produce"
+        );
+
+        let store = inspect(&dir);
+        assert_eq!(store.pending_count().expect("pending"), 1);
+        let pending = pending_account(&store, ACCOUNT_ID);
+        assert_eq!(pending.mutation_id, first.mutation_id);
+        assert_eq!(pending.op, MutationOp::Update);
+        assert_eq!(
+            pending.base_version, 1,
+            "the pending edit keeps the original base version"
+        );
+        assert_eq!(
+            pending.payload,
+            json!({ "name": "Main", "institution": "Bank" })
+        );
+
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the row must exist");
+        assert_eq!(row["name"], json!("Main"));
+        assert_eq!(row["institution"], json!("Bank"));
+        assert_eq!(row["version"], json!(2));
+
+        // The coalesced update reaches the server at version 2. Once applied,
+        // the next edit must queue base_version 2, not a speculative 3.
+        let mut store = inspect(&dir);
+        store
+            .apply_push_result(
+                &[AppliedPush {
+                    mutation_id: first.mutation_id.clone(),
+                    entity_id: ACCOUNT_ID.to_string(),
+                    version: 2,
+                }],
+                &[],
+            )
+            .expect("the applied update must land");
+        let third = state
+            .update("account", ACCOUNT_ID, json!({ "notes": "after sync" }))
+            .expect("the next edit must write");
+        assert_eq!(third.version, 3);
+        let store = inspect(&dir);
+        let pending = pending_account(&store, ACCOUNT_ID);
+        assert_eq!(
+            pending.base_version, 2,
+            "the next edit bases itself on the applied server version"
+        );
+    }
+
+    #[test]
+    fn an_update_over_a_pending_create_keeps_one_create_mutation() {
+        let dir = TempDir::new("write-create-update");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let created = state
+            .create(
+                "account",
+                json!({ "name": "Draft", "type": "checking", "currency": "EUR" }),
+            )
+            .expect("create");
+        let updated = state
+            .update("account", &created.entity_id, json!({ "name": "Everyday" }))
+            .expect("update");
+
+        assert_eq!(
+            updated.mutation_id, created.mutation_id,
+            "the edit merges into the pending create"
+        );
+        assert_eq!(
+            updated.version, 1,
+            "the coalesced create stays at the version the server assigns"
+        );
+
+        let store = inspect(&dir);
+        assert_eq!(store.pending_count().expect("pending"), 1);
+        let pending = pending_account(&store, &created.entity_id);
+        assert_eq!(pending.op, MutationOp::Create);
+        assert_eq!(pending.base_version, 0);
+        assert_eq!(
+            pending.payload,
+            json!({ "name": "Everyday", "type": "checking", "currency": "EUR" }),
+            "the queued create carries the edited values"
+        );
+
+        let row = store
+            .entity_json(Entity::Account, &created.entity_id)
+            .expect("read")
+            .expect("the row must exist");
+        assert_eq!(row["name"], json!("Everyday"));
+        assert_eq!(row["version"], json!(1));
+    }
+
+    #[test]
+    fn delete_writes_a_tombstone_and_queues_the_row_json() {
+        let dir = TempDir::new("write-delete");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let result = state
+            .delete("account", ACCOUNT_ID)
+            .expect("a valid delete must write");
+        assert_eq!(result.entity_id, ACCOUNT_ID);
+        assert_eq!(result.version, 2);
+
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("a tombstone stays on disk");
+        assert!(
+            row["deleted_at"]
+                .as_str()
+                .is_some_and(|stamp| !stamp.is_empty()),
+            "the delete must stamp deleted_at: {row:?}"
+        );
+        assert_eq!(row["version"], json!(2));
+
+        let pending = pending_account(&store, ACCOUNT_ID);
+        assert_eq!(pending.mutation_id, result.mutation_id);
+        assert_eq!(pending.op, MutationOp::Delete);
+        assert_eq!(pending.base_version, 1);
+        assert_eq!(
+            pending.payload, row,
+            "the delete payload is the tombstoned row"
+        );
+        assert!(
+            state.list("account").expect("list").is_empty(),
+            "tombstones stay out of the list"
+        );
+    }
+
+    #[test]
+    fn delete_after_a_pending_create_cancels_the_entry() {
+        let dir = TempDir::new("write-delete-draft");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        let created = state
+            .create(
+                "account",
+                json!({ "name": "Draft", "type": "checking", "currency": "EUR" }),
+            )
+            .expect("create");
+
+        let deleted = state.delete("account", &created.entity_id).expect("delete");
+        assert_eq!(
+            deleted.mutation_id, created.mutation_id,
+            "the cancelled entry keeps its mutation id"
+        );
+        assert_eq!(deleted.version, 1);
+
+        let store = inspect(&dir);
+        assert_eq!(
+            store.pending_count().expect("pending"),
+            0,
+            "the server never saw the create, so nothing is pushed"
+        );
+        let row = store
+            .entity_json(Entity::Account, &created.entity_id)
+            .expect("read")
+            .expect("the draft stays on disk as a tombstone");
+        assert!(row["deleted_at"].as_str().is_some());
+        assert_eq!(row["version"], json!(1));
+
+        assert_eq!(
+            state.delete("account", &created.entity_id),
+            Err(CommandError::MissingRow {
+                entity: "account".to_string(),
+                entity_id: created.entity_id.clone(),
+            }),
+            "a tombstoned row is not active"
+        );
+    }
+
+    #[test]
+    fn update_and_delete_require_an_active_row() {
+        let dir = TempDir::new("write-missing");
+        let mut store = LocalStore::open(dir.db()).expect("open");
+        let mut gone = account_payload(GONE_ACCOUNT_ID, "Gone", "2026-12-01T00:00:00.000Z");
+        gone["deleted_at"] = json!("2026-12-12T00:00:00.000Z");
+        store
+            .apply_batch(
+                &[RemoteChange {
+                    seq: 1,
+                    entity: Entity::Account,
+                    entity_id: GONE_ACCOUNT_ID.to_string(),
+                    op: MutationOp::Delete,
+                    version: 2,
+                    payload: gone,
+                }],
+                1,
+            )
+            .expect("seed the tombstone");
+        let state = LocalState::new(store);
+
+        let unknown = uuid::Uuid::now_v7().to_string();
+        for entity_id in [unknown.as_str(), GONE_ACCOUNT_ID] {
+            let expected = CommandError::MissingRow {
+                entity: "account".to_string(),
+                entity_id: entity_id.to_string(),
+            };
+            assert_eq!(
+                state.update("account", entity_id, json!({ "name": "X" })),
+                Err(expected.clone())
+            );
+            assert_eq!(state.delete("account", entity_id), Err(expected));
+        }
+        assert_eq!(
+            state.status().expect("status").pending,
+            0,
+            "a rejected write must not queue"
+        );
+    }
+
+    #[test]
+    fn an_invalid_create_payload_leaves_the_mirror_and_outbox_untouched() {
+        let dir = TempDir::new("write-invalid-create");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let missing = state
+            .create("account", json!({ "name": "No type" }))
+            .expect_err("a payload without the required fields must be rejected");
+        assert!(
+            matches!(missing, CommandError::InvalidPayload(_)),
+            "unexpected error: {missing:?}"
+        );
+        assert!(
+            missing.to_string().contains("invalid"),
+            "unexpected message: {missing}"
+        );
+
+        let not_object = state
+            .create("account", json!(["name"]))
+            .expect_err("a payload that is not an object must be rejected");
+        assert!(
+            matches!(not_object, CommandError::InvalidPayload(_)),
+            "unexpected error: {not_object:?}"
+        );
+
+        let store = inspect(&dir);
+        assert_eq!(store.count_active(Entity::Account).expect("count"), 0);
+        assert_eq!(store.pending_count().expect("pending"), 0);
+    }
+
+    #[test]
+    fn an_invalid_update_payload_leaves_the_mirror_and_outbox_untouched() {
+        let dir = TempDir::new("write-invalid-update");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let wrong_type = state
+            .update(
+                "account",
+                ACCOUNT_ID,
+                json!({ "opening_balance_minor": "lots" }),
+            )
+            .expect_err("a field of the wrong type must be rejected");
+        assert!(
+            matches!(wrong_type, CommandError::InvalidPayload(_)),
+            "unexpected error: {wrong_type:?}"
+        );
+
+        let tombstone = state
+            .update(
+                "account",
+                ACCOUNT_ID,
+                json!({ "deleted_at": "2026-12-12T00:00:00.000Z" }),
+            )
+            .expect_err("an update must not tombstone the row");
+        assert!(
+            matches!(tombstone, CommandError::InvalidPayload(_)),
+            "unexpected error: {tombstone:?}"
+        );
+
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the row must survive");
+        assert_eq!(row["name"], json!("Everyday"));
+        assert_eq!(row["version"], json!(1));
+        assert_eq!(row["deleted_at"], Value::Null);
+        assert_eq!(store.pending_count().expect("pending"), 0);
+    }
+
+    #[test]
+    fn writes_reject_an_unknown_entity() {
+        let dir = TempDir::new("write-entity");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let unknown = CommandError::UnknownEntity("invoice".to_string());
+        assert_eq!(state.create("invoice", json!({})), Err(unknown.clone()));
+        assert_eq!(
+            state.update("invoice", ACCOUNT_ID, json!({})),
+            Err(unknown.clone())
+        );
+        assert_eq!(state.delete("invoice", ACCOUNT_ID), Err(unknown));
+    }
+
+    #[test]
+    fn creating_an_id_that_already_exists_is_rejected() {
+        let dir = TempDir::new("write-existing");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let error = state
+            .create(
+                "account",
+                json!({
+                    "id": ACCOUNT_ID,
+                    "name": "Clash",
+                    "type": "checking",
+                    "currency": "EUR",
+                }),
+            )
+            .expect_err("a create never overwrites an existing row");
+        assert!(
+            error.to_string().contains("already exists"),
+            "unexpected message: {error}"
+        );
+
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the pulled row must survive");
+        assert_eq!(row["name"], json!("Everyday"), "the mirror is untouched");
+        assert_eq!(row["version"], json!(1));
+        assert_eq!(store.pending_count().expect("pending"), 0);
+    }
+
+    #[test]
+    fn the_write_result_serializes_with_camel_case_keys() {
+        let dir = TempDir::new("write-json");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let result = state
+            .create(
+                "account",
+                json!({ "name": "Everyday", "type": "checking", "currency": "EUR" }),
+            )
+            .expect("create");
+        assert_eq!(
+            serde_json::to_value(&result).expect("serialize"),
+            json!({
+                "entityId": result.entity_id,
+                "mutationId": result.mutation_id,
+                "version": 1,
+            }),
+            "the webview contract is camelCase"
+        );
+    }
+
+    #[test]
+    fn the_queued_payload_matches_the_mirror_row() {
+        let dir = TempDir::new("write-payload");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        state
+            .update(
+                "account",
+                ACCOUNT_ID,
+                json!({ "name": "Main", "institution": "Bank" }),
+            )
+            .expect("update");
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the row must exist");
+        let pending = pending_account(&store, ACCOUNT_ID);
+        let payload = pending
+            .payload
+            .as_object()
+            .expect("the queued payload must be an object");
+        assert!(!payload.is_empty());
+        for (key, value) in payload {
+            assert_eq!(
+                row.get(key.as_str()),
+                Some(value),
+                "the queued {key} must match the mirror row"
+            );
+        }
+
+        state.delete("account", ACCOUNT_ID).expect("delete");
+        let store = inspect(&dir);
+        let row = store
+            .entity_json(Entity::Account, ACCOUNT_ID)
+            .expect("read")
+            .expect("the tombstone must exist");
+        assert_eq!(
+            pending_account(&store, ACCOUNT_ID).payload,
+            row,
+            "the delete queues the tombstoned row itself"
+        );
     }
 }

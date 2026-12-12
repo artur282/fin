@@ -1136,6 +1136,192 @@ fn a_push_result_never_rewinds_a_newer_mirror_version() {
 }
 
 #[test]
+fn a_coalesced_create_keeps_the_server_version() {
+    let dir = TempDir::new("push-create-rewind");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity_id = Uuid::now_v7().to_string();
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: entity_id.clone(),
+            payload: json!({
+                "name": "Offline",
+                "type": "checking",
+                "currency": "EUR",
+                "opening_balance_minor": 0
+            }),
+        })
+        .expect("create");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: entity_id.clone(),
+            payload: json!({ "name": "Renamed offline" }),
+        })
+        .expect("update");
+    let row = store
+        .entity_json(Entity::Account, &entity_id)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(
+        row["version"],
+        json!(1),
+        "a coalesced create must not speculate past the version the server assigns"
+    );
+
+    // The applied response confirms version 1; the mirror must stay there so
+    // the next update queues base_version 1.
+    store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: created.mutation_id,
+                entity_id: entity_id.clone(),
+                version: 1,
+            }],
+            &[],
+        )
+        .expect("the applied create must land");
+    let row = store
+        .entity_json(Entity::Account, &entity_id)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["version"], json!(1));
+
+    let next = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: entity_id.clone(),
+            payload: json!({ "name": "Later" }),
+        })
+        .expect("an update after the applied create must queue");
+    assert_eq!(next.version, 2);
+    let pending = store
+        .pending_for_entity(Entity::Account, &entity_id)
+        .expect("pending")
+        .expect("the update must queue");
+    assert_eq!(pending.op, MutationOp::Update);
+    assert_eq!(pending.base_version, 1);
+}
+
+#[test]
+fn a_budget_update_normalizes_the_stored_rollover_boolean() {
+    let dir = TempDir::new("write-budget-rollover");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let budget_id = Uuid::now_v7().to_string();
+    store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 1,
+                entity: Entity::Budget,
+                entity_id: budget_id.clone(),
+                op: MutationOp::Create,
+                version: 1,
+                payload: json!({
+                    "period": "month",
+                    "amount_minor": 5_000,
+                    "currency": "EUR",
+                    "rollover": false,
+                    "category_id": null
+                }),
+            }],
+            1,
+        )
+        .expect("seed the budget");
+
+    let write = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Budget,
+            op: MutationOp::Update,
+            entity_id: budget_id.clone(),
+            payload: json!({ "rollover": true }),
+        })
+        .expect("a rollover edit must write");
+    assert_eq!(write.version, 2);
+
+    let row = store
+        .entity_json(Entity::Budget, &budget_id)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["rollover"], json!(1), "the mirror stores 0/1");
+    let pending = store
+        .pending_for_entity(Entity::Budget, &budget_id)
+        .expect("pending")
+        .expect("the edit must queue");
+    assert_eq!(
+        pending.payload["rollover"],
+        json!(true),
+        "the API payload keeps the JSON boolean"
+    );
+}
+
+#[test]
+fn an_update_patch_cannot_override_the_managed_keys() {
+    let dir = TempDir::new("write-managed-keys");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+
+    let write = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({
+                "name": "Renamed",
+                "id": OTHER_ACCOUNT_ID,
+                "version": 99,
+                "created_at": "1999-01-01T00:00:00.000Z"
+            }),
+        })
+        .expect("the write must succeed");
+    assert_eq!(write.version, 2);
+
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["name"], json!("Renamed"));
+    assert_eq!(row["id"], json!(ACCOUNT_ID));
+    assert_eq!(row["version"], json!(2), "the store owns the version");
+    assert_ne!(row["created_at"], json!("1999-01-01T00:00:00.000Z"));
+}
+
+#[test]
+fn a_pull_at_the_optimistic_version_overwrites_the_local_edit() {
+    let dir = TempDir::new("write-pull-equal");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({ "name": "Mine" }),
+        })
+        .expect("the local edit must write");
+
+    let outcome = store
+        .apply_batch(&[account_change(2, MutationOp::Update, 2, "Theirs")], 2)
+        .expect("the pull must apply");
+    assert_eq!(outcome.applied, 1);
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(
+        row["name"],
+        json!("Theirs"),
+        "the server payload wins at the same version"
+    );
+}
+
+#[test]
 fn a_push_conflict_moves_from_the_outbox_into_the_conflict_store() {
     let dir = TempDir::new("push-conflict");
     let mut store = LocalStore::open(dir.db()).expect("open");

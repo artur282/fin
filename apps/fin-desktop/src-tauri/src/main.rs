@@ -17,6 +17,9 @@ fn main() {
             commands::local_list,
             commands::local_conflicts,
             commands::local_resolve_conflict,
+            commands::local_create,
+            commands::local_update,
+            commands::local_delete,
             commands::local_sync,
         ])
         .setup(|app| {
