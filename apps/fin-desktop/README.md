@@ -81,9 +81,18 @@ build.
 
 ## Offline local store
 
-The Rust side now has a native SQLite foundation under `src-tauri/src/local/`:
-six entity mirrors plus `outbox_mutations` and `sync_state`, WAL, foreign keys,
-stable mutation IDs, outbox coalescing, tombstones and a transactional pull-batch
-apply with a version guard. It is covered by 18 tests (`cargo test --lib`) and is
-not wired to the UI or the sync worker yet; the next slice adds sync scheduling
-and the conflict UI.
+The Rust side has a native SQLite foundation under `src-tauri/src/local/`: six
+entity mirrors plus `outbox_mutations`, `conflicts` and `sync_state`, WAL,
+foreign keys, stable mutation IDs, outbox coalescing, tombstones and a
+transactional pull-batch apply with a version guard.
+
+The sync slice adds:
+- `SyncApi`/`SyncRunner`: bootstrap only with an empty outbox, push in batches of
+  100, pull pages of 200, loop guards, and a cursor advanced only by `apply_batch`.
+- `SyncHttpClient`: blocking reqwest against `/v1/sync/bootstrap|push|pull` with a
+  bearer token, 20s timeout and bounded error excerpts.
+- `conflicts`: push conflicts move out of the outbox into a table with the server
+  version, payload and reason for the future UI.
+
+Covered by 48 lib tests (`cargo test --lib`). Not wired to the UI yet: the next
+slice adds the Tauri command layer and the conflict UI.
