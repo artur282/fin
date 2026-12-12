@@ -16,6 +16,7 @@ Android has an offline-capable first slice.
 - [x] Phase 1: React dashboard, accounts and transaction views (M3, first slice).
 - [x] Phase 1: Docker Compose stack with Caddy TLS, migrations and backups (M4, implemented, statically validated and locally smoke-tested; not deployed to a VPS yet).
 - [x] Phase 1: local Compose smoke test — Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie and backup/restore (issue #14).
+- [x] Phase 1: borrowed-VPS smoke test — isolated Compose project, Caddy internal TLS, migrations, auth/CRUD/export, backup/restore and full cleanup (no public DNS/TLS/Cloudflare; issue #14).
 - [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19).
 - [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
 - [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).

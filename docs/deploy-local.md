@@ -62,13 +62,31 @@ the API test suite is a different container and is not part of the stack.
 
 ## Not tested
 
-- A real VPS, public DNS, public TLS or a Cloudflare Tunnel. The Cloudflare
-  account available to this session has 0 zones and 0 tunnels and `cloudflared`
-  is not installed, so no tunnel/DNS mutation was made.
+- A permanent VPS, public DNS, public TLS or a Cloudflare Tunnel. A borrowed
+  VPS was smoke-tested as an isolated project (see below); the Cloudflare account
+  available to this session has 0 zones and 0 tunnels and `cloudflared` is not
+  installed, so no tunnel/DNS mutation was made.
 - The automatic backup after data was written; the manual dump covers the same
   `pg_dump -Fc` path.
 - Restore on a different host; `pg_restore` ran against a scratch database in the
   same PostgreSQL container.
+
+## Borrowed VPS smoke
+
+The stack also ran on a borrowed Debian 12 host (Docker 29.0.2, Compose 2.40.3,
+7.8 GiB RAM, 122 GB free) as an isolated project in `~/fin-test` at tag v0.1.0.
+The existing host stack (Caddy on 80/443, Odoo, frontend, DB) was not touched:
+Caddy was bound only to `127.0.0.1:18443`/`18080` via a compose override and the
+project name was `fin-test`.
+
+Verified: migrations, /health and /ready, register/login, account + transaction,
+monthly report, export, Secure refresh cookie, web HTML and /docs, a 36,630 B
+pg_dump restored into a scratch DB (1 account, 1 transaction, user
+`vps@example.com`), and `vps-update.sh --check/--dry-run` detecting a local
+v0.1.1 tag. Cleanup used `docker compose -p fin-test ... down -v --rmi local
+--remove-orphans`; no fin-test containers, volumes, networks, images or ports
+remained and `~/fin-test` was deleted. Public DNS, public TLS and Cloudflare
+Tunnel were not tested.
 
 For a real deploy, see `deploy/fin/README.md`: set a real `DOMAIN` with an A/AAAA
 record, a strong `FIN_JWT_SECRET` and `FIN_MASTER_KEY`, open 80/443 (or use a

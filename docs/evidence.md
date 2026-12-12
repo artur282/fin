@@ -86,6 +86,29 @@ this is not a real VPS or Cloudflare test. Full runbook: [docs/deploy-local.md](
 The stack was stopped with `docker compose down -v`; only the separate test DB
 container remains.
 
+## Borrowed VPS smoke
+
+The same stack was also run on a borrowed Debian 12 host (Docker 29.0.2, Compose
+2.40.3, 7.8 GiB RAM, 122 GB free) as an isolated project in `~/fin-test` at tag
+v0.1.0. Caddy was bound only to `127.0.0.1:18443`/`18080` through a compose
+override, with the existing host stack untouched.
+
+| Check | Result |
+|---|---|
+| Services | db/api healthy; web, caddy and backup running |
+| Migrations | `database is up to date` |
+| API | `/health` 200, `/ready` 200 through Caddy with SNI localhost |
+| Auth | register 201, login 200; refresh cookie Secure |
+| Data | account 10000 minor, transaction -1234 EUR; report -1234 net; export schema 1 with 1 account/1 transaction |
+| Web | `<title>Fin`; `/docs` 200 |
+| Backup/restore | manual dump 36,630 B; restore into scratch DB: 1 account, 1 transaction, user `vps@example.com` |
+| Update script | `vps-update.sh --check` detected a local v0.1.1 tag; `--dry-run` printed checkout/compose/health actions |
+| Cleanup | `down -v --rmi local --remove-orphans`; no fin-test containers, volumes, networks, images or ports; existing sgu stack untouched |
+
+Not a permanent deployment: public DNS, public TLS and Cloudflare Tunnel remain
+untested, and the automatic post-data backup interval was not waited for (the
+manual dump covers the same `pg_dump -Fc` path).
+
 ## Demo
 
 | Metric | Value | How measured |
