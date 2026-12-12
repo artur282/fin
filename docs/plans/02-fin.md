@@ -632,7 +632,10 @@ Onboarding/login, dashboard, accounts, transactions, transaction detail/edit, ca
 
 ---
 
-## 15. VPS deployment
+## 15. VPS deployment (optional self-hosting)
+
+Permanent VPS deployment is out of scope. This section is an optional self-hosting
+guide; the stack is smoke-tested locally and on borrowed test hosts.
 
 ### 15.1 Compose
 
@@ -702,7 +705,7 @@ CI jobs: API (ruff/mypy/pytest + Postgres), web (lint/type/test/build), desktop 
 | M1 | API skeleton + auth + accounts/transactions | CI green; auth tests; CRUD |
 | M2 | Sync change log + push/pull | Two-client sync proof |
 | M3 | Web app | Dashboard, transactions, subscriptions, reports |
-| M4 | VPS Compose | `docker compose up -d` on a clean VPS; TLS; backup |
+| M4 | Compose (optional self-hosting) | Local/borrowed-host smoke; Caddy TLS; backup; permanent VPS out of scope |
 | M5 | Desktop Tauri | Offline edit + sync; conflict dialog |
 | M6 | Android | Core screens + WorkManager sync |
 | M7 | AI gateway | Provider CRUD; ask with citations; mock tests |
@@ -710,7 +713,7 @@ CI jobs: API (ruff/mypy/pytest + Postgres), web (lint/type/test/build), desktop 
 | M9 | Reports/forecast/imports | Golden transactions; monthly report |
 | M10 | Polish | 60-second demo; README; ADRs; Spanish learning docs |
 
-Definition of done: see `00-shared-platform.md` §10 plus the sync proof and the clean-VPS deploy.
+Definition of done: see `00-shared-platform.md` §10 plus the sync proof and a local/borrowed-host Compose smoke (permanent VPS deployment is out of scope).
 
 ---
 

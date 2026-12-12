@@ -69,7 +69,7 @@ The product rules are deliberately boring:
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
 - Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, checksum-verified but unsigned); runtime helpers (`WEBKIT_EXEC_PATH`), API base (`VITE_API_URL`) and the offline outbox/conflict UI are pending (#15).
 
-**`deploy/fin`** — Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. The stack was smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); a permanent VPS, public domain/TLS and Cloudflare Tunnel remain pending.
+**`deploy/fin`** — optional self-hosting stack: Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. Smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); permanent VPS/public DNS/TLS/Cloudflare Tunnel are out of scope.
 
 **`packages/py-core`** — the shared core: configuration, provider catalog and adapters, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
 
@@ -252,7 +252,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
 - Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
-- The Compose stack is validated with `docker compose config`, image builds, a local smoke test and a borrowed-VPS smoke test (isolated project, Caddy internal TLS, migrations, auth/CRUD/export, backup/restore, full cleanup), but it has not been deployed permanently to a VPS with public DNS/TLS/Cloudflare Tunnel; the Cloudflare account has no zones or tunnels.
+- The Compose stack is an optional self-hosting path, validated with `docker compose config`, image builds, a local smoke test and a borrowed-VPS smoke test (Caddy internal TLS, migrations, auth/CRUD/export, backup/restore, full cleanup). Permanent VPS hosting, public DNS/TLS, Cloudflare Tunnel and a hosted demo are out of scope.
 - The provider catalog is a starting point, not a live model registry.
 - The Python core lives in `packages/py-core`; product code must never leak into it.
 
