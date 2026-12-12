@@ -1,17 +1,17 @@
 # Measured evidence
 
 This page records what was measured, when and how. No number here is a target,
-an estimate or marketing copy. Code snapshot: commit `55dce28` (the docs and
-screenshots in this commit are the only additions after it).
+an estimate or marketing copy. Code snapshot: commit `212051c` (plus the docs and
+screenshots in this commit).
 
 ## Tests and CI
 
 | Metric | Value | Source |
 |---|---|---|
 | py-core tests | 60 passed | `make check` on 2026-12-11 |
-| API tests | 183 passed | `make check` on 2026-12-11 |
+| API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
-| Web tests | 76 passed (15 files) | `make check` on 2026-12-11 |
+| Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
 | CI | success, 5/5 jobs | [run 48805662322](https://github.com/artur282/fin/actions/runs/48805662322) |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
 | OpenAPI paths | 41 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |

@@ -21,8 +21,8 @@ S3. Android scaffold. New `apps/fin-android` Kotlin + Jetpack Compose app with t
 
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S1 | delegated | in progress | advisory lock + two-session test |
-| T2 | S2 | delegated | in progress | export/delete API + web Settings |
+| T1 | S1 | delegated | done | advisory lock + two-session test, commit d430c42 |
+| T2 | S2 | delegated | done | export/delete API + web Settings, commit 212051c |
 | T3 | S3 | delegated | in progress | Android Compose scaffold + assembleDebug |
 
 ## Log

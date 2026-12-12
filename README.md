@@ -37,7 +37,8 @@ The product rules are deliberately boring:
 - Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
 - CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
 - Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 183 tests.
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 191 tests.
+- Full JSON export of the six financial entities and password-confirmed account deletion with FK cascade (#26).
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
@@ -46,7 +47,7 @@ The product rules are deliberately boring:
 - Señal design system: white paper, black ink and one signal red; Archivo, square 2 px surfaces, no shadows, a black desktop sidebar and a mobile bottom nav + drawer. Tokens live in [`design/senal/`](design/senal/).
 - Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 76 unit tests.
+- PWA install metadata (no service worker yet) and 80 unit tests.
 
 **`apps/fin-cli`** — Typer + Rich + httpx:
 

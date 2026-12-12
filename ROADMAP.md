@@ -22,6 +22,7 @@ built.
 - [x] Phase 1: reproducible 60-second local demo with real screenshots, measured evidence, six ADRs, two Spanish learning notes and a reviewer guide (issue #20; local only).
 - [x] Phase 1: Señal design system applied to the web client (desktop sidebar, mobile bottom nav/drawer, self-hosted Archivo) with reusable tokens for desktop/Android (issue #25).
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
+- [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
 - [ ] Phase 1: end-to-end deployment on a clean VPS with a real domain, TLS issuance and a restore drill.
 
 ## Next

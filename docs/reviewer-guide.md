@@ -41,7 +41,7 @@ has 41 paths at the recorded commit.
 
 ## 4. Check the evidence (1 minute)
 
-- `make check` must be green: 60 py-core + 183 API + 78 CLI + 76 web tests.
+- `make check` must be green: 60 py-core + 191 API + 78 CLI + 80 web tests.
 - CI run [48805662322](https://github.com/artur282/fin/actions/runs/48805662322)
   is the last recorded full run (5/5 jobs).
 - The screenshots in [`docs/screenshots/`](screenshots/) are real seeded data,
