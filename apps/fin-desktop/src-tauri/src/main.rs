@@ -1,16 +1,146 @@
 // Prevents an additional console window on Windows in release builds.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod commands;
 mod updater;
 mod web_url;
 
+use tauri::Manager;
+
+use crate::commands::LocalState;
+use fin_desktop_local::LocalStore;
+
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![
+            commands::local_status,
+            commands::local_list,
+            commands::local_conflicts,
+            commands::local_resolve_conflict,
+            commands::local_sync,
+        ])
         .setup(|app| {
+            app.manage(open_local_state(app.handle()));
             updater::spawn_background_update_check();
             web_url::apply_main_window_url(app);
             Ok(())
         })
         .run(tauri::generate_context!())
         .expect("failed to run the Fin desktop shell");
+}
+
+/// Opens the local store under the app data directory.
+///
+/// A store that cannot open is reported on stderr and leaves the managed state
+/// unavailable: the window still starts and every command answers with a typed
+/// error instead of the shell panicking on a missing database.
+fn open_local_state(app: &tauri::AppHandle) -> LocalState {
+    match app.path().app_data_dir() {
+        Ok(directory) => open_local_state_in(&directory),
+        Err(error) => {
+            eprintln!(
+                "[local] cannot resolve the app data directory: {error}; the local store is unavailable"
+            );
+            LocalState::unavailable()
+        }
+    }
+}
+
+/// Opens the store in `directory`, creating the directory when it is missing.
+fn open_local_state_in(directory: &std::path::Path) -> LocalState {
+    if let Err(error) = std::fs::create_dir_all(directory) {
+        eprintln!(
+            "[local] cannot create {}: {error}; the local store is unavailable",
+            directory.display()
+        );
+        return LocalState::unavailable();
+    }
+    let path = directory.join("fin.db");
+    match LocalStore::open(&path) {
+        Ok(store) => {
+            eprintln!("[local] local store ready at {}", path.display());
+            LocalState::new(store)
+        }
+        Err(error) => {
+            eprintln!(
+                "[local] cannot open {}: {error}; the local store is unavailable",
+                path.display()
+            );
+            LocalState::unavailable()
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::{Path, PathBuf};
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    use super::*;
+    use crate::commands::CommandError;
+
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    /// A temporary directory that removes itself, even when a test panics.
+    struct ScratchDir {
+        path: PathBuf,
+    }
+
+    impl ScratchDir {
+        fn new(label: &str) -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "fin-desktop-open-{}-{label}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::create_dir_all(&path).expect("the scratch directory must be creatable");
+            Self { path }
+        }
+
+        fn path(&self) -> &Path {
+            &self.path
+        }
+    }
+
+    impl Drop for ScratchDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.path);
+        }
+    }
+
+    #[test]
+    fn the_webview_gets_the_tauri_global_api() {
+        let context: tauri::Context<tauri::Wry> = tauri::generate_context!();
+        assert!(
+            context.config().app.with_global_tauri,
+            "withGlobalTauri must stay enabled so the same-origin web build can call the commands"
+        );
+    }
+
+    #[test]
+    fn a_store_in_a_fresh_directory_opens_and_reports_status() {
+        let directory = ScratchDir::new("fresh");
+
+        let state = open_local_state_in(directory.path());
+        let status = state.status().expect("the store must open");
+        assert_eq!(status.last_seq, 0);
+        assert_eq!(status.pending, 0);
+        assert!(!status.bootstrap_done);
+    }
+
+    #[test]
+    fn a_store_that_cannot_open_leaves_the_window_with_typed_errors() {
+        let directory = ScratchDir::new("garbage");
+        fs::write(directory.path().join("fin.db"), b"not a sqlite database")
+            .expect("the broken fixture must be writable");
+
+        let state = open_local_state_in(directory.path());
+        assert_eq!(state.status(), Err(CommandError::Unavailable));
+        assert_eq!(
+            state.list("account"),
+            Err(CommandError::Unavailable),
+            "the window must start with commands that answer instead of panicking"
+        );
+    }
 }

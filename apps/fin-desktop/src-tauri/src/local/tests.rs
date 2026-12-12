@@ -543,6 +543,91 @@ fn the_pending_list_keeps_creation_order_and_honours_the_limit() {
 }
 
 #[test]
+fn list_active_returns_rows_ordered_by_creation_time_and_id() {
+    let dir = TempDir::new("list-active");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+
+    const EARLY_ID: &str = "0194f0a0-0000-7000-8000-000000000009";
+    let mut late = account_payload("Late");
+    late["created_at"] = json!("2026-12-02T00:00:00.000Z");
+    let mut early_b = account_payload("Early B");
+    early_b["id"] = json!(OTHER_ACCOUNT_ID);
+    early_b["created_at"] = json!("2026-12-01T00:00:00.000Z");
+    let mut early_a = account_payload("Early A");
+    early_a["id"] = json!(EARLY_ID);
+    early_a["created_at"] = json!("2026-12-01T00:00:00.000Z");
+    let mut removed = account_payload("Removed");
+    removed["id"] = json!("0194f0a0-0000-7000-8000-000000000010");
+    removed["deleted_at"] = json!("2026-12-12T00:00:00.000Z");
+
+    let create = |seq: i64, payload: Value| RemoteChange {
+        seq,
+        entity: Entity::Account,
+        entity_id: payload["id"]
+            .as_str()
+            .expect("the fixture has an id")
+            .to_string(),
+        op: MutationOp::Create,
+        version: 1,
+        payload,
+    };
+    let delete = |seq: i64, payload: Value| RemoteChange {
+        seq,
+        entity: Entity::Account,
+        entity_id: payload["id"]
+            .as_str()
+            .expect("the fixture has an id")
+            .to_string(),
+        op: MutationOp::Delete,
+        version: 2,
+        payload,
+    };
+    store
+        .apply_batch(
+            &[
+                create(1, late),
+                create(2, early_b),
+                create(3, early_a),
+                delete(4, removed),
+            ],
+            4,
+        )
+        .expect("seed");
+
+    let rows = store.list_active(Entity::Account).expect("list");
+    let ids: Vec<&str> = rows
+        .iter()
+        .map(|row| row["id"].as_str().expect("every row has an id"))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![OTHER_ACCOUNT_ID, EARLY_ID, ACCOUNT_ID],
+        "rows must be ordered by created_at, then id"
+    );
+    assert_eq!(rows[2]["name"], json!("Late"));
+    assert_eq!(rows[2]["opening_balance_minor"], json!(1_000));
+    assert_eq!(rows[2]["version"], json!(1));
+    assert!(
+        rows.iter().all(|row| row["deleted_at"].is_null()),
+        "tombstones must stay out of the list: {rows:?}"
+    );
+
+    let bounded = store
+        .list_active_limited(Entity::Account, 2)
+        .expect("limited list");
+    let limited: Vec<&str> = bounded
+        .iter()
+        .map(|row| row["id"].as_str().expect("every row has an id"))
+        .collect();
+    assert_eq!(limited, vec![OTHER_ACCOUNT_ID, EARLY_ID]);
+
+    assert!(store
+        .list_active(Entity::Category)
+        .expect("empty list")
+        .is_empty());
+}
+
+#[test]
 fn invalid_mutations_are_rejected_and_leave_the_outbox_unchanged() {
     let dir = TempDir::new("invalid");
     let mut store = LocalStore::open(dir.db()).expect("open");

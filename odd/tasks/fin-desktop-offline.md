@@ -44,3 +44,13 @@ S8. Quality. Tests: fake `SyncApi` for engine paths (bootstrap, push loop, confl
 | T2 | S5-S8 | delegated | in progress | apps/fin-desktop/src-tauri/src/local |
 
 L4: Slice 2 reviewed under RDD (risk/resilience/reliability lenses; approved and acknowledged). The CRITICAL bootstrap FK finding was refuted by the refuter. Applied follow-ups from the review in the same feature: `SyncHttpClient` rejects plaintext http for non-loopback hosts; the bootstrap response requires every entity array before the destructive replace; pull applies changes at an equal version (server-authoritative) so a push's change lands its payload, with a push-then-pull engine test; replay remains state-idempotent. 51 lib + 16 bin tests.
+
+### Slice 3 — Tauri command layer
+
+S9. Commands. A managed `LocalState` wraps one `LocalStore` behind a `Mutex`. Tauri commands: `local_status` (pending count, pending conflicts, last_seq, bootstrap_done), `local_list` (active rows for one entity as JSON), `local_conflicts`, `local_resolve_conflict`, and `local_sync` (base URL + access token, runs the existing `SyncRunner` with `SyncHttpClient` off the UI thread). Errors are typed strings with no token content.
+
+S10. Store queries. Add a list-active query per entity to the local store (ordered, bounded) so the command layer can return rows without new SQL outside the store.
+
+S11. Enable `app.withGlobalTauri` in `tauri.conf.json` so the same-origin web build can feature-detect and call the commands; no React change in this slice.
+
+S12. Quality. Tests for the command functions against a temporary store: status, list, conflicts, resolve, and a sync command with a fake or refused transport; `main.rs` registers the commands and manages the state. fmt/clippy/test/build green with the SDK sysroot.

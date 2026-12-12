@@ -94,5 +94,13 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 51 lib tests (`cargo test --lib`). Not wired to the UI yet: the next
-slice adds the Tauri command layer and the conflict UI.
+Covered by 52 lib tests (`cargo test --lib`).
+
+## Command layer
+
+`withGlobalTauri` is enabled and `src/commands.rs` exposes the local store to the
+web build: `local_status`, `local_list`, `local_conflicts`,
+`local_resolve_conflict` and `local_sync` (base URL + access token per call; the
+token is never stored or rendered). The store lives in the app data directory
+behind a mutex, and the shell still starts with typed command errors when it
+cannot open. 14 command tests; the conflict UI is the next slice.

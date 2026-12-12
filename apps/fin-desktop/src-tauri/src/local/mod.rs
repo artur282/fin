@@ -55,6 +55,9 @@ use serde_json::{Map, Value};
 /// Schema version implemented by this build.
 pub const SCHEMA_VERSION: u32 = 2;
 
+/// The number of mirror rows one bounded list query returns by default.
+pub const LIST_LIMIT: u32 = 500;
+
 /// The six entities mirrored from the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Entity {
@@ -286,20 +289,34 @@ impl LocalStore {
         let Some(row) = rows.next()? else {
             return Ok(None);
         };
-        let mut document = Map::new();
-        for (index, column) in columns.iter().enumerate() {
-            let value = match row.get_ref(index)? {
-                ValueRef::Null => Value::Null,
-                ValueRef::Integer(value) => Value::from(value),
-                ValueRef::Real(value) => Value::from(value),
-                ValueRef::Text(bytes) => Value::from(String::from_utf8_lossy(bytes).into_owned()),
-                ValueRef::Blob(bytes) => {
-                    Value::Array(bytes.iter().map(|byte| Value::from(*byte)).collect())
-                }
-            };
-            document.insert(column.clone(), value);
+        Ok(Some(row_json(row, &columns)?))
+    }
+
+    /// Active rows of `entity`, oldest first, at most [`LIST_LIMIT`] rows.
+    ///
+    /// Tombstones are excluded. The rows are the same JSON documents
+    /// [`Self::entity_json`] returns, ordered by `(created_at, id)` so the list
+    /// is stable across calls.
+    pub fn list_active(&self, entity: Entity) -> Result<Vec<Value>> {
+        self.list_active_limited(entity, LIST_LIMIT)
+    }
+
+    /// [`Self::list_active`] with an explicit cap, for a caller that pages.
+    pub fn list_active_limited(&self, entity: Entity, limit: u32) -> Result<Vec<Value>> {
+        let sql = format!(
+            "SELECT * FROM {} WHERE deleted_at IS NULL
+             ORDER BY created_at ASC, id ASC
+             LIMIT ?1",
+            entity.table()
+        );
+        let mut statement = self.conn.prepare(&sql)?;
+        let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
+        let mut rows = statement.query([i64::from(limit)])?;
+        let mut documents = Vec::new();
+        while let Some(row) = rows.next()? {
+            documents.push(row_json(row, &columns)?);
         }
-        Ok(Some(Value::Object(document)))
+        Ok(documents)
     }
 
     pub(crate) fn connection(&self) -> &Connection {
@@ -309,6 +326,27 @@ impl LocalStore {
     pub(crate) fn connection_mut(&mut self) -> &mut Connection {
         &mut self.conn
     }
+}
+
+/// Renders one row as a JSON object keyed by column name.
+///
+/// Money stays in minor units and SQLite booleans stay 0/1. A blob becomes an
+/// array of bytes, which keeps the document lossless without a schema.
+fn row_json(row: &rusqlite::Row<'_>, columns: &[String]) -> Result<Value> {
+    let mut document = Map::new();
+    for (index, column) in columns.iter().enumerate() {
+        let value = match row.get_ref(index)? {
+            ValueRef::Null => Value::Null,
+            ValueRef::Integer(value) => Value::from(value),
+            ValueRef::Real(value) => Value::from(value),
+            ValueRef::Text(bytes) => Value::from(String::from_utf8_lossy(bytes).into_owned()),
+            ValueRef::Blob(bytes) => {
+                Value::Array(bytes.iter().map(|byte| Value::from(*byte)).collect())
+            }
+        };
+        document.insert(column.clone(), value);
+    }
+    Ok(Value::Object(document))
 }
 
 fn configure(conn: &Connection) -> Result<()> {
