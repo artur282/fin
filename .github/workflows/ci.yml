@@ -155,15 +155,15 @@ jobs:
           "$SDKMGR" "platforms;android-37.0" "build-tools;36.0.0"
       - name: Build and test
         run: |
-          for attempt in 1 2 3; do
+          for attempt in 1 2 3 4 5 6; do
             if ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest; then
               exit 0
             fi
-            if [ "$attempt" -eq 3 ]; then
+            if [ "$attempt" -eq 6 ]; then
               exit 1
             fi
             echo "Retrying Gradle after a transient dependency resolution failure (attempt $attempt)"
-            sleep $((attempt * 20))
+            sleep $((30 * 2 ** (attempt - 1)))
           done
 
   desktop:
