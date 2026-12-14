@@ -104,10 +104,20 @@ when there is no session.
 
 ## PWA
 
-`public/manifest.webmanifest`, `public/icon.svg` and the `theme-color` meta tag make
-the app installable. There is **no service worker**: no offline cache, no background
-sync, no push notifications. The API already has sync endpoints, but this web client
-does not consume them yet. This is a documented limitation, not a hidden fake.
+`public/manifest.webmanifest`, `public/icon.svg`, `public/sw.js` and the
+`theme-color` meta tag make the app installable and let the app shell load offline.
+`src/lib/pwa.ts` registers the worker only in production builds when the browser
+exposes Service Workers, using `updateViaCache: "none"` and a versioned cache name.
+The worker precaches `/`, `/index.html`, `/manifest.webmanifest` and
+`/icon.svg`, serves navigations network-first with the cached shell as fallback,
+caches same-origin static assets cache-first after a 200 response, and deletes old
+Fin caches on activate. It never intercepts `/v1`, `/health`, non-GET or
+cross-origin requests.
+
+Offline support is limited to the app shell. Browser data reads and writes,
+authentication and cookies still require the network; this web client does not
+consume the API sync endpoints yet, so there is no background sync, outbox or push
+notification support. This is a documented limitation, not a hidden fake.
 
 ## Docker
 
@@ -126,11 +136,11 @@ default empty `VITE_API_URL` (same origin) is the intended deployment.
 ```text
 src/
   components/   small accessible UI primitives, layout, chart, table, error boundary
-  lib/          api.ts, auth.tsx, money.ts, queries.ts, types.ts, format.ts, balances.ts
+  lib/          api.ts, auth.tsx, money.ts, queries.ts, types.ts, format.ts, balances.ts, pwa.ts
   pages/        Login, Register, Dashboard, Accounts, Transactions, Settings
   App.tsx       providers, router, query client
   main.tsx      entry point
-public/         manifest and icon
+public/         manifest, icon and service worker
 ```
 
 ## Limitations (honest)
@@ -145,8 +155,9 @@ public/         manifest and icon
   endpoint in this slice.
 - Data export and "delete all data" are disabled on purpose with a "not available
   yet" note. No button pretends to work.
-- There is no offline support or sync UI until a service worker and a client outbox
-  exist.
+- The service worker caches only the app shell: the shell loads offline, while
+  browser data reads and writes, authentication and cookies still require the
+  network. There is no offline data cache, client outbox or sync UI.
 - Multi-currency cashflow is not converted (no FX rates in this slice).
 - Registration only succeeds on an instance with no users.
 - The UI copy is English; API error messages are displayed exactly as the server
