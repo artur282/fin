@@ -167,6 +167,9 @@ interface GoalDao {
     @Query("SELECT * FROM goals WHERE deletedAt IS NULL ORDER BY targetDate, id")
     fun observeActive(): Flow<List<GoalEntity>>
 
+    @Query("SELECT * FROM goals WHERE deletedAt IS NULL")
+    suspend fun listActive(): List<GoalEntity>
+
     @Query("SELECT COUNT(*) FROM goals")
     suspend fun count(): Int
 
@@ -215,6 +218,9 @@ interface OutboxDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(row: OutboxMutationEntity)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<OutboxMutationEntity>)
+
     @Query("DELETE FROM outbox_mutations WHERE mutationId = :mutationId")
     suspend fun delete(mutationId: String)
 
@@ -247,6 +253,17 @@ interface SyncStateDao {
 
     @Query("UPDATE sync_state SET lastError = :message WHERE id = 1")
     suspend fun setLastError(message: String?)
+
+    /**
+     * A restored ledger has no server origin: the next sync must bootstrap and
+     * pull from the beginning. The client UUID stays, because it identifies the
+     * install, not the data.
+     */
+    @Query(
+        "UPDATE sync_state SET lastSeq = 0, lastSyncAt = NULL, bootstrapDone = 0, " +
+            "lastError = NULL WHERE id = 1",
+    )
+    suspend fun resetCursor()
 
     @Query("DELETE FROM sync_state")
     suspend fun deleteAll()

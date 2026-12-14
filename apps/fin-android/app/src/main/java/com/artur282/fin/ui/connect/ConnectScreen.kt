@@ -25,19 +25,30 @@ import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalTextField
+import com.artur282.fin.ui.settings.BackupUiState
+import com.artur282.fin.ui.settings.BackupViewModel
+import com.artur282.fin.ui.settings.rememberBackupExportAction
 import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
-/** Settings > Connect to a server (S10). */
+/** Settings > Connect to a server (S10), with the backup guard (S8). */
 @Composable
 fun ConnectScreen(
     viewModel: ConnectViewModel,
     onBack: () -> Unit,
+    backup: BackupViewModel? = null,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val backupState = if (backup != null) {
+        backup.state.collectAsStateWithLifecycle().value
+    } else {
+        BackupUiState()
+    }
+    val exportBackup = rememberBackupExportAction(backup)
 
     Column(
         modifier = modifier
@@ -131,6 +142,39 @@ fun ConnectScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = Signal,
             )
+            Spacer(Modifier.height(16.dp))
+            if (backup != null) {
+                Text(
+                    text = "Export the ledger on this device first if you want a copy. " +
+                        "The backup file is plaintext.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                backupState.notice?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Positive,
+                    )
+                }
+                backupState.error?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Signal,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                SenalButton(
+                    text = "Export backup",
+                    onClick = exportBackup,
+                    enabled = !state.submitting && !backupState.busy,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
             Spacer(Modifier.height(20.dp))
             SenalButton(
                 text = "Use server data",

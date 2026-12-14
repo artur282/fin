@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artur282.fin.AppContainer
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionState
+import com.artur282.fin.data.local.LocalBackupRepository
 import com.artur282.fin.ui.accounts.AccountDetailScreen
 import com.artur282.fin.ui.accounts.AccountDetailViewModel
 import com.artur282.fin.ui.components.SenalBottomBar
@@ -37,6 +38,7 @@ import com.artur282.fin.ui.moves.MovesViewModel
 import com.artur282.fin.ui.moves.TransactionDetailScreen
 import com.artur282.fin.ui.reports.ReportsScreen
 import com.artur282.fin.ui.reports.ReportsViewModel
+import com.artur282.fin.ui.settings.BackupViewModel
 import com.artur282.fin.ui.settings.SettingsScreen
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
@@ -101,6 +103,20 @@ private fun MainShell(container: AppContainer, local: Boolean) {
         null
     } else {
         viewModel(factory = SyncStatusViewModel.factory(container.localStore, container.syncEngine))
+    }
+    // S6: the Backup card exists only for a local profile.
+    val backup: BackupViewModel? = if (local) {
+        viewModel(
+            key = "backup-local",
+            factory = BackupViewModel.factory(
+                LocalBackupRepository(
+                    store = container.localStore,
+                    profiles = container.tokenStore,
+                ),
+            ),
+        )
+    } else {
+        null
     }
     // Hoisted so the Moves list and the move detail share one instance, its
     // form/delete state and its notices.
@@ -185,6 +201,7 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                         ConnectScreen(
                             viewModel = connectViewModel,
                             onBack = { showConnect = false },
+                            backup = backup,
                         )
                     } else {
                         SettingsScreen(
@@ -199,6 +216,7 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                             },
                             syncStatus = syncStatus,
                             updates = container.updateManager,
+                            backup = backup,
                             localProfile = localProfile,
                             onChangeBaseCurrency = { raw ->
                                 runCatching {

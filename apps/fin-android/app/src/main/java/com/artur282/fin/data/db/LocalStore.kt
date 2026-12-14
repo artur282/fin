@@ -148,6 +148,8 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
 
     suspend fun allBudgets(): List<BudgetEntity> = budgets.listActive()
 
+    suspend fun allGoals(): List<GoalEntity> = goals.listActive()
+
     /**
      * True when none of the six mirrors has a row, tombstones included. Local
      * seeding (S3) only ever runs on an empty ledger.
@@ -159,6 +161,67 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             subscriptions.count() == 0 &&
             budgets.count() == 0 &&
             goals.count() == 0
+
+    // --- backup restore (S4) ---------------------------------------------
+
+    /**
+     * Replaces all six mirrors, the outbox and the cursor in one transaction.
+     *
+     * The caller validated the document; the identity guard stays here because
+     * an upsert of a repeated id would silently REPLACE a row and lose one
+     * entity instead of failing loudly. Any failure rolls the whole replace
+     * back, so the previous ledger, outbox and cursor survive.
+     */
+    suspend fun replaceLedger(replacement: LedgerReplacement) {
+        db.withTransaction {
+            ensureState()
+
+            // Children first: the tables carry no foreign keys today, but a
+            // later constraint must not block the destructive delete.
+            goals.deleteAll()
+            budgets.deleteAll()
+            subscriptions.deleteAll()
+            transactions.deleteAll()
+            categories.deleteAll()
+            accounts.deleteAll()
+            outbox.deleteAll()
+            syncState.resetCursor()
+
+            // Identity is checked as each row is written: an upsert of a
+            // repeated id would silently REPLACE a row and lose one entity.
+            // The transaction turns that refusal into a full rollback.
+            val seen = HashSet<String>()
+            replacement.accounts.forEach { row ->
+                claim(seen, row.id)
+                accounts.upsert(row)
+            }
+            replacement.categories.forEach { row ->
+                claim(seen, row.id)
+                categories.upsert(row)
+            }
+            replacement.transactions.forEach { row ->
+                claim(seen, row.id)
+                transactions.upsert(row)
+            }
+            replacement.subscriptions.forEach { row ->
+                claim(seen, row.id)
+                subscriptions.upsert(row)
+            }
+            replacement.budgets.forEach { row ->
+                claim(seen, row.id)
+                budgets.upsert(row)
+            }
+            replacement.goals.forEach { row ->
+                claim(seen, row.id)
+                goals.upsert(row)
+            }
+            outbox.upsertAll(replacement.outbox)
+        }
+    }
+
+    private fun claim(seen: MutableSet<String>, id: String) {
+        require(seen.add(id)) { "The backup repeats the id $id" }
+    }
 
     // --- write primitives used by MovesRepository ------------------------
 
@@ -298,6 +361,20 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
         }
     }
 }
+
+/**
+ * Everything a backup restore writes, in one transaction: the six mirrors plus
+ * the creates that upload them to a later empty server.
+ */
+class LedgerReplacement(
+    val accounts: List<AccountEntity>,
+    val categories: List<CategoryEntity>,
+    val transactions: List<TransactionEntity>,
+    val subscriptions: List<SubscriptionEntity>,
+    val budgets: List<BudgetEntity>,
+    val goals: List<GoalEntity>,
+    val outbox: List<OutboxMutationEntity>,
+)
 
 private fun AccountDto.toEntity() = AccountEntity(
     id = id,

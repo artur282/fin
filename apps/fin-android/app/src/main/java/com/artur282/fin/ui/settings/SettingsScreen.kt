@@ -33,6 +33,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.auth.LocalProfile
+import com.artur282.fin.data.local.summary
 import com.artur282.fin.data.update.UpdateManager
 import com.artur282.fin.data.update.UpdatePhase
 import com.artur282.fin.data.update.UpdateUiState
@@ -54,6 +55,7 @@ import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
+import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 import java.util.Locale
 
@@ -64,6 +66,7 @@ fun SettingsScreen(
     onSignOut: () -> Unit,
     syncStatus: SyncStatusViewModel?,
     updates: UpdateManager,
+    backup: BackupViewModel? = null,
     modifier: Modifier = Modifier,
     localProfile: LocalProfile? = null,
     onChangeBaseCurrency: (String) -> String? = { null },
@@ -72,6 +75,13 @@ fun SettingsScreen(
     val syncState = syncStatus?.state?.collectAsStateWithLifecycle()
     val sync = syncState?.value
     val update by updates.state.collectAsStateWithLifecycle()
+    val backupState = if (backup != null) {
+        backup.state.collectAsStateWithLifecycle().value
+    } else {
+        BackupUiState()
+    }
+    val exportBackup = rememberBackupExportAction(backup)
+    val pickBackup = rememberBackupRestoreAction(backup)
     val context = LocalContext.current
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
@@ -174,6 +184,70 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
+
+        if (localProfile != null && backup != null) {
+            SenalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SenalSectionTitle("Backup")
+                    SenalLabel("Local only", color = Muted)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "A backup is a plaintext JSON file with this ledger. It is not " +
+                        "encrypted: anyone who opens the file can read it. Android and " +
+                        "desktop restore the same file.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalKeyValueRow(label = "Format", value = "fin-local-backup v1")
+                SenalDivider()
+                SenalKeyValueRow(label = "File", value = backup.suggestedFileName())
+                SenalDivider()
+                SenalKeyValueRow(label = "Size limit", value = "10 MiB")
+                Spacer(Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SenalButton(
+                        text = "Export backup",
+                        onClick = exportBackup,
+                        enabled = !backupState.busy,
+                        variant = SenalButtonVariant.Secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SenalButton(
+                        text = "Restore backup",
+                        onClick = pickBackup,
+                        enabled = !backupState.busy,
+                        variant = SenalButtonVariant.Secondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                backupState.notice?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Positive,
+                    )
+                }
+                backupState.error?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Signal,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         if (syncStatus != null && sync != null) {
             SenalCard(background = LightGray) {
@@ -344,6 +418,42 @@ fun SettingsScreen(
         Spacer(Modifier.height(24.dp))
         SenalLabel("Archivo · SIL Open Font License", color = Gray)
         Spacer(Modifier.height(32.dp))
+    }
+
+    val preview = backupState.preview
+    if (preview != null && backup != null) {
+        SenalDialog(title = "Replace this ledger?", onDismiss = backup::cancelRestore) {
+            Text(
+                text = "This file holds ${preview.counts.summary()}. Restoring replaces the " +
+                    "ledger on this device, clears pending changes and conflicts and queues " +
+                    "every restored row for upload. This cannot be undone.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink,
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Exported ${preview.exportedAt} with Fin ${preview.appVersion}. The " +
+                    "file is plaintext.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            Spacer(Modifier.height(20.dp))
+            SenalButton(
+                text = "Replace ledger",
+                onClick = backup::restore,
+                enabled = !backupState.busy,
+                variant = SenalButtonVariant.Danger,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            SenalButton(
+                text = "Cancel",
+                onClick = backup::cancelRestore,
+                enabled = !backupState.busy,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 
     if (showCurrencyDialog && localProfile != null) {
