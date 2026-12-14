@@ -29,6 +29,9 @@ fn main() {
             commands::local_server_empty,
             commands::local_upload,
             commands::local_use_server,
+            commands::local_export_backup,
+            commands::local_backup_preview,
+            commands::local_restore_backup,
         ])
         .setup(|app| {
             app.manage(open_local_state(app.handle()));

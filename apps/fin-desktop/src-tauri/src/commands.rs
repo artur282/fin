@@ -23,9 +23,10 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
-    AppliedMutation, BootstrapSnapshot, Conflict, ConnectHttpClient, Entity, LocalStore,
-    LocalWrite, LocalWriteRequest, LoginResponse, MutationOp, Profile, StoreError, SyncApi,
-    SyncError, SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
+    BackupCounts, BootstrapSnapshot, Conflict, ConnectHttpClient, Entity, LocalStore, LocalWrite,
+    LocalWriteRequest, LoginResponse, MutationOp, Profile, StoreError, SyncApi, SyncError,
+    SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
+    NOT_LOCAL_PROFILE_MESSAGE,
 };
 use serde::ser::Serializer;
 use serde::Serialize;
@@ -141,6 +142,57 @@ impl From<LocalWrite> for WriteResult {
     }
 }
 
+/// The entity counts a backup document holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct BackupCountsView {
+    pub accounts: usize,
+    pub categories: usize,
+    pub transactions: usize,
+    pub subscriptions: usize,
+    pub budgets: usize,
+    pub goals: usize,
+}
+
+impl From<BackupCounts> for BackupCountsView {
+    fn from(counts: BackupCounts) -> Self {
+        Self {
+            accounts: counts.accounts,
+            categories: counts.categories,
+            transactions: counts.transactions,
+            subscriptions: counts.subscriptions,
+            budgets: counts.budgets,
+            goals: counts.goals,
+        }
+    }
+}
+
+/// The `local_export_backup` response.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BackupExportView {
+    /// The dated file name the webview saves the document under.
+    pub file_name: String,
+    /// The `fin-local-backup` document, exactly as it must be written.
+    pub document: Value,
+}
+
+/// The `local_backup_preview` response: what a restore would write.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BackupPreviewView {
+    pub exported_at: String,
+    pub app_version: String,
+    /// The base currency the device adopts when it restores the document.
+    pub base_currency: String,
+    pub counts: BackupCountsView,
+}
+
+/// The `local_restore_backup` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RestoreReportView {
+    /// The profile after the restore: local mode, same id, new base currency.
+    pub profile: ProfileView,
+    pub counts: BackupCountsView,
+}
+
 /// What a command can fail with.
 ///
 /// The variants are the typed part the Rust tests assert on; the webview
@@ -166,6 +218,10 @@ pub enum CommandError {
     Connect(String),
     /// An operation needs a device profile and there is none.
     NoProfile,
+    /// The backup document was rejected; the message names the offending path.
+    InvalidBackup(String),
+    /// The device profile is a server profile, so it has no local backup.
+    NotLocalProfile,
 }
 
 impl fmt::Display for CommandError {
@@ -196,6 +252,8 @@ impl fmt::Display for CommandError {
                     "there is no device profile yet; choose how to use Fin first"
                 )
             }
+            CommandError::InvalidBackup(message) => write!(formatter, "invalid backup: {message}"),
+            CommandError::NotLocalProfile => write!(formatter, "{NOT_LOCAL_PROFILE_MESSAGE}"),
         }
     }
 }
@@ -220,6 +278,8 @@ impl From<StoreError> for CommandError {
             }
             StoreError::InvalidPayload(message) => CommandError::InvalidPayload(message),
             StoreError::NoProfile => CommandError::NoProfile,
+            StoreError::InvalidBackup(message) => CommandError::InvalidBackup(message),
+            StoreError::NotLocalProfile => CommandError::NotLocalProfile,
             other => CommandError::Store(other.to_string()),
         }
     }
@@ -285,11 +345,13 @@ impl LocalState {
     }
 
     /// Reads the active rows of one entity, bounded by [`LIST_LIMIT`].
+    #[allow(dead_code)] // Used by the command tests; kept for parity with list_page.
     pub fn list(&self, entity: &str) -> Result<Vec<Value>, CommandError> {
         self.list_limited(entity, LIST_LIMIT)
     }
 
     /// [`Self::list`] with an explicit cap.
+    #[allow(dead_code)] // Used by list and the command tests.
     pub fn list_limited(&self, entity: &str, limit: u32) -> Result<Vec<Value>, CommandError> {
         let entity = Entity::from_str(entity)?;
         Ok(self.lock()?.list_active_limited(entity, limit)?)
@@ -488,6 +550,40 @@ impl LocalState {
         let mut store = self.lock()?;
         Ok(ProfileView::from(store.adopt_server_snapshot(&snapshot)?))
     }
+
+    /// Exports the local ledger as a `fin-local-backup` document.
+    ///
+    /// A server profile is refused: it keeps the server export.
+    pub fn export_backup(&self) -> Result<BackupExportView, CommandError> {
+        let export = self.lock()?.export_backup(env!("CARGO_PKG_VERSION"))?;
+        Ok(BackupExportView {
+            file_name: export.file_name,
+            document: export.document,
+        })
+    }
+
+    /// Validates a backup document and reports what a restore would write.
+    ///
+    /// The preview never writes: it is what the destructive confirmation shows
+    /// before `local_restore_backup` runs.
+    pub fn preview_backup(&self, contents: &str) -> Result<BackupPreviewView, CommandError> {
+        let preview = self.lock()?.preview_backup(contents)?;
+        Ok(BackupPreviewView {
+            exported_at: preview.exported_at,
+            app_version: preview.app_version,
+            base_currency: preview.base_currency,
+            counts: preview.counts.into(),
+        })
+    }
+
+    /// Replaces the local ledger with a validated backup document.
+    pub fn restore_backup(&self, contents: &str) -> Result<RestoreReportView, CommandError> {
+        let report = self.lock()?.restore_backup(contents)?;
+        Ok(RestoreReportView {
+            profile: ProfileView::from(report.profile),
+            counts: report.counts.into(),
+        })
+    }
 }
 
 /// Logs in to a server once; the tokens never touch the local store.
@@ -685,6 +781,32 @@ pub async fn local_use_server(
         .map_err(|error| CommandError::Sync(format!("the adopt task did not finish: {error}")))?
 }
 
+/// `local_export_backup`: the local ledger as a `fin-local-backup` document.
+#[tauri::command(async)]
+pub fn local_export_backup(
+    state: tauri::State<'_, LocalState>,
+) -> Result<BackupExportView, CommandError> {
+    state.export_backup()
+}
+
+/// `local_backup_preview`: validates a backup and reports the entity counts.
+#[tauri::command(async)]
+pub fn local_backup_preview(
+    state: tauri::State<'_, LocalState>,
+    contents: String,
+) -> Result<BackupPreviewView, CommandError> {
+    state.preview_backup(&contents)
+}
+
+/// `local_restore_backup`: atomically replaces the ledger with a backup.
+#[tauri::command(async)]
+pub fn local_restore_backup(
+    state: tauri::State<'_, LocalState>,
+    contents: String,
+) -> Result<RestoreReportView, CommandError> {
+    state.restore_backup(&contents)
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -693,9 +815,9 @@ mod tests {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use fin_desktop_local::{
-        AppliedPush, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome,
-        MutationOp, NewMutation, PendingMutation, PullResponse, PushConflict, PushRequest,
-        PushResponse, RemoteChange, SyncApi, SyncError,
+        AppliedMutation, AppliedPush, BootstrapResponse, BootstrapSnapshot, ConflictEntry,
+        EnqueueOutcome, MutationOp, NewMutation, PendingMutation, PullResponse, PushConflict,
+        PushRequest, PushResponse, RemoteChange, SyncApi, SyncError,
     };
     use serde_json::json;
 
@@ -2434,6 +2556,205 @@ mod tests {
         assert!(
             !api.pushed_batches.is_empty(),
             "the push ran before the upload stopped"
+        );
+    }
+
+    const BACKUP_PROFILE_ID: &str = "0194f0a0-0000-7000-8000-0000000000c9";
+    const BACKUP_BUDGET_ID: &str = "0194f0a0-0000-7000-8000-0000000000ca";
+
+    /// A local state with the seeded starter ledger.
+    fn local_state(dir: &TempDir) -> LocalState {
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        state
+            .init_local()
+            .expect("the local profile must initialize");
+        state
+    }
+
+    /// One complete document the restore accepts.
+    fn backup_text() -> String {
+        json!({
+            "app": "fin",
+            "kind": "fin-local-backup",
+            "schema_version": 1,
+            "exported_at": "2026-12-14T10:00:00.000Z",
+            "app_version": "0.1.3",
+            "profile": { "profile_id": BACKUP_PROFILE_ID, "base_currency": "GBP" },
+            "accounts": [account_payload(ACCOUNT_ID, "Backup", "2026-12-01T00:00:00.000Z")],
+            "categories": [{
+                "id": CATEGORY_ID,
+                "parent_id": null,
+                "name": "Food",
+                "kind": "expense",
+                "color": null,
+                "version": 1,
+                "created_at": "2026-12-01T00:00:00.000Z",
+                "updated_at": "2026-12-01T00:00:00.000Z"
+            }],
+            "transactions": [],
+            "subscriptions": [],
+            "budgets": [{
+                "id": BACKUP_BUDGET_ID,
+                "category_id": CATEGORY_ID,
+                "period": "month",
+                "amount_minor": 10_000,
+                "currency": "GBP",
+                "rollover": false,
+                "version": 1,
+                "created_at": "2026-12-02T00:00:00.000Z",
+                "updated_at": "2026-12-02T00:00:00.000Z"
+            }],
+            "goals": []
+        })
+        .to_string()
+    }
+
+    #[test]
+    fn the_backup_commands_export_preview_and_restore() {
+        let dir = TempDir::new("backup-commands");
+        let state = local_state(&dir);
+
+        let export = state.export_backup().expect("the export must succeed");
+        assert!(
+            export.file_name.starts_with("fin-backup-") && export.file_name.ends_with(".json"),
+            "the file name is dated, got {}",
+            export.file_name
+        );
+        assert_eq!(export.document["kind"], json!("fin-local-backup"));
+        assert_eq!(
+            serde_json::to_value(&export).expect("serialize"),
+            json!({
+                "file_name": export.file_name,
+                "document": export.document,
+            }),
+            "the webview contract is the snake_case field names"
+        );
+
+        let contents = backup_text();
+        let preview = state.preview_backup(&contents).expect("the preview");
+        assert_eq!(preview.base_currency, "GBP");
+        assert_eq!(preview.counts.accounts, 1);
+        assert_eq!(preview.counts.categories, 1);
+        assert_eq!(preview.counts.budgets, 1);
+        assert_eq!(preview.counts.transactions, 0);
+
+        let report = state.restore_backup(&contents).expect("the restore");
+        assert_eq!(report.profile.mode, "local");
+        assert_eq!(report.profile.base_currency, "GBP");
+        assert_eq!(report.counts.budgets, 1);
+        assert_eq!(
+            serde_json::to_value(&report).expect("serialize"),
+            json!({
+                "profile": {
+                    "mode": "local",
+                    "profile_id": report.profile.profile_id,
+                    "base_currency": "GBP",
+                    "created_at": report.profile.created_at,
+                },
+                "counts": {
+                    "accounts": 1,
+                    "categories": 1,
+                    "transactions": 0,
+                    "subscriptions": 0,
+                    "budgets": 1,
+                    "goals": 0,
+                },
+            }),
+            "the webview contract is the snake_case field names"
+        );
+
+        let status = state.status().expect("status");
+        assert_eq!(status.pending, 3, "one create per restored row");
+        assert_eq!(status.last_seq, 0);
+        assert!(!status.bootstrap_done);
+    }
+
+    #[test]
+    fn the_backup_commands_refuse_a_server_profile() {
+        let dir = TempDir::new("backup-commands-server");
+        let state = LocalState::new(bootstrapped_store(&dir));
+
+        for error in [
+            state.export_backup().expect_err("the export must fail"),
+            state
+                .preview_backup(&backup_text())
+                .expect_err("the preview must fail"),
+            state
+                .restore_backup(&backup_text())
+                .expect_err("the restore must fail"),
+        ] {
+            assert_eq!(error, CommandError::NotLocalProfile);
+            assert!(
+                error.to_string().contains("server export"),
+                "the message points at the server export, got {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_backup_commands_answer_an_unavailable_store() {
+        let state = LocalState::unavailable();
+        assert_eq!(state.export_backup(), Err(CommandError::Unavailable));
+        assert_eq!(
+            state.preview_backup(&backup_text()),
+            Err(CommandError::Unavailable)
+        );
+        assert_eq!(
+            state.restore_backup(&backup_text()),
+            Err(CommandError::Unavailable)
+        );
+    }
+
+    #[test]
+    fn an_invalid_backup_reaches_the_webview_as_a_typed_message() {
+        let dir = TempDir::new("backup-commands-invalid");
+        let state = local_state(&dir);
+
+        let error = state
+            .restore_backup(
+                &json!({
+                    "app": "fin",
+                    "kind": "fin-local-backup",
+                    "schema_version": 1,
+                    "exported_at": "2026-12-14T10:00:00.000Z",
+                    "app_version": "0.1.3",
+                    "profile": { "profile_id": BACKUP_PROFILE_ID, "base_currency": "EUR" },
+                    "accounts": [],
+                    "categories": [],
+                    "transactions": [{
+                        "id": "0194f0a0-0000-7000-8000-0000000000f1",
+                        "account_id": "0194f0a0-0000-7000-8000-0000000000ff",
+                        "date": "2026-12-02",
+                        "amount_minor": -100,
+                        "currency": "EUR",
+                        "version": 1,
+                        "created_at": "2026-12-02T00:00:00.000Z",
+                        "updated_at": "2026-12-02T00:00:00.000Z"
+                    }],
+                    "subscriptions": [],
+                    "budgets": [],
+                    "goals": []
+                })
+                .to_string(),
+            )
+            .expect_err("the orphan transaction must be rejected");
+        let CommandError::InvalidBackup(message) = &error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert!(
+            message.contains("transactions[0].account_id"),
+            "the message names the row, got {message}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!("invalid backup: {message}"),
+            "the webview receives one prefixed line"
+        );
+
+        let status = state.status().expect("status");
+        assert_eq!(
+            status.pending, 8,
+            "the rejected restore kept the seed outbox"
         );
     }
 }

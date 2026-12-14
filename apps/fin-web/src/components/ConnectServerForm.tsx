@@ -4,7 +4,9 @@ import { Button, ErrorBanner, TextField } from "./ui";
 import { configureApiBaseUrl, setAccessToken } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import {
+  downloadBackup,
   nativeErrorMessage,
+  nativeExportBackup,
   nativeLogin,
   nativeServerEmpty,
   nativeUpload,
@@ -36,8 +38,26 @@ export function ConnectServerForm() {
   const [stage, setStage] = useState<Stage>("idle");
   const [pending, setPending] = useState<NativeLogin | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const busy = stage === "connecting";
+
+  /**
+   * The destructive path clears the local ledger, so it offers a backup first.
+   * A failed export reports its typed message and leaves the user in the same
+   * confirmation, still able to cancel.
+   */
+  async function handleExportBackup() {
+    setError(null);
+    setExporting(true);
+    try {
+      downloadBackup(await nativeExportBackup());
+    } catch (caught) {
+      setError(nativeErrorMessage(caught));
+    } finally {
+      setExporting(false);
+    }
+  }
 
   async function finishConnect(login: NativeLogin) {
     const url = baseUrl.trim();
@@ -106,18 +126,28 @@ export function ConnectServerForm() {
         </p>
         <p className="text-xs leading-relaxed text-slate-500">
           <strong>Use server data</strong> clears this device's ledger and downloads the server
-          ledger instead. This cannot be undone.
+          ledger instead. Export a backup first if you want a copy of this ledger. This cannot be
+          undone.
         </p>
+        <ErrorBanner message={error} />
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
+            variant="secondary"
+            disabled={busy || exporting}
+            onClick={() => void handleExportBackup()}
+          >
+            {exporting ? "Exporting…" : "Export backup"}
+          </Button>
+          <Button
+            type="button"
             variant="danger"
-            disabled={busy}
+            disabled={busy || exporting}
             onClick={() => void handleUseServerData()}
           >
             Use server data
           </Button>
-          <Button type="button" variant="secondary" disabled={busy} onClick={cancel}>
+          <Button type="button" variant="secondary" disabled={busy || exporting} onClick={cancel}>
             Cancel
           </Button>
         </div>

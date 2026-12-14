@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 mod apply;
+mod backup;
 mod bootstrap;
 mod conflicts;
 mod connect;
@@ -37,6 +38,10 @@ mod tests;
 mod write;
 
 pub use apply::{BatchOutcome, RemoteChange};
+pub use backup::{
+    BackupCounts, BackupExport, BackupPreview, RestoreReport, BACKUP_APP, BACKUP_KIND,
+    BACKUP_SCHEMA_VERSION, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
+};
 pub use bootstrap::BootstrapSnapshot;
 pub use conflicts::Conflict;
 pub use connect::{snapshot_is_empty, ConnectHttpClient, LoginResponse, LoginTokens, LoginUser};
@@ -184,6 +189,10 @@ pub enum StoreError {
     UnknownMutation(String),
     /// An operation needs a device profile and the store holds none.
     NoProfile,
+    /// A local backup document was rejected before it touched the ledger.
+    InvalidBackup(String),
+    /// Local backup is a device feature; this install is a server profile.
+    NotLocalProfile,
 }
 
 impl fmt::Display for StoreError {
@@ -218,6 +227,8 @@ impl fmt::Display for StoreError {
             StoreError::NoProfile => {
                 write!(formatter, "there is no device profile yet")
             }
+            StoreError::InvalidBackup(error) => write!(formatter, "invalid backup: {error}"),
+            StoreError::NotLocalProfile => write!(formatter, "{NOT_LOCAL_PROFILE_MESSAGE}"),
         }
     }
 }

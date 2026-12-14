@@ -1,17 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
+  MAX_BACKUP_BYTES,
   NATIVE_UNAVAILABLE_MESSAGE,
+  downloadBackup,
   nativeAvailable,
   nativeConflicts,
   nativeCreate,
   nativeDelete,
   nativeErrorMessage,
+  nativeExportBackup,
   nativeInit,
   nativeList,
   nativeLogin,
+  nativePreviewBackup,
   nativeProfile,
   nativeResolveConflict,
+  nativeRestoreBackup,
   nativeServerEmpty,
   nativeSetBaseCurrency,
   nativeStatus,
@@ -21,6 +26,25 @@ import {
   nativeUseServer,
   type TauriGlobal,
 } from "./native";
+import type { LocalBackupDocument } from "./types";
+
+const backupDocument: LocalBackupDocument = {
+  app: "fin",
+  kind: "fin-local-backup",
+  schema_version: 1,
+  exported_at: "2026-12-14T10:00:00.000Z",
+  app_version: "0.1.3",
+  profile: {
+    profile_id: "0194f0a0-0000-7000-8000-0000000000cc",
+    base_currency: "EUR",
+  },
+  accounts: [],
+  categories: [],
+  transactions: [],
+  subscriptions: [],
+  budgets: [],
+  goals: [],
+};
 
 const rawStatus = {
   pending: 2,
@@ -335,4 +359,109 @@ describe("native bridge", () => {
     await expect(
       nativeLogin("https://fin.example.test", "demo@example.com", "secret"),
     ).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+  });
+
+  it("exports, previews and restores a local backup through the bridge", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      file_name: "fin-backup-2026-12-14.json",
+      document: backupDocument,
+    });
+
+    await expect(nativeExportBackup()).resolves.toEqual({
+      fileName: "fin-backup-2026-12-14.json",
+      document: backupDocument,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_export_backup");
+
+    const counts = {
+      accounts: 2,
+      categories: 3,
+      transactions: 4,
+      subscriptions: 5,
+      budgets: 6,
+      goals: 7,
+    };
+    invoke.mockResolvedValue({
+      exported_at: "2026-12-14T10:00:00.000Z",
+      app_version: "0.1.3",
+      base_currency: "USD",
+      counts,
+    });
+    await expect(nativePreviewBackup("{backup}")).resolves.toEqual({
+      exportedAt: "2026-12-14T10:00:00.000Z",
+      appVersion: "0.1.3",
+      baseCurrency: "USD",
+      counts,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_backup_preview", {
+      contents: "{backup}",
+    });
+
+    invoke.mockResolvedValue({
+      profile: {
+        mode: "local",
+        profile_id: "0194f0a0-0000-7000-8000-0000000000cc",
+        base_currency: "USD",
+        created_at: "2026-12-14T09:00:00.000Z",
+      },
+      counts,
+    });
+    await expect(nativeRestoreBackup("{backup}")).resolves.toEqual({
+      profile: {
+        mode: "local",
+        profileId: "0194f0a0-0000-7000-8000-0000000000cc",
+        baseCurrency: "USD",
+        createdAt: "2026-12-14T09:00:00.000Z",
+      },
+      counts,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_restore_backup", {
+      contents: "{backup}",
+    });
+  });
+
+  it("rejects the backup wrappers without a bridge and caps the file at 10 MiB", async () => {
+    expect(MAX_BACKUP_BYTES).toBe(10 * 1024 * 1024);
+    await expect(nativeExportBackup()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+    await expect(nativePreviewBackup("{}")).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+    await expect(nativeRestoreBackup("{}")).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+  });
+
+  it("downloads the backup as a JSON blob with the native file name", async () => {
+    const createObjectURL = vi.fn((_blob: Blob) => "blob:fin-backup");
+    const revokeObjectURL = vi.fn();
+    const anchors: HTMLAnchorElement[] = [];
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      writable: true,
+      value: createObjectURL,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      writable: true,
+      value: revokeObjectURL,
+    });
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(function (this: HTMLAnchorElement) {
+        anchors.push(this);
+      });
+
+    downloadBackup({
+      fileName: "fin-backup-2026-12-14.json",
+      document: backupDocument,
+    });
+
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
+    expect(blob.type).toBe("application/json");
+    const payload = JSON.parse(await blob.text()) as { kind: string };
+    expect(payload.kind).toBe("fin-local-backup");
+    expect(anchors).toHaveLength(1);
+    expect(anchors[0]?.download).toBe("fin-backup-2026-12-14.json");
+    expect(anchors[0]?.href).toBe("blob:fin-backup");
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:fin-backup");
+
+    click.mockRestore();
   });});

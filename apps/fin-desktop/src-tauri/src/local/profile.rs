@@ -253,7 +253,7 @@ fn insert_profile_in(
     Ok(())
 }
 
-fn profile_in(conn: &Connection) -> Result<Option<Profile>> {
+pub(crate) fn profile_in(conn: &Connection) -> Result<Option<Profile>> {
     let raw: Option<(String, String, String, String)> = conn
         .query_row(
             "SELECT mode, profile_id, base_currency, created_at FROM profile WHERE id = 1",

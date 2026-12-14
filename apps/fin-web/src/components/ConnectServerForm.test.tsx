@@ -12,6 +12,8 @@ const mocks = vi.hoisted(() => ({
   nativeServerEmpty: vi.fn(),
   nativeUpload: vi.fn(),
   nativeUseServer: vi.fn(),
+  nativeExportBackup: vi.fn(),
+  downloadBackup: vi.fn(),
   calls: [] as string[],
 }));
 
@@ -20,6 +22,8 @@ vi.mock("../lib/auth", () => ({
 }));
 
 vi.mock("../lib/native", () => ({
+  downloadBackup: mocks.downloadBackup,
+  nativeExportBackup: mocks.nativeExportBackup,
   nativeLogin: mocks.nativeLogin,
   nativeServerEmpty: mocks.nativeServerEmpty,
   nativeUpload: mocks.nativeUpload,
@@ -91,6 +95,8 @@ describe("ConnectServerForm", () => {
       mocks.calls.push("use_server");
       return serverProfile;
     });
+    mocks.nativeExportBackup.mockReset();
+    mocks.downloadBackup.mockReset();
     mocks.completeServerConnect.mockReset();
     mocks.configureApiBaseUrl.mockReset();
     mocks.setAccessToken.mockReset();
@@ -170,6 +176,47 @@ describe("ConnectServerForm", () => {
       "access-1",
     );
     expect(mocks.nativeUpload).not.toHaveBeenCalled();
+  });
+
+  it("offers a local backup before the destructive server replacement", async () => {
+    mocks.nativeServerEmpty.mockResolvedValue(false);
+    const exported = {
+      fileName: "fin-backup-2026-12-14.json",
+      document: { app: "fin", kind: "fin-local-backup", schema_version: 1 },
+    };
+    mocks.nativeExportBackup.mockResolvedValue(exported);
+    render(<ConnectServerForm />);
+    fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByTestId("server-has-data");
+
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    await waitFor(() => expect(mocks.nativeExportBackup).toHaveBeenCalledTimes(1));
+    expect(mocks.downloadBackup).toHaveBeenCalledWith(exported);
+    expect(mocks.nativeUseServer).not.toHaveBeenCalled();
+    expect(mocks.completeServerConnect).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Use server data" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("shows the typed error when the pre-replacement backup fails", async () => {
+    mocks.nativeServerEmpty.mockResolvedValue(false);
+    mocks.nativeExportBackup.mockRejectedValue(
+      "local backup is available only for a local profile",
+    );
+    render(<ConnectServerForm />);
+    fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findByTestId("server-has-data");
+
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    expect(
+      await screen.findByText("local backup is available only for a local profile"),
+    ).toBeTruthy();
+    expect(mocks.downloadBackup).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Use server data" })).toBeTruthy();
   });
 
   it("keeps the local profile and shows the error when connecting fails", async () => {

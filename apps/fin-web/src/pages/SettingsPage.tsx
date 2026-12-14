@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useId, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
@@ -15,12 +15,41 @@ import {
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime } from "../lib/format";
-import { nativeErrorMessage, nativeSetBaseCurrency } from "../lib/native";
+import {
+  MAX_BACKUP_BYTES,
+  downloadBackup,
+  nativeErrorMessage,
+  nativeExportBackup,
+  nativePreviewBackup,
+  nativeRestoreBackup,
+  nativeSetBaseCurrency,
+  type NativeBackupCounts,
+  type NativeBackupPreview,
+} from "../lib/native";
 import { queryKeys, useDevices, useMe } from "../lib/queries";
 import type { DataExport, Device } from "../lib/types";
 import { ConnectServerForm } from "../components/ConnectServerForm";
 
 const DELETE_CONFIRMATION = "DELETE";
+
+/** The destructive step the user must confirm before the ledger is replaced. */
+export const RESTORE_LEDGER_CONFIRMATION =
+  "Restore this backup over the ledger on this device? The current ledger, outbox and conflicts are replaced. This cannot be undone.";
+
+/** What a backup file over the native 10 MiB cap reports. */
+const BACKUP_TOO_LARGE = "The backup file is larger than 10 MiB.";
+
+/** One line of entity counts for the restore preview. */
+function describeBackupCounts(counts: NativeBackupCounts): string {
+  return [
+    `${counts.accounts} accounts`,
+    `${counts.categories} categories`,
+    `${counts.transactions} transactions`,
+    `${counts.subscriptions} subscriptions`,
+    `${counts.budgets} budgets`,
+    `${counts.goals} goals`,
+  ].join(" · ");
+}
 
 /** Hand the export to the browser as a file without keeping a server URL around. */
 function downloadExport(data: DataExport) {
@@ -373,6 +402,8 @@ function LocalSettings() {
           )}
         </Card>
 
+        <BackupCard />
+
         <Card
           title="Connect to a server"
           description="Upload this ledger into an empty server account, or use the server ledger instead."
@@ -390,6 +421,155 @@ function LocalSettings() {
         </Card>
       </div>
     </>
+  );
+}
+
+/**
+ * Local backup and restore: the only way to recover a device-only ledger.
+ *
+ * The backup is plaintext JSON, so the card says so. A restore replaces the
+ * ledger, clears the outbox and conflicts, and re-queues one create per row for
+ * the next server connection; the confirmation states that before the command
+ * runs.
+ */
+function BackupCard() {
+  const { applyProfile } = useAuth();
+  const inputId = useId();
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [preview, setPreview] = useState<{
+    fileName: string;
+    contents: string;
+    preview: NativeBackupPreview;
+  } | null>(null);
+
+  async function handleExport() {
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const exported = await nativeExportBackup();
+      downloadBackup(exported);
+      setNotice(`Saved ${exported.fileName}. The file is plaintext: keep it somewhere safe.`);
+    } catch (caught) {
+      setError(nativeErrorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSelect(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    // Clearing the value lets the user pick the same file again after an error.
+    event.target.value = "";
+    if (!file) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setPreview(null);
+    if (file.size > MAX_BACKUP_BYTES) {
+      setError(BACKUP_TOO_LARGE);
+      return;
+    }
+    setBusy(true);
+    try {
+      const contents = await file.text();
+      const validated = await nativePreviewBackup(contents);
+      setPreview({ fileName: file.name, contents, preview: validated });
+    } catch (caught) {
+      setError(nativeErrorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleRestore() {
+    if (!preview) {
+      return;
+    }
+    if (!window.confirm(RESTORE_LEDGER_CONFIRMATION)) {
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const report = await nativeRestoreBackup(preview.contents);
+      applyProfile(report.profile);
+      setPreview(null);
+      setNotice(`Restored the ledger from ${preview.fileName}.`);
+    } catch (caught) {
+      setError(nativeErrorMessage(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function cancel() {
+    setError(null);
+    setNotice(null);
+    setPreview(null);
+  }
+
+  return (
+    <Card
+      title="Backup"
+      description="Copy this ledger to a JSON file, or replace it with a backup. The file is plaintext, so keep it somewhere safe."
+    >
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end gap-4">
+          <Button variant="secondary" onClick={() => void handleExport()} disabled={busy}>
+            {busy ? "Working…" : "Export backup"}
+          </Button>
+          <div className="min-w-0 space-y-1.5">
+            <label
+              htmlFor={inputId}
+              className="block text-[10px] font-bold uppercase tracking-[0.14em] text-[#111]"
+            >
+              Restore backup
+            </label>
+            <input
+              id={inputId}
+              type="file"
+              accept="application/json,.json"
+              disabled={busy}
+              onChange={(event) => void handleSelect(event)}
+              className="block w-full text-xs text-[#111] file:mr-3 file:cursor-pointer file:border-2 file:border-[#111] file:bg-white file:px-3 file:py-1.5 file:text-[10px] file:font-bold file:uppercase file:tracking-[0.12em] file:text-[#111]"
+            />
+          </div>
+        </div>
+        <p className="text-xs leading-relaxed text-slate-500">
+          Restoring replaces the ledger, clears the outbox and conflicts, and queues one
+          create per row for the next server connection.
+        </p>
+        <ErrorBanner message={error} />
+        {notice ? (
+          <p role="status" className="border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-sm text-[#111]">
+            {notice}
+          </p>
+        ) : null}
+        {preview ? (
+          <div className="space-y-3 border-t-2 border-[#111] pt-4" data-testid="backup-preview">
+            <p className="text-sm text-[#111]">
+              <strong className="break-all">{preview.fileName}</strong> exported on{" "}
+              {preview.preview.exportedAt} with Fin {preview.preview.appVersion}. Base
+              currency {preview.preview.baseCurrency}.
+            </p>
+            <p className="text-sm text-[#111]">{describeBackupCounts(preview.preview.counts)}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="danger" disabled={busy} onClick={() => void handleRestore()}>
+                Restore ledger
+              </Button>
+              <Button variant="secondary" disabled={busy} onClick={cancel}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </Card>
   );
 }
 

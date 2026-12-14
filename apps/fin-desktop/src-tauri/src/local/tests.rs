@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 use super::*;
 
+mod backup;
 mod connect;
 mod http_client;
 mod profile;

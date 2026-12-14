@@ -13,7 +13,7 @@
  * camelCase TypeScript type here so no component sees the wire shape.
  */
 
-import type { TokenPair, User } from "./types";
+import type { LocalBackupDocument, TokenPair, User } from "./types";
 
 /** The invoke function Tauri installs on the page. */
 export type TauriInvoke = (
@@ -368,4 +368,112 @@ export async function nativeUseServer(
     accessToken,
   })) as RawProfile;
   return toProfile(raw);
+}
+// --- local backup and restore ---------------------------------------------
+
+/**
+ * The largest backup file the restore flow reads, in bytes.
+ *
+ * The native store enforces the same cap; checking here first means a huge
+ * file is never read into the page at all.
+ */
+export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+
+/** How many rows of each entity a backup document holds. */
+export interface NativeBackupCounts {
+  accounts: number;
+  categories: number;
+  transactions: number;
+  subscriptions: number;
+  budgets: number;
+  goals: number;
+}
+
+/** A validated backup document as the restore preview reads it. */
+export interface NativeBackupPreview {
+  exportedAt: string;
+  appVersion: string;
+  /** The base currency the device adopts when it restores the document. */
+  baseCurrency: string;
+  counts: NativeBackupCounts;
+}
+
+/** The exported document and the dated file name it must be saved under. */
+export interface NativeBackupExport {
+  fileName: string;
+  document: LocalBackupDocument;
+}
+
+/** What a restore wrote and the profile it left behind. */
+export interface NativeRestoreReport {
+  profile: NativeProfile;
+  counts: NativeBackupCounts;
+}
+
+interface RawBackupExport {
+  file_name: string;
+  document: LocalBackupDocument;
+}
+
+interface RawBackupPreview {
+  exported_at: string;
+  app_version: string;
+  base_currency: string;
+  counts: NativeBackupCounts;
+}
+
+interface RawRestoreReport {
+  profile: RawProfile;
+  counts: NativeBackupCounts;
+}
+
+/**
+ * Exports the local ledger as a `fin-local-backup` document.
+ *
+ * Only a local profile has one: the command refuses a server profile with the
+ * typed message pointing at the server export.
+ */
+export async function nativeExportBackup(): Promise<NativeBackupExport> {
+  const raw = (await requireBridge()("local_export_backup")) as RawBackupExport;
+  return { fileName: raw.file_name, document: raw.document };
+}
+
+/**
+ * Validates a backup document and reports what a restore would write.
+ *
+ * Nothing is written: this is what the destructive confirmation shows.
+ */
+export async function nativePreviewBackup(contents: string): Promise<NativeBackupPreview> {
+  const raw = (await requireBridge()("local_backup_preview", {
+    contents,
+  })) as RawBackupPreview;
+  return {
+    exportedAt: raw.exported_at,
+    appVersion: raw.app_version,
+    baseCurrency: raw.base_currency,
+    counts: raw.counts,
+  };
+}
+
+/** Replaces the local ledger with a validated backup document. */
+export async function nativeRestoreBackup(contents: string): Promise<NativeRestoreReport> {
+  const raw = (await requireBridge()("local_restore_backup", {
+    contents,
+  })) as RawRestoreReport;
+  return { profile: toProfile(raw.profile), counts: raw.counts };
+}
+
+/** Hands an exported backup to the browser as a JSON file. */
+export function downloadBackup(exported: NativeBackupExport): void {
+  const blob = new Blob([JSON.stringify(exported.document, null, 2)], {
+    type: "application/json",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = exported.fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }

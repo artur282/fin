@@ -108,7 +108,7 @@ pub(crate) fn replace_snapshot_in(conn: &Connection, snapshot: &BootstrapSnapsho
     Ok(())
 }
 
-fn clear_mirror(conn: &Connection) -> Result<()> {
+pub(crate) fn clear_mirror(conn: &Connection) -> Result<()> {
     conn.execute_batch(
         "DELETE FROM transactions;
          DELETE FROM subscriptions;
@@ -164,7 +164,7 @@ fn change_from(entity: Entity, payload: &Value, seq: i64) -> Result<RemoteChange
 /// before its children, but the foreign key must never depend on that. A row
 /// whose parent is missing from the snapshot cannot be inserted, so that case
 /// fails the whole bootstrap.
-fn order_categories(rows: &[Value]) -> Result<Vec<Value>> {
+pub(crate) fn order_categories(rows: &[Value]) -> Result<Vec<Value>> {
     let mut remaining = Vec::with_capacity(rows.len());
     for row in rows {
         let id = row.get("id").and_then(Value::as_str).ok_or_else(|| {

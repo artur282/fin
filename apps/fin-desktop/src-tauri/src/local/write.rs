@@ -131,7 +131,7 @@ fn create_in(
     stamp(&mut document, "created_at", now);
     stamp(&mut document, "updated_at", now);
     let document = Value::Object(document);
-    let queued = outbox_payload(entity, &document);
+    let queued = outbox_payload(entity, &document, MutationOp::Create);
 
     let change = local_change(entity, entity_id, MutationOp::Create, 1, document);
     apply_change(conn, &change, now)?;
@@ -189,7 +189,7 @@ fn update_in(
     }
     document.insert("version".to_string(), Value::from(version));
     document.insert("updated_at".to_string(), Value::String(now.to_string()));
-    let queued = outbox_payload(entity, &Value::Object(patch.clone()));
+    let queued = outbox_payload(entity, &Value::Object(patch.clone()), MutationOp::Update);
 
     let change = local_change(
         entity,
@@ -336,14 +336,17 @@ fn api_payload(document: &Value) -> Value {
 }
 
 /// The outbox projection: the API payload plus the per-entity translation of
-/// mirror columns that the REST contract spells differently. Accounts keep the
-/// archive timestamp in the mirror but the server accepts `archived`.
-fn outbox_payload(entity: Entity, document: &Value) -> Value {
+/// mirror columns that the REST contract spells differently. An account create
+/// has no `archived` field; an update does, so the archive timestamp stays in
+/// the mirror and only an update translates it.
+fn outbox_payload(entity: Entity, document: &Value, op: MutationOp) -> Value {
     let mut projected = api_payload(document);
     if entity == Entity::Account {
         if let Value::Object(map) = &mut projected {
             if let Some(archived_at) = map.remove("archived_at") {
-                map.insert("archived".to_string(), Value::Bool(!archived_at.is_null()));
+                if op == MutationOp::Update {
+                    map.insert("archived".to_string(), Value::Bool(!archived_at.is_null()));
+                }
             }
         }
     }

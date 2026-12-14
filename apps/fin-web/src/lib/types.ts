@@ -482,3 +482,29 @@ export interface DeleteAccountInput {
   password: string;
   confirm: string;
 }
+
+/**
+ * The `fin-local-backup` document a local profile exports (schema version 1).
+ *
+ * Each array is the server `*Out` projection in snake_case: the entity fields,
+ * `version`, `created_at` and `updated_at`, ordered by `(created_at, id)`. It
+ * carries no tombstone, token or `user` object, and it is plaintext financial
+ * data.
+ */
+export interface LocalBackupDocument {
+  app: "fin";
+  kind: "fin-local-backup";
+  schema_version: 1;
+  exported_at: string;
+  app_version: string;
+  profile: {
+    profile_id: string;
+    base_currency: string;
+  };
+  accounts: Account[];
+  categories: Category[];
+  transactions: Transaction[];
+  subscriptions: Subscription[];
+  budgets: Budget[];
+  goals: Goal[];
+}

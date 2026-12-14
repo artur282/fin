@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(async () => undefined),
   applyProfile: vi.fn(),
   setBaseCurrency: vi.fn(),
+  exportBackup: vi.fn(),
+  previewBackup: vi.fn(),
+  restoreBackup: vi.fn(),
+  downloadBackup: vi.fn(),
   mode: "server" as string,
   serverSessionExpired: false,
   profile: null as {
@@ -57,15 +61,20 @@ vi.mock("../lib/auth", () => ({
 }));
 
 vi.mock("../lib/native", () => ({
+  MAX_BACKUP_BYTES: 10 * 1024 * 1024,
+  downloadBackup: mocks.downloadBackup,
   nativeErrorMessage: (error: unknown) => String(error),
-  nativeSetBaseCurrency: mocks.setBaseCurrency,
+  nativeExportBackup: mocks.exportBackup,
   nativeLogin: vi.fn(),
+  nativePreviewBackup: mocks.previewBackup,
+  nativeRestoreBackup: mocks.restoreBackup,
   nativeServerEmpty: vi.fn(),
+  nativeSetBaseCurrency: mocks.setBaseCurrency,
   nativeUpload: vi.fn(),
   nativeUseServer: vi.fn(),
 }));
 
-import { SettingsPage } from "./SettingsPage";
+import { RESTORE_LEDGER_CONFIRMATION, SettingsPage } from "./SettingsPage";
 
 const exportDocument: DataExport = {
   schema_version: 1,
@@ -256,6 +265,10 @@ describe("SettingsPage with a server session fallback", () => {
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
     expect(screen.queryByText("Devices")).toBeNull();
     expect(screen.queryByText("Delete all data")).toBeNull();
+    expect(
+      screen.queryByText("Backup"),
+      "a server profile keeps the server export and has no local backup card",
+    ).toBeNull();
     expect(mocks.me).not.toHaveBeenCalled();
   });
 });
@@ -272,6 +285,10 @@ describe("SettingsPage in local mode", () => {
     mocks.applyProfile.mockReset();
     mocks.setBaseCurrency.mockReset();
     mocks.me.mockReset();
+    mocks.exportBackup.mockReset();
+    mocks.previewBackup.mockReset();
+    mocks.restoreBackup.mockReset();
+    mocks.downloadBackup.mockReset();
   });
 
   afterEach(() => {
@@ -329,5 +346,177 @@ describe("SettingsPage in local mode", () => {
       "invalid write payload: currency must be a three-letter ISO-4217 code",
     );
     expect(mocks.applyProfile).not.toHaveBeenCalled();
+  });
+
+  const backupDocument = {
+    app: "fin",
+    kind: "fin-local-backup",
+    schema_version: 1,
+    exported_at: "2026-12-14T10:00:00.000Z",
+    app_version: "0.1.3",
+    profile: {
+      profile_id: "0194f0a0-0000-7000-8000-0000000000cc",
+      base_currency: "USD",
+    },
+    accounts: [],
+    categories: [],
+    transactions: [],
+    subscriptions: [],
+    budgets: [],
+    goals: [],
+  };
+
+  const backupCounts = {
+    accounts: 2,
+    categories: 3,
+    transactions: 4,
+    subscriptions: 5,
+    budgets: 6,
+    goals: 7,
+  };
+
+  const backupPreview = {
+    exportedAt: "2026-12-14T10:00:00.000Z",
+    appVersion: "0.1.3",
+    baseCurrency: "USD",
+    counts: backupCounts,
+  };
+
+  const backupFileName = "fin-backup-2026-12-14.json";
+
+  function exportBackupResult() {
+    return { fileName: backupFileName, document: backupDocument };
+  }
+
+  function selectBackup(size?: number) {
+    const contents = JSON.stringify(backupDocument);
+    const input = screen.getByLabelText("Restore backup") as HTMLInputElement;
+    const file = new File([contents], backupFileName, { type: "application/json" });
+    if (size !== undefined) {
+      Object.defineProperty(file, "size", { value: size });
+    }
+    fireEvent.change(input, { target: { files: [file] } });
+    return contents;
+  }
+
+  it("shows a backup card with export and restore controls", () => {
+    renderPage();
+
+    expect(screen.getByText("Backup")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Export backup" })).toBeTruthy();
+    expect(screen.getByLabelText("Restore backup")).toBeTruthy();
+    expect(screen.getByText(/plaintext/)).toBeTruthy();
+    expect(mocks.exportBackup).not.toHaveBeenCalled();
+  });
+
+  it("downloads the exported document and reports the file name", async () => {
+    mocks.exportBackup.mockResolvedValue(exportBackupResult());
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    await waitFor(() =>
+      expect(mocks.downloadBackup).toHaveBeenCalledWith(exportBackupResult()),
+    );
+    expect(await screen.findByText(/Saved fin-backup-2026-12-14\.json/)).toBeTruthy();
+  });
+
+  it("shows the typed error when the export is refused", async () => {
+    mocks.exportBackup.mockRejectedValue(
+      "local backup is available only for a local profile; this device is connected to a server",
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    expect(
+      await screen.findByText(
+        "local backup is available only for a local profile; this device is connected to a server",
+      ),
+    ).toBeTruthy();
+    expect(mocks.downloadBackup).not.toHaveBeenCalled();
+  });
+
+  it("previews a selected file and needs the confirmation before restoring", async () => {
+    mocks.previewBackup.mockResolvedValue(backupPreview);
+    mocks.restoreBackup.mockResolvedValue({
+      profile: { ...mocks.profile, baseCurrency: "USD" },
+      counts: backupCounts,
+    });
+    renderPage();
+
+    const contents = selectBackup();
+
+    await waitFor(() => expect(mocks.previewBackup).toHaveBeenCalledWith(contents));
+    const preview = await screen.findByTestId("backup-preview");
+    expect(preview.textContent).toContain("2 accounts");
+    expect(preview.textContent).toContain("7 goals");
+    expect(preview.textContent).toContain("USD");
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    fireEvent.click(screen.getByRole("button", { name: "Restore ledger" }));
+    expect(confirm).toHaveBeenCalledWith(RESTORE_LEDGER_CONFIRMATION);
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Restore ledger" }));
+
+    await waitFor(() => expect(mocks.restoreBackup).toHaveBeenCalledWith(contents));
+    await waitFor(() =>
+      expect(mocks.applyProfile).toHaveBeenCalledWith({
+        ...mocks.profile,
+        baseCurrency: "USD",
+      }),
+    );
+    expect(await screen.findByText(/Restored the ledger from fin-backup/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore ledger" })).toBeNull();
+    confirm.mockRestore();
+  });
+
+  it("cancels a previewed restore without touching the ledger", async () => {
+    mocks.previewBackup.mockResolvedValue(backupPreview);
+    renderPage();
+
+    selectBackup();
+    await screen.findByTestId("backup-preview");
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByTestId("backup-preview")).toBeNull();
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+    expect(mocks.applyProfile).not.toHaveBeenCalled();
+  });
+
+  it("rejects a file over ten mebibytes before reading it", async () => {
+    renderPage();
+
+    selectBackup(10 * 1024 * 1024 + 1);
+
+    expect(await screen.findByText(/larger than 10 MiB/)).toBeTruthy();
+    expect(mocks.previewBackup).not.toHaveBeenCalled();
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+  });
+
+  it("shows the typed error and keeps the preview when the restore fails", async () => {
+    mocks.previewBackup.mockResolvedValue(backupPreview);
+    mocks.restoreBackup.mockRejectedValue(
+      "invalid backup: transactions[0].account_id: no account 0194f0a0-0000-7000-8000-0000000000ff in this backup",
+    );
+    renderPage();
+
+    selectBackup();
+    await screen.findByTestId("backup-preview");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Restore ledger" }));
+
+    expect(
+      await screen.findByText(
+        "invalid backup: transactions[0].account_id: no account 0194f0a0-0000-7000-8000-0000000000ff in this backup",
+      ),
+    ).toBeTruthy();
+    expect(mocks.applyProfile).not.toHaveBeenCalled();
+    expect(screen.getByTestId("backup-preview")).toBeTruthy();
+    confirm.mockRestore();
   });
 });
