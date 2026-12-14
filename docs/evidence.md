@@ -30,6 +30,7 @@ and its instrumented tests are part of it).
 | Instrumented tests | 2 passed | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | Updater | 17 new JVM tests | GitHub latest release, semver, APK/SHA256SUMS selection and SHA-256 verification |
 | Update channel | GitHub latest release (`artur282/fin`) | APK + SHA256SUMS; release APK signed with the stable keystore; installer prompt; unknown-sources; no on-device E2E |
+| Signed release APK | installs and launches | `v0.1.2` APK (versionCode 3) on the lite_phone_37 emulator; login screen renders, no crash |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
 | Room | v2; schemas 1.json 22,196 B / 2.json 22,347 B; `lastError` persisted | `app/schemas/`; `MIGRATION_1_2` |
