@@ -78,18 +78,22 @@ WebKit helper path. The release
 workflow builds, signs and verifies the AppImage on `v*` tags; the CI desktop job
 installs WebKitGTK dev packages and runs `npm run build:no-bundle`.
 
-## Release v0.1.2
+## Release v0.1.3
 
-Tag `v0.1.2` (commit `1bb0bf3`) on 2026-12-14; release workflow 49256665788
-succeeded.
+Tag `v0.1.3` (commit `f550c12`) on 2026-12-14; the release workflow succeeded
+after one rerun of the Android job (transient Kotlin Compose plugin resolution),
+which led to six Gradle attempts with exponential backoff.
 
 | Asset | Size |
 |---|---|
-| `Fin_0.1.2_amd64.AppImage` | 82,242,040 B |
+| `Fin_0.1.3_amd64.AppImage` | 82,266,616 B |
 | `fin-android.apk` | 11,818,470 B |
-| `py_core-0.1.2-py3-none-any.whl` | 26,636 B |
-| `py_core-0.1.2.tar.gz` | 23,205 B |
+| `py_core-0.1.3-py3-none-any.whl` | 26,637 B |
+| `py_core-0.1.3.tar.gz` | 23,205 B |
 | `SHA256SUMS` / `SHA256SUMS.sig` | 357 / 129 B |
+
+The v0.1.2→v0.1.3 APK installs in place over the previous release on the
+emulator (same stable key, versionCode 4).
 
 Verified by the user's local machine after download: the Ed25519 signature over
 the merged `SHA256SUMS` passes with the committed public key, `sha256sum -c`
@@ -97,7 +101,7 @@ accepts every asset, `apksigner` reports the stable certificate (SHA-256
 `d78ecfd5f1c4d7437f1c240b314eaf47aa518dbca4d8dc3fc44a259620bb513c`), and the
 ignored network test `the_published_release_passes_signature_and_checksum_verification`
 downloads the release and verifies signature and checksum through the updater
-code (6.4 s).
+code (6.6 s against v0.1.3).
 
 The v0.1.1 tag was deleted before publication completed verification: the
 AppImage carried the old `tauri.conf.json` version and the signature covered the
