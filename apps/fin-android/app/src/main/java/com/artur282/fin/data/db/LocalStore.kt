@@ -128,6 +128,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     fun observeConflicts(): Flow<List<OutboxMutationEntity>> = outbox.observeConflicts()
     fun observeTransactionOutbox(): Flow<List<OutboxMutationEntity>> =
         outbox.observeForTransactions()
+    fun observeAccountOutbox(): Flow<List<OutboxMutationEntity>> = outbox.observeForAccounts()
 
     fun observeAccounts(): Flow<List<AccountEntity>> = accounts.observeActive()
     fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeActive()

@@ -30,6 +30,8 @@ data class AccountDetailUiState(
     val loading: Boolean = true,
     val account: AccountEntity? = null,
     val moves: List<AccountMoveItem> = emptyList(),
+    val accountPending: Boolean = false,
+    val accountConflict: Boolean = false,
 ) {
     /** Opening balance plus every live transaction on the account (S1). */
     val balanceMinor: Long
@@ -50,13 +52,21 @@ class AccountDetailViewModel(
         store.observeTransactions(),
         store.observeCategories(),
         store.observeTransactionOutbox(),
-    ) { accounts, transactions, categories, outbox ->
+        store.observeAccountOutbox(),
+    ) { accounts, transactions, categories, outbox, accountOutbox ->
         val account = accounts.firstOrNull { it.id == accountId }
         val categoryNames = categories.associate { it.id to it.name }
         val mutationsByEntity = outbox.groupBy { it.entityId }
+        val accountMutations = accountOutbox.filter { it.entityId == accountId }
         AccountDetailUiState(
             loading = false,
             account = account,
+            accountPending = accountMutations.any {
+                it.state == OutboxMutationEntity.STATE_PENDING
+            },
+            accountConflict = accountMutations.any {
+                it.state == OutboxMutationEntity.STATE_CONFLICT
+            },
             // observeTransactions() already orders date DESC, so newest first.
             moves = if (account == null) {
                 emptyList()

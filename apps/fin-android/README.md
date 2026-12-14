@@ -10,8 +10,9 @@ locally and moves can be created, edited and deleted offline.
 A local profile can connect to an empty server account later; the local outbox
 is uploaded before the first bootstrap. It can also export its ledger to a
 versioned JSON file and restore it on the same device or on the desktop; see
-[Backup and restore](#backup-and-restore). Account and category editing beyond
-the seeded rows is still server-side only; see [Limits](#limits).
+[Backup and restore](#backup-and-restore). Accounts can be created, edited,
+archived and unarchived on the device; categories, subscriptions, budgets and
+goals stay read-only mirrors; see [Limits](#limits).
 
 ## Requirements
 
@@ -90,6 +91,18 @@ platform default policy.
   fails the tokens are cleared and the login screen reports an expired session.
 - **Reports** — the monthly report: income, expenses, net, top categories,
   subscriptions and the API note.
+- **Accounts** — Home lists active balances with **New account**, **All
+  accounts** and **Archived** entries. The accounts list filters All / Active /
+  Archived and opens the account detail, which has **Edit account** and
+  **Archive account** / **Unarchive account**. Writes update the Room mirror
+  and one coalesced outbox mutation in a transaction with the API validation
+  (name 1..120, type enum, three-letter currency, institution at most 120, int64
+  opening balance) and reject a currency change while the account has live
+  transactions. A pending create keeps the create schema; archiving an unsynced
+  account queues a follow-up `update` (`{"archived": true}`) based on version
+  1; a synced account merges edits and the `archived` flag into one update.
+  Local mode updates Room immediately; server mode queues the mutation and
+  triggers a sync.
 - **Moves** — the real ledger, read from Room newest first with account and
   category names, signed amounts in Señal colours and a `Pending sync` marker.
   The form creates, edits and deletes offline: each action writes the local row
@@ -181,10 +194,11 @@ same document.
   the app data removes `fin.db` with the outbox.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
-- **Read-only mirrors.** Only transactions are editable on the device; accounts,
-  categories, subscriptions, budgets and goals are synced but not edited here.
-  A local profile starts with one seeded `Cash` account and seven categories;
-  creating more accounts on Android is a follow-up.
+- **Read-only mirrors.** Only transactions and accounts are editable on the
+  device; categories, subscriptions, budgets and goals are synced but not
+  edited here. Accounts cannot be deleted on Android (archive instead), and
+  changing an account currency is refused while live transactions exist.
+  A local profile starts with one seeded `Cash` account and seven categories.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
   retry), not merged field by field.
 - **Background timing is the OS's.** WorkManager starts the 6-hour job when the
@@ -232,8 +246,10 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
 push outcome, pull page, local seed, backup restore) is a single Room transaction.
-Tokens and the local profile never enter Room. A backup restore needs no schema
-change: it reuses the existing eight tables.
+Tokens and the local profile never enter Room. Account management needs no
+schema change either: it writes the existing `accounts` and `outbox_mutations`
+tables. A backup restore needs no schema change: it reuses the existing eight
+tables.
 
 ## Layout
 
@@ -243,6 +259,7 @@ app/src/main/java/com/artur282/fin/
   MainActivity.kt               edge-to-edge host
   data/SessionRepository.kt     session state, local sign-out and server wipe
   data/MovesRepository.kt       offline create/edit/delete + outbox coalescing
+  data/AccountsRepository.kt    offline account create/edit/archive + outbox coalescing
   data/LedgerReader.kt          read seam shared by the API and the local ledger
   data/auth/TokenStore.kt       encrypted token and local-profile storage
   data/auth/ProfileStore.kt     local profile contract
@@ -259,8 +276,10 @@ app/src/test/java/com/artur282/fin/
   data/db/LocalStoreTest.kt     Robolectric Room tests
   data/local/LocalBackupFormatTest.kt      envelope, validation matrix, 10 MiB cap
   data/local/LocalBackupRepositoryTest.kt  round-trip, atomic replace, outbox reset
+  data/AccountsRepositoryTest.kt   account validation, coalescing and payload contracts
   data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
   data/sync/SyncWorkerTest.kt   worker result mapping
+  ui/accounts/AccountsViewModelTest.kt  account form, archive and sync hook
 ```
 
 ## Sync protocol notes

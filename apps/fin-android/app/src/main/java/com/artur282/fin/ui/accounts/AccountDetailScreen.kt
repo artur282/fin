@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
+import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
@@ -42,10 +44,12 @@ import com.artur282.fin.ui.theme.Warning
 @Composable
 fun AccountDetailScreen(
     viewModel: AccountDetailViewModel,
+    accountsViewModel: AccountsViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val accountActions by accountsViewModel.state.collectAsStateWithLifecycle()
     val account = state.account
 
     Column(
@@ -57,10 +61,19 @@ fun AccountDetailScreen(
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
             title = account?.name ?: "Account",
-            subtitle = "Offline account",
+            subtitle = "Account",
             onBack = onBack,
         )
         Spacer(Modifier.height(16.dp))
+
+        accountActions.error?.let { message ->
+            AccountNoticeCard(message, error = true) { accountsViewModel.clearNotice() }
+            Spacer(Modifier.height(12.dp))
+        }
+        accountActions.notice?.let { message ->
+            AccountNoticeCard(message) { accountsViewModel.clearNotice() }
+            Spacer(Modifier.height(12.dp))
+        }
 
         if (account == null) {
             SenalCard {
@@ -100,6 +113,39 @@ fun AccountDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     SenalLabel("Archived account", color = Warning)
                 }
+                when {
+                    state.accountConflict -> {
+                        Spacer(Modifier.height(8.dp))
+                        SenalLabel("Conflict · resolve before editing", color = Signal)
+                    }
+                    state.accountPending -> {
+                        Spacer(Modifier.height(8.dp))
+                        SenalLabel("Pending sync", color = Warning)
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+
+            SenalButton(
+                text = "Edit account",
+                onClick = { accountsViewModel.openEdit(account) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            if (account.archivedAt == null) {
+                SenalButton(
+                    text = "Archive account",
+                    onClick = { accountsViewModel.setArchived(account, archived = true) },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                SenalButton(
+                    text = "Unarchive account",
+                    onClick = { accountsViewModel.setArchived(account, archived = false) },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             Spacer(Modifier.height(16.dp))
 
@@ -117,7 +163,7 @@ fun AccountDetailScreen(
                 }
             }
             Spacer(Modifier.height(24.dp))
-            SenalLabel("Local data · no network calls", color = Muted)
+            SenalLabel("Local data · reads from this device", color = Muted)
             Spacer(Modifier.height(32.dp))
         }
     }

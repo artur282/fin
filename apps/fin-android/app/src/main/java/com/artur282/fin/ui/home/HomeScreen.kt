@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -22,6 +23,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
+import com.artur282.fin.ui.accounts.AccountListFilter
+import com.artur282.fin.ui.accounts.AccountNoticeCard
+import com.artur282.fin.ui.accounts.AccountsViewModel
+import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
@@ -44,12 +50,19 @@ import java.util.Locale
 @Composable
 fun HomeScreen(
     viewModel: HomeViewModel,
+    accountsViewModel: AccountsViewModel,
     onAccountClick: (String) -> Unit,
+    onOpenAccounts: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val accountsState by accountsViewModel.state.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { viewModel.load() }
+    // Local mode updates Room immediately; reload balances after an account write.
+    LaunchedEffect(accountsState.revision) {
+        if (accountsState.revision > 0) viewModel.load()
+    }
 
     val totals = remember(state.balances) {
         state.balances
@@ -80,6 +93,15 @@ fun HomeScreen(
                 requestId = state.requestId,
                 onRetry = viewModel::load,
             )
+            Spacer(Modifier.height(16.dp))
+        }
+
+        accountsState.error?.let { message ->
+            AccountNoticeCard(message, error = true) { accountsViewModel.clearNotice() }
+            Spacer(Modifier.height(16.dp))
+        }
+        accountsState.notice?.let { message ->
+            AccountNoticeCard(message) { accountsViewModel.clearNotice() }
             Spacer(Modifier.height(16.dp))
         }
 
@@ -184,6 +206,28 @@ fun HomeScreen(
                         )
                     }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            SenalButton(
+                text = "New account",
+                onClick = accountsViewModel::openCreate,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth()) {
+                SenalButton(
+                    text = "All accounts",
+                    onClick = { onOpenAccounts(AccountListFilter.ALL) },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                SenalButton(
+                    text = "Archived",
+                    onClick = { onOpenAccounts(AccountListFilter.ARCHIVED) },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
         Spacer(Modifier.height(32.dp))

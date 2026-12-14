@@ -209,6 +209,9 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox_mutations WHERE entity = 'transaction' ORDER BY createdAt ASC")
     fun observeForTransactions(): Flow<List<OutboxMutationEntity>>
 
+    @Query("SELECT * FROM outbox_mutations WHERE entity = 'account' ORDER BY createdAt ASC")
+    fun observeForAccounts(): Flow<List<OutboxMutationEntity>>
+
     @Query("SELECT * FROM outbox_mutations WHERE state = 'conflict' ORDER BY createdAt ASC")
     fun observeConflicts(): Flow<List<OutboxMutationEntity>>
 

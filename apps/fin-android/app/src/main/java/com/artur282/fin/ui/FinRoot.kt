@@ -26,6 +26,9 @@ import com.artur282.fin.data.SessionState
 import com.artur282.fin.data.local.LocalBackupRepository
 import com.artur282.fin.ui.accounts.AccountDetailScreen
 import com.artur282.fin.ui.accounts.AccountDetailViewModel
+import com.artur282.fin.ui.accounts.AccountFormDialog
+import com.artur282.fin.ui.accounts.AccountsScreen
+import com.artur282.fin.ui.accounts.AccountsViewModel
 import com.artur282.fin.ui.components.SenalBottomBar
 import com.artur282.fin.ui.connect.ConnectScreen
 import com.artur282.fin.ui.connect.ConnectViewModel
@@ -126,6 +129,17 @@ private fun MainShell(container: AppContainer, local: Boolean) {
             store = container.localStore,
         ),
     )
+    // Hoisted so Home, the accounts list and the account detail share one form
+    // and notice state; server mode triggers a sync after each queued write.
+    val accountsViewModel: AccountsViewModel = viewModel(
+        factory = AccountsViewModel.factory(
+            repository = container.accountsRepository,
+            store = container.localStore,
+            defaultCurrency = { container.tokenStore.baseCurrency() },
+            onWritten = { syncStatus?.syncNow() },
+        ),
+    )
+    val accountsState by accountsViewModel.state.collectAsStateWithLifecycle()
     val ledger: LedgerReader = if (local) container.localLedger else container.api
 
     BackHandler(enabled = detail != null) { detail = null }
@@ -155,9 +169,17 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                     )
                     AccountDetailScreen(
                         viewModel = accountViewModel,
+                        accountsViewModel = accountsViewModel,
                         onBack = { detail = null },
                     )
                 }
+
+                is DetailTarget.AccountList -> AccountsScreen(
+                    viewModel = accountsViewModel,
+                    initialFilter = target.filter,
+                    onOpenAccount = { detail = DetailTarget.Account(it) },
+                    onBack = { detail = null },
+                )
 
                 is DetailTarget.Move -> TransactionDetailScreen(
                     viewModel = movesViewModel,
@@ -173,7 +195,11 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                         )
                         HomeScreen(
                             viewModel = homeViewModel,
+                            accountsViewModel = accountsViewModel,
                             onAccountClick = { detail = DetailTarget.Account(it) },
+                            onOpenAccounts = { filter ->
+                                detail = DetailTarget.AccountList(filter)
+                            },
                         )
                     }
 
@@ -229,6 +255,19 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                 }
             }
         }
+    }
+
+    accountsState.form?.let { form ->
+        AccountFormDialog(
+            form = form,
+            onNameChange = accountsViewModel::onNameChange,
+            onTypeChange = accountsViewModel::onTypeChange,
+            onCurrencyChange = accountsViewModel::onCurrencyChange,
+            onInstitutionChange = accountsViewModel::onInstitutionChange,
+            onOpeningBalanceChange = accountsViewModel::onOpeningBalanceChange,
+            onSave = accountsViewModel::save,
+            onDismiss = accountsViewModel::dismissForm,
+        )
     }
 }
 
