@@ -988,3 +988,42 @@ fn a_restored_account_create_payload_matches_the_server_account_create() {
         "the archive timestamp stays in the local mirror"
     );
 }
+
+#[test]
+fn export_refuses_a_document_larger_than_the_restore_limit() {
+    let dir = TempDir::new("backup-export-limit");
+    let mut store = local_store(&dir, "EUR");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: account_payload("Everyday"),
+        })
+        .expect("the account must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Transaction,
+            op: MutationOp::Create,
+            entity_id: TRANSACTION_ID.to_string(),
+            payload: json!({
+                "account_id": ACCOUNT_ID,
+                "date": "2026-12-02",
+                "amount_minor": -1,
+                "currency": "EUR",
+                "counterparty": null,
+                "description": "x".repeat(MAX_BACKUP_BYTES),
+                "category_id": null,
+                "notes": null,
+                "source": "desktop",
+                "external_id": null
+            }),
+        })
+        .expect("the transaction must write");
+
+    let error = store
+        .export_backup("0.1.3")
+        .expect_err("a document over the restore limit must not export");
+    assert!(matches!(error, StoreError::InvalidBackup(_)));
+    assert!(error.to_string().contains("restore limit"), "{error}");
+}

@@ -233,9 +233,20 @@ impl LocalStore {
             }
             document.insert(key.to_string(), Value::Array(projected));
         }
+        let document = Value::Object(document);
+        let encoded = serde_json::to_string_pretty(&document).map_err(|error| {
+            StoreError::InvalidBackup(format!("the backup could not be serialized: {error}"))
+        })?;
+        if encoded.len() > MAX_BACKUP_BYTES {
+            return Err(StoreError::InvalidBackup(format!(
+                "the backup would be {} bytes, over the {} MiB restore limit; remove some rows and export again",
+                encoded.len(),
+                MAX_BACKUP_BYTES / (1024 * 1024)
+            )));
+        }
         Ok(BackupExport {
             file_name: backup_file_name(&exported_at),
-            document: Value::Object(document),
+            document,
         })
     }
 
