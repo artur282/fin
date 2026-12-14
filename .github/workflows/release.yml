@@ -62,34 +62,12 @@ jobs:
       - name: Checksums
         working-directory: apps/fin-desktop/src-tauri/target/release/bundle/appimage
         run: sha256sum *.AppImage > SHA256SUMS
-      - name: Sign checksums
-        env:
-          DESKTOP_SIGNING_KEY_BASE64: ${{ secrets.DESKTOP_SIGNING_KEY_BASE64 }}
-        working-directory: apps/fin-desktop/src-tauri/target/release/bundle/appimage
-        run: |
-          if [ -z "$DESKTOP_SIGNING_KEY_BASE64" ]; then
-            echo "DESKTOP_SIGNING_KEY_BASE64 is not configured" >&2
-            exit 1
-          fi
-          KEY="$RUNNER_TEMP/desktop-signing.pem"
-          echo "$DESKTOP_SIGNING_KEY_BASE64" | base64 -d > "$KEY"
-          chmod 600 "$KEY"
-          openssl pkeyutl -sign -inkey "$KEY" -rawin -in SHA256SUMS -out SHA256SUMS.sig
-          rm -f "$KEY"
-          xxd -p -c 256 SHA256SUMS.sig > SHA256SUMS.sig.hex
-          mv SHA256SUMS.sig.hex SHA256SUMS.sig
-      - name: Verify checksum signature
-        working-directory: apps/fin-desktop/src-tauri/target/release/bundle/appimage
-        run: |
-          xxd -r -p SHA256SUMS.sig > SHA256SUMS.sig.bin
-          openssl pkeyutl -verify -pubin -inkey ../../../../keys/updater-signing.pub.pem -rawin -in SHA256SUMS -sigfile SHA256SUMS.sig.bin
       - uses: actions/upload-artifact@v4
         with:
           name: fin-desktop-appimage
           path: |
             apps/fin-desktop/src-tauri/target/release/bundle/appimage/*.AppImage
             apps/fin-desktop/src-tauri/target/release/bundle/appimage/SHA256SUMS
-            apps/fin-desktop/src-tauri/target/release/bundle/appimage/SHA256SUMS.sig
 
   android:
     name: Build Android APK
@@ -155,6 +133,7 @@ jobs:
     needs: [build, desktop, android]
     runs-on: ubuntu-24.04
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           name: py-core-dist
@@ -172,12 +151,29 @@ jobs:
           mv dist/SHA256SUMS dist/py-core-SHA256SUMS
           cat dist/py-core-SHA256SUMS dist/desktop/SHA256SUMS dist/android/SHA256SUMS > dist/SHA256SUMS
           rm dist/py-core-SHA256SUMS
+      - name: Sign the merged checksums
+        env:
+          DESKTOP_SIGNING_KEY_BASE64: ${{ secrets.DESKTOP_SIGNING_KEY_BASE64 }}
+        run: |
+          if [ -z "$DESKTOP_SIGNING_KEY_BASE64" ]; then
+            echo "DESKTOP_SIGNING_KEY_BASE64 is not configured" >&2
+            exit 1
+          fi
+          KEY="$RUNNER_TEMP/desktop-signing.pem"
+          echo "$DESKTOP_SIGNING_KEY_BASE64" | base64 -d > "$KEY"
+          chmod 600 "$KEY"
+          openssl pkeyutl -sign -inkey "$KEY" -rawin -in dist/SHA256SUMS -out dist/SHA256SUMS.sig.bin
+          rm -f "$KEY"
+          xxd -p -c 256 dist/SHA256SUMS.sig.bin > dist/SHA256SUMS.sig
+          openssl pkeyutl -verify -pubin -inkey apps/fin-desktop/src-tauri/keys/updater-signing.pub.pem -rawin -in dist/SHA256SUMS -sigfile dist/SHA256SUMS.sig.bin
+          rm dist/SHA256SUMS.sig.bin
       - uses: softprops/action-gh-release@v2
         with:
           files: |
             dist/*.whl
             dist/*.tar.gz
             dist/SHA256SUMS
+            dist/SHA256SUMS.sig
             dist/desktop/*.AppImage
             dist/android/*.apk
           generate_release_notes: true
