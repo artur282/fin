@@ -98,7 +98,9 @@ export function SyncBar() {
     }
     void refresh();
     // Bring the mirror up to date before the user goes offline.
-    if (!autoSynced.current && isOnline()) {
+    if (!autoSynced.current && isOnline() && getAccessToken() !== null) {
+      // Mark the guard only after a session exists, so a mount before the
+      // token lands can still auto-sync on a later render.
       autoSynced.current = true;
       void autoSync();
     }

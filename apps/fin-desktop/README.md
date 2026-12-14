@@ -125,12 +125,16 @@ at the same version still overwrites the local payload with the server's.
 When the web build runs inside the Tauri shell and `navigator.onLine` is false,
 the request layer in `apps/fin-web/src/lib/offline.ts` serves mirrored reads
 (accounts, categories, transactions, subscriptions, budgets, goals) and queues
-creates/updates/deletes in the outbox; a write returns the optimistically updated
-mirror row. Reports, forecast, imports, AI, devices and export stay online-only
+the writes the REST client exposes: transaction creates only (the web client has
+no transaction edit or delete), and creates/updates/deletes for accounts,
+categories, subscriptions, budgets and goals. A write returns the optimistically
+updated mirror row. Reports, forecast, imports, AI, devices and export stay online-only
 and fail with a named error offline. The sync bar auto-syncs on an online mount
 and when the connection returns.
 
 Limits: `local_list` caps each entity at 500 rows, so a longer transaction
 history cannot be fully paged offline; goal `progress_minor` is 0 offline; an
 account created offline must sync before it can be archived; `renewing_days`
-uses the client's UTC date, which can differ by a day at a boundary.
+uses the client's UTC date, which can differ by a day at a boundary. Account
+balances, budget status, subscription detection and other computed views remain
+online-only, and a server pagination cursor cannot be continued offline.
