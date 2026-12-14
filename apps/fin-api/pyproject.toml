@@ -72,5 +72,5 @@ addopts = "-ra"
 
 [dependency-groups]
 dev = [
-    "reportlab>=4.2,<5",
+    "reportlab>=4.2,<6",
 ]
