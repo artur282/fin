@@ -40,6 +40,16 @@ updates:
       - "area: ci"
       - "area: web"
 
+  - package-ecosystem: npm
+    directory: /apps/fin-desktop
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: desktop"
+
   - package-ecosystem: cargo
     directory: /apps/fin-desktop/src-tauri
     schedule:
@@ -78,3 +88,13 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "area: ci"
+
+  - package-ecosystem: gradle
+    directory: /apps/fin-android
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: android"
