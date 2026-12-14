@@ -611,6 +611,38 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "network: downloads the published release asset"]
+    fn the_published_release_passes_signature_and_checksum_verification() {
+        let client = build_client().expect("the HTTP client must build");
+        let url = resolve_release_url(None, None);
+        let body = fetch_text(&client, &url).expect("the latest release must be readable");
+        let release = parse_release(&body).expect("the release must parse");
+        let checksums = checksums_asset(&release).expect("the release must ship SHA256SUMS");
+        let signature = signature_asset(&release).expect("the release must ship SHA256SUMS.sig");
+        let appimage = appimage_asset(&release).expect("the release must ship an AppImage");
+
+        let sums =
+            fetch_text(&client, &checksums.browser_download_url).expect("SHA256SUMS must download");
+        let signature = fetch_text(&client, &signature.browser_download_url)
+            .expect("SHA256SUMS.sig must download");
+        verify_sums_signature(&sums, &signature).expect("the published signature must verify");
+        let expected =
+            parse_sha256sums(&sums, &appimage.name).expect("the AppImage must be listed");
+
+        let path = std::env::temp_dir().join(format!(
+            "fin-updater-e2e-{}-{}.AppImage",
+            std::process::id(),
+            appimage.name
+        ));
+        let checked = (|| {
+            download_to(&client, &appimage.browser_download_url, &path)?;
+            verify_sha256_file(&path, &expected)
+        })();
+        let _ = fs::remove_file(&path);
+        checked.expect("the published AppImage must match its checksum");
+    }
+
+    #[test]
     fn release_url_prefers_the_override_then_the_repo() {
         assert_eq!(
             resolve_release_url(None, None),
