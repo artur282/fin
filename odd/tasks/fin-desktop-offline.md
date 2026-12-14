@@ -66,3 +66,15 @@ S15. IPC surface. The three commands are registered in `main.rs`; arguments use 
 S16. Quality. Tests: create/update/delete, two-update coalescing, delete-after-create cancellation, missing row, invalid payload rollback, version progression, outbox payload matches the mirror, and pinned JSON keys. 10+ new tests; the existing 52 lib + 30 bin tests stay green; fmt/clippy/build with the SDK sysroot.
 
 L5: Slice 4 (offline writes) implemented with 56 lib + 45 bin tests. A reliability review found that repeated edits could leave the mirror above the version a coalesced mutation produces; edits now clamp to the pending mutation's version (create 1, otherwise pending base + 1), with round-trip, boolean-rollover, managed-key and pull-equal-version tests. The reliability lens then got stuck in the OpenCode transport (`lens_already_in_progress`, persisting after interrupt and withdraw), so the user chose to skip native review for this candidate; the preceding risk-lens review of the same slice had no findings.
+
+### Slice 5 — web conflict UI and sync status
+
+S17. Native bridge. A web module detects the Tauri global API (`window.__TAURI__.core.invoke`), wraps the local commands with typed helpers (status, list, create, update, delete, conflicts, resolve, sync) and reports availability; browser builds keep today's behavior unchanged.
+
+S18. Sync bar. On authenticated pages, when the native bridge exists, a bar shows pending mutations and conflicts, a "Sync now" action calling `local_sync` with the API base (`import.meta.env.VITE_API_URL || location.origin`) and the in-memory access token, and the last result/error. It refreshes after sync. Hidden in the browser.
+
+S19. Conflicts page. A `/conflicts` route lists pending conflicts (entity, entity id, reason, base/server version, created time) with a resolve action and an empty state; the nav entry appears only with the native bridge. The page explains that the local change was rejected and the server value is kept.
+
+S20. Quality. Vitest tests with a fake `window.__TAURI__`: bridge detection and argument shapes, sync bar states (pending, syncing, error), conflicts list/resolve, and the browser fallback (no bridge, no bar, route guard). Typecheck, test and build stay green.
+
+L6: Slice 5 (web conflict UI and sync bar) implemented: `src/lib/native.ts` bridge over `window.__TAURI__.core.invoke`, `SyncBar` (pending/conflicts, manual sync with the in-memory token) and `/conflicts` page, all bridge-gated. 25 new Vitest tests (105 total), typecheck and build green. The local write helpers are exported but no page calls them yet.

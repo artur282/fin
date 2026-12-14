@@ -9,6 +9,7 @@ import { AISettingsPage } from "./pages/AISettingsPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { AskPage } from "./pages/AskPage";
 import { BudgetsPage } from "./pages/BudgetsPage";
+import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForecastPage } from "./pages/ForecastPage";
 import { GoalsPage } from "./pages/GoalsPage";
@@ -68,6 +69,7 @@ export default function App() {
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/forecast" element={<ForecastPage />} />
                 <Route path="/imports" element={<ImportsPage />} />
+                <Route path="/conflicts" element={<ConflictsPage />} />
                 <Route path="/ask" element={<AskPage />} />
                 <Route path="/settings/ai" element={<AISettingsPage />} />
                 <Route path="/settings" element={<SettingsPage />} />

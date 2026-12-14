@@ -110,7 +110,7 @@ web build: `local_status`, `local_list`, `local_conflicts`,
 `local_resolve_conflict` and `local_sync` (base URL + access token per call; the
 token is never stored or rendered). The store lives in the app data directory
 behind a mutex, and the shell still starts with typed command errors when it
-cannot open. 29 command tests; the conflict UI is the next slice.
+cannot open. 29 command tests. The web build ships a sync bar and a conflict page (`/conflicts`) that appear only when the Tauri bridge exists; the pages still call the HTTP API until the next slice wires them to the local commands.
 
 ## Offline writes
 

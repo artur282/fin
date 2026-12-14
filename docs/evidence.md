@@ -11,7 +11,7 @@ and its instrumented tests are part of it).
 | py-core tests | 60 passed | `make check` on 2026-12-11 |
 | API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
-| Web tests | 80 passed (16 files) | `make check` on 2026-12-11 |
+| Web tests | 105 passed (20 files) | `npm test -- --run` on 2026-12-14 |
 | Android JVM tests | 51 passed (34 existing + Semver 4, Release 5, Sha256Sums 5, ReleaseClient 3) | `make android-check` on 2026-12-12 |
 | Android instrumented tests | 2 passed (Room v1→v2 migration + sync-error persistence) | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | CI | success, 6/6 jobs | [run 48966787089](https://github.com/artur282/fin/actions/runs/48966787089) (65e83a8; the migration commit is newer) |

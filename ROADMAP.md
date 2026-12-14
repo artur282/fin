@@ -27,11 +27,11 @@ Android has an offline-capable first slice.
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
 - [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts, a v1→v2 Room migration and a GitHub-release APK updater (issue #16; physical-device verification and stable signing pending).
-- [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build, GitHub-release auto-update (AppImage + SHA256SUMS), the AppImage release workflow, a configurable self-hosted web origin, the native SQLite mirror/outbox foundation, the sync engine with its conflict store, the Tauri command layer and optimistic offline writes (issue #15; conflict UI and signed packages pending under #27).
+- [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build, GitHub-release auto-update (AppImage + SHA256SUMS), the AppImage release workflow, a configurable self-hosted web origin, the native SQLite mirror/outbox foundation, the sync engine with its conflict store, the Tauri command layer, optimistic offline writes, the sync bar and the conflict UI (issue #15; page-level offline wiring pending under #27).
 
 ## Next
 
-- [ ] Phase 2: Tauri 2 desktop API wiring, SQLite outbox and conflict UI.
+- [ ] Phase 2: wire the web pages to the desktop local commands (offline-first reads/writes); the SQLite outbox, sync bar and conflict UI exist.
 - [ ] Phase 4: Android physical-device verification and release.
 
 ## Later

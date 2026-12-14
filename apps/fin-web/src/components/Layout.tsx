@@ -2,9 +2,19 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
+import { nativeAvailable } from "../lib/native";
+import { SyncBar } from "./SyncBar";
 import { Spinner } from "./ui";
 
-const NAV_ITEMS = [
+interface NavItem {
+  to: string;
+  label: string;
+  end: boolean;
+  /** Router-only pages the desktop shell alone can render. */
+  nativeOnly?: boolean;
+}
+
+const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/accounts", label: "Accounts", end: false },
   { to: "/transactions", label: "Transactions", end: false },
@@ -15,8 +25,14 @@ const NAV_ITEMS = [
   { to: "/forecast", label: "Forecast", end: false },
   { to: "/imports", label: "Imports", end: false },
   { to: "/ask", label: "Ask", end: false },
+  { to: "/conflicts", label: "Conflicts", end: false, nativeOnly: true },
   { to: "/settings", label: "Settings", end: false },
 ];
+
+/** Conflicts only exist in the desktop shell, so the browser nav is unchanged. */
+function visibleNavItems(): NavItem[] {
+  return NAV_ITEMS.filter((item) => !item.nativeOnly || nativeAvailable());
+}
 
 const PRIMARY_MOBILE = new Set(["/", "/transactions", "/budgets", "/reports", "/ask"]);
 const MOBILE_LABELS: Record<string, string> = {
@@ -85,10 +101,11 @@ export function RequireAuth() {
   return <AppShell />;
 }
 
-function AppShell() {
+export function AppShell() {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const navItems = visibleNavItems();
 
   useEffect(() => {
     setMenuOpen(false);
@@ -130,7 +147,7 @@ function AppShell() {
             Personal ledger
           </p>
           <nav aria-label="Main" className="mt-6 flex flex-1 flex-col gap-0.5">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
@@ -189,6 +206,8 @@ function AppShell() {
             </div>
           </header>
 
+          <SyncBar />
+
           <main
             id="main"
             className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 pb-24 md:px-6 md:py-8 md:pb-8"
@@ -202,7 +221,7 @@ function AppShell() {
         aria-label="Primary mobile"
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t-2 border-[#111] bg-white md:hidden"
       >
-        {NAV_ITEMS.filter((item) => PRIMARY_MOBILE.has(item.to)).map((item) => (
+        {navItems.filter((item) => PRIMARY_MOBILE.has(item.to)).map((item) => (
           <NavLink
             key={item.to}
             to={item.to}
@@ -243,7 +262,7 @@ function AppShell() {
             </button>
           </div>
           <nav aria-label="Mobile main" className="mt-6 flex-1 overflow-y-auto">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <NavLink
                 key={item.to}
                 to={item.to}
