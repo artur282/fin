@@ -82,6 +82,8 @@ jobs:
         run: uv run pytest -q
       - name: Build
         run: uv run python -m build
+      - name: Audit dependencies
+        run: uv run --with pip-audit pip-audit
 
   cli:
     name: Fin CLI (lint, type, test, build)
@@ -107,6 +109,8 @@ jobs:
         run: uv run pytest -q
       - name: Build
         run: uv run python -m build
+      - name: Audit dependencies
+        run: uv run --with pip-audit pip-audit
 
   web:
     name: Fin web (typecheck, test, build)
@@ -129,6 +133,8 @@ jobs:
         run: npm run test
       - name: Build
         run: npm run build
+      - name: Audit dependencies
+        run: npm audit --omit=dev --audit-level=high
 
   android:
     name: Fin Android (assemble, unit tests)
@@ -169,6 +175,9 @@ jobs:
   desktop:
     name: Fin desktop (Tauri build)
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: write
     defaults:
       run:
         working-directory: apps/fin-desktop
@@ -193,6 +202,11 @@ jobs:
         run: |
           cargo test
           cargo clippy --all-targets -- -D warnings
+      - name: Audit Rust dependencies
+        uses: rustsec/audit-check@v2
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          working-directory: apps/fin-desktop/src-tauri
       - name: Build desktop
         run: npm run build:no-bundle
 

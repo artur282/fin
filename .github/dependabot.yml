@@ -8,6 +8,67 @@ updates:
     open-pull-requests-limit: 5
     labels:
       - "area: ci"
+      - "area: core"
+
+  - package-ecosystem: pip
+    directory: /apps/fin-api
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: api"
+
+  - package-ecosystem: pip
+    directory: /apps/fin-cli
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: cli"
+
+  - package-ecosystem: npm
+    directory: /apps/fin-web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: web"
+
+  - package-ecosystem: cargo
+    directory: /apps/fin-desktop/src-tauri
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: desktop"
+
+  - package-ecosystem: docker
+    directory: /apps/fin-api
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: api"
+
+  - package-ecosystem: docker
+    directory: /apps/fin-web
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    labels:
+      - "area: ci"
+      - "area: web"
 
   - package-ecosystem: github-actions
     directory: /
