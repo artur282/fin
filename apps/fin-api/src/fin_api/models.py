@@ -257,6 +257,38 @@ class Goal(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
 
 
+class FxRate(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
+    __tablename__ = "fx_rates"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    from_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    to_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    rate_date: Mapped[date] = mapped_column(Date, nullable=False)
+    rate_micros: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+    __table_args__ = (
+        Index(
+            "ux_fx_rates_user_pair_date",
+            "user_id",
+            "from_currency",
+            "to_currency",
+            "rate_date",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        CheckConstraint("from_currency <> to_currency", name="pair_distinct"),
+        CheckConstraint(
+            "from_currency ~ '^[A-Z]{3}$' AND to_currency ~ '^[A-Z]{3}$'",
+            name="currency_codes",
+        ),
+        CheckConstraint("rate_micros > 0", name="rate_positive"),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
 class Import(Base):
     __tablename__ = "imports"
 

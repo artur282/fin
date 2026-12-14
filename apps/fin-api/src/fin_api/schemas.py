@@ -7,11 +7,13 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
 AccountType = Literal["checking", "savings", "cash", "credit_card", "loan", "other"]
 CategoryKind = Literal["income", "expense", "transfer"]
-EntityName = Literal["account", "category", "transaction", "subscription", "budget", "goal"]
+EntityName = Literal[
+    "account", "category", "transaction", "subscription", "budget", "goal", "fx_rate"
+]
 SubscriptionCadence = Literal["weekly", "monthly", "quarterly", "yearly"]
 SubscriptionStatus = Literal["detected", "confirmed", "ignored", "cancelled"]
 BudgetPeriod = Literal["month", "quarter", "year"]
@@ -37,8 +39,21 @@ def normalize_currency(value: str) -> str:
     return normalized
 
 
+_MAX_INT64 = 9_223_372_036_854_775_807
+
+
 class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+
+class AppliedFxRate(BaseModel):
+    """A stored FX rate applied during conversion; reciprocal swaps direction."""
+
+    from_currency: str
+    to_currency: str
+    rate_date: DateOnly
+    rate_micros: int
+    reciprocal: bool = False
 
 
 # --- auth -----------------------------------------------------------------
@@ -343,6 +358,9 @@ class BudgetStatus(BaseModel):
     remaining_minor: int
     percent: int
     alert: Literal["ok", "warning", "over"]
+    converted_transactions: int = 0
+    excluded_transactions: int = 0
+    applied_rates: list[AppliedFxRate] = Field(default_factory=list)
 
 
 # --- goals ----------------------------------------------------------------
@@ -379,6 +397,57 @@ class GoalOut(BaseModel):
     target_date: DateOnly
     account_id: UUID | None
     progress_minor: int = 0
+    version: int
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- fx rates -------------------------------------------------------------
+
+
+class FxRateCreate(APIModel):
+    from_currency: str
+    to_currency: str
+    rate_date: DateOnly
+    rate_micros: int = Field(gt=0, le=_MAX_INT64)
+
+    _normalize_currencies = field_validator("from_currency", "to_currency")(normalize_currency)
+
+    @model_validator(mode="after")
+    def _distinct_pair(self) -> FxRateCreate:
+        if self.from_currency == self.to_currency:
+            raise ValueError("from_currency and to_currency must differ")
+        return self
+
+
+class FxRateUpdate(APIModel):
+    from_currency: str | None = None
+    to_currency: str | None = None
+    rate_date: DateOnly | None = None
+    rate_micros: int | None = Field(default=None, gt=0, le=_MAX_INT64)
+
+    @field_validator("from_currency", "to_currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def _distinct_pair(self) -> FxRateUpdate:
+        if (
+            self.from_currency is not None
+            and self.to_currency is not None
+            and self.from_currency == self.to_currency
+        ):
+            raise ValueError("from_currency and to_currency must differ")
+        return self
+
+
+class FxRateOut(BaseModel):
+    id: UUID
+    from_currency: str
+    to_currency: str
+    rate_date: DateOnly
+    rate_micros: int
     version: int
     created_at: datetime
     updated_at: datetime
@@ -491,6 +560,8 @@ class MonthlyReport(BaseModel):
     budget_variance: list[BudgetStatus]
     excluded_transactions: int
     note: str
+    converted_transactions: int = 0
+    applied_rates: list[AppliedFxRate] = Field(default_factory=list)
 
 
 class RenewalItem(BaseModel):
@@ -515,6 +586,9 @@ class ForecastResponse(BaseModel):
     method: str
     based_on_months: int
     months: list[ForecastMonth]
+    converted_transactions: int = 0
+    excluded_transactions: int = 0
+    applied_rates: list[AppliedFxRate] = Field(default_factory=list)
 
 
 # --- AI gateway -----------------------------------------------------------
@@ -678,6 +752,7 @@ class BootstrapResponse(BaseModel):
     subscriptions: list[SubscriptionOut]
     budgets: list[BudgetOut]
     goals: list[GoalOut]
+    fx_rates: list[FxRateOut] = Field(default_factory=list)
     last_seq: int
 
 
@@ -696,6 +771,7 @@ class DataExport(BaseModel):
     subscriptions: list[SubscriptionOut]
     budgets: list[BudgetOut]
     goals: list[GoalOut]
+    fx_rates: list[FxRateOut] = Field(default_factory=list)
 
 
 class DeleteMeRequest(APIModel):

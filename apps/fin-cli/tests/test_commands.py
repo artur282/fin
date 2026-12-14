@@ -1025,3 +1025,156 @@ def test_network_error_exits_5() -> None:
 
     assert result.exit_code == 5, result.output
     assert "cannot reach the Fin API" in result.output
+
+
+# --- fx rates --------------------------------------------------------------
+
+FX_RATE = {
+    "id": "fx-1",
+    "from_currency": "USD",
+    "to_currency": "EUR",
+    "rate_date": "2026-12-14",
+    "rate_micros": 1085000,
+    "version": 1,
+    "created_at": "2026-12-14T09:00:00+00:00",
+    "updated_at": "2026-12-14T09:00:00+00:00",
+}
+
+
+def test_fx_list_table_and_json() -> None:
+    human = RUNNER.invoke(_app({("GET", "/v1/fx-rates"): [FX_RATE]}, []), ["fx", "list"])
+    assert human.exit_code == 0, human.output
+    assert "USD" in human.output
+    assert "EUR" in human.output
+    assert "2026-12-14" in human.output
+    assert "1.085" in human.output
+
+    machine = RUNNER.invoke(
+        _app({("GET", "/v1/fx-rates"): [FX_RATE]}, []), ["--json", "fx", "list"]
+    )
+    assert machine.exit_code == 0, machine.output
+    assert json.loads(machine.output) == [FX_RATE]
+
+
+@pytest.mark.parametrize(
+    ("rate", "micros"),
+    [
+        ("1.085", 1085000),
+        ("1", 1000000),
+        ("0.5", 500000),
+        ("0.000001", 1),
+        ("123.456789", 123456789),
+    ],
+)
+def test_fx_add_parses_the_decimal_rate_exactly(rate: str, micros: int) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/fx-rates"): FX_RATE}, calls)
+
+    result = RUNNER.invoke(
+        app,
+        [
+            "--json",
+            "fx",
+            "add",
+            "USD",
+            "EUR",
+            "--rate",
+            rate,
+            "--date",
+            "2026-12-14",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == FX_RATE
+    assert [(call.method, call.url.path) for call in calls] == [("POST", "/v1/fx-rates")]
+    assert _json_body(calls[0]) == {
+        "from_currency": "USD",
+        "to_currency": "EUR",
+        "rate_date": "2026-12-14",
+        "rate_micros": micros,
+    }
+
+
+def test_fx_add_defaults_to_today_and_prints_confirmation() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/fx-rates"): FX_RATE}, calls)
+
+    result = RUNNER.invoke(app, ["fx", "add", "USD", "EUR", "--rate", "1.085"])
+
+    assert result.exit_code == 0, result.output
+    assert _json_body(calls[0])["rate_date"] == date.today().isoformat()
+    assert "FX rate stored: USD -> EUR 1.085" in result.output
+    assert "fx-1" in result.output
+
+
+@pytest.mark.parametrize("rate", ["-1", "0", "0.0000001", "abc", "1e3", "1.2.3"])
+def test_fx_add_rejects_an_invalid_rate_without_calling_the_api(rate: str) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({}, calls)
+
+    result = RUNNER.invoke(app, ["fx", "add", "USD", "EUR", "--rate", rate])
+
+    assert result.exit_code == 2
+    assert calls == []
+    assert "rate" in result.output.lower()
+
+    machine = RUNNER.invoke(_app({}, []), ["--json", "fx", "add", "USD", "EUR", "--rate", rate])
+    assert machine.exit_code == 2
+    error = json.loads(machine.output)["error"]
+    assert error["exit_code"] == 2
+    assert "rate" in error["message"].lower()
+
+
+def test_fx_add_rejects_an_invalid_date_without_calling_the_api() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({}, calls)
+
+    result = RUNNER.invoke(
+        app, ["fx", "add", "USD", "EUR", "--rate", "1.1", "--date", "14/12/2026"]
+    )
+
+    assert result.exit_code == 2
+    assert calls == []
+    assert "--date" in result.output
+
+
+def test_fx_remove_deletes_and_reports_json() -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("DELETE", "/v1/fx-rates/fx-1"): httpx.Response(204)}, calls)
+
+    result = RUNNER.invoke(app, ["fx", "remove", "fx-1"])
+
+    assert result.exit_code == 0, result.output
+    assert "removed" in result.output
+    assert [(call.method, call.url.path) for call in calls] == [("DELETE", "/v1/fx-rates/fx-1")]
+
+    machine = RUNNER.invoke(
+        _app({("DELETE", "/v1/fx-rates/fx-1"): httpx.Response(204)}, []),
+        ["--json", "fx", "remove", "fx-1"],
+    )
+    assert machine.exit_code == 0, machine.output
+    assert json.loads(machine.output) == {"ok": True}
+
+
+def test_report_and_forecast_pass_currency_for_conversion() -> None:
+    report_body = {**REPORT, "currency": "USD", "converted_transactions": 2}
+    report_calls: list[httpx.Request] = []
+    report_result = RUNNER.invoke(
+        _app({("GET", "/v1/reports/monthly"): report_body}, report_calls),
+        ["report", "--currency", "USD"],
+    )
+    assert report_result.exit_code == 0, report_result.output
+    assert report_calls[0].url.params["currency"] == "USD"
+    assert "3 000.00 USD" in report_result.output
+
+    forecast_body = {**FORECAST, "currency": "USD", "converted_transactions": 2}
+    forecast_calls: list[httpx.Request] = []
+    forecast_result = RUNNER.invoke(
+        _app({("GET", "/v1/forecast"): forecast_body}, forecast_calls),
+        ["forecast", "--currency", "USD", "--months", "3"],
+    )
+    assert forecast_result.exit_code == 0, forecast_result.output
+    assert forecast_calls[0].url.params["currency"] == "USD"
+    assert "3 000.00 USD" in forecast_result.output
+    assert "Converted 2 transactions to USD" in forecast_result.output

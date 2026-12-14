@@ -1,10 +1,10 @@
 # Fin API
 
 FastAPI service for Fin: authentication, accounts, categories, transactions,
-server-authoritative sync, subscriptions, budgets, goals, monthly reports, cashflow
-forecast and CSV imports. Money is stored as integer minor units plus an ISO-4217
-currency; every mutation is appended to a change log so devices can pull changes with
-a monotonic cursor.
+server-authoritative sync, subscriptions, budgets, goals, FX rates, monthly reports,
+cashflow forecast and CSV imports. Money is stored as integer minor units plus an
+ISO-4217 currency; every mutation is appended to a change log so devices can pull
+changes with a monotonic cursor.
 
 ## Status
 
@@ -59,6 +59,7 @@ cd apps/fin-api && uv run pytest -q
 - `/v1/me`, `/v1/devices`
 - `/v1/accounts`, `/v1/accounts/balances`, `/v1/categories`, `/v1/transactions`
 - `/v1/subscriptions` (list, detect, patch, delete), `/v1/budgets` (+ `/status`), `/v1/goals`
+- `/v1/fx-rates` (list, create, get, patch, delete)
 - `/v1/reports/monthly`, `/v1/forecast`
 - `/v1/imports/preview`, `/v1/imports/preview-pdf`, `/v1/imports/{id}/commit`, `/v1/imports`
 - `/v1/export`, `DELETE /v1/me` (password-confirmed data ownership)
@@ -69,8 +70,8 @@ The OpenAPI schema is generated at `/openapi.json` when docs are enabled.
 ## Limitations
 
 - Single-user self-hosted mode is the default; registration is a bootstrap path.
-- Reports, forecasts and budgets are single-currency; FX conversion is a later milestone
-  (ADR 0003).
+- Reports, forecasts and budgets convert foreign-currency rows into the requested or budget
+  currency using the user's integer FX rates; rows without a resolvable rate stay excluded.
 - PDF import handles text-based tables only; scanned PDFs return a clear error because v1 has
   no OCR. Transfers between accounts and FX legs are later milestones.
 - Rate limiting, the AI gateway and MCP server are not in this slice; the Compose stack has

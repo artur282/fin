@@ -13,7 +13,7 @@ from pydantic import BaseModel, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fin_api.models import Account, Budget, Category, Goal, Subscription, Transaction
+from fin_api.models import Account, Budget, Category, FxRate, Goal, Subscription, Transaction
 from fin_api.schemas import (
     AccountCreate,
     AccountUpdate,
@@ -21,6 +21,8 @@ from fin_api.schemas import (
     BudgetUpdate,
     CategoryCreate,
     CategoryUpdate,
+    FxRateCreate,
+    FxRateUpdate,
     GoalCreate,
     GoalUpdate,
     SubscriptionCreate,
@@ -46,6 +48,7 @@ _NOT_NULLABLE = {
     ),
     "budget": ("period", "amount_minor", "currency", "rollover"),
     "goal": ("name", "target_minor", "currency", "target_date"),
+    "fx_rate": ("from_currency", "to_currency", "rate_date", "rate_micros"),
 }
 
 
@@ -154,6 +157,20 @@ def goal_payload(row: Goal) -> dict[str, Any]:
         "currency": row.currency,
         "target_date": row.target_date.isoformat(),
         "account_id": str(row.account_id) if row.account_id else None,
+        "version": row.version,
+        "created_at": iso(row.created_at),
+        "updated_at": iso(row.updated_at),
+        "deleted_at": iso(row.deleted_at),
+    }
+
+
+def fx_rate_payload(row: FxRate) -> dict[str, Any]:
+    return {
+        "id": str(row.id),
+        "from_currency": row.from_currency,
+        "to_currency": row.to_currency,
+        "rate_date": row.rate_date.isoformat(),
+        "rate_micros": row.rate_micros,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -333,6 +350,56 @@ async def prepare_goal(
     return data
 
 
+async def prepare_fx_rate(
+    session: AsyncSession, user_id: UUID, data: dict[str, Any], current: FxRate | None
+) -> dict[str, Any]:
+    data = _reject_nulls("fx_rate", data)
+    effective_from = (
+        data.get("from_currency")
+        if "from_currency" in data
+        else (current.from_currency if current is not None else None)
+    )
+    effective_to = (
+        data.get("to_currency")
+        if "to_currency" in data
+        else (current.to_currency if current is not None else None)
+    )
+    if effective_from == effective_to:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "from_currency and to_currency must differ",
+            details={"from_currency": effective_from, "to_currency": effective_to},
+        )
+    effective_date = (
+        data.get("rate_date")
+        if "rate_date" in data
+        else (current.rate_date if current is not None else None)
+    )
+    if effective_date is not None:
+        conditions = [
+            FxRate.user_id == user_id,
+            FxRate.from_currency == effective_from,
+            FxRate.to_currency == effective_to,
+            FxRate.rate_date == effective_date,
+            FxRate.deleted_at.is_(None),
+        ]
+        if current is not None:
+            conditions.append(FxRate.id != current.id)
+        duplicate = await session.scalar(select(FxRate.id).where(*conditions))
+        if duplicate is not None:
+            raise AppError(
+                ErrorCode.CONFLICT,
+                "an active fx rate already exists for this pair and date",
+                details={
+                    "reason": "duplicate_fx_rate",
+                    "from_currency": effective_from,
+                    "to_currency": effective_to,
+                    "rate_date": iso(effective_date),
+                },
+            )
+    return data
+
+
 @dataclass(frozen=True)
 class EntitySpec:
     name: str
@@ -391,6 +458,14 @@ ENTITY_SPECS: dict[str, EntitySpec] = {
         update_schema=GoalUpdate,
         prepare=prepare_goal,
         serialize=goal_payload,
+    ),
+    "fx_rate": EntitySpec(
+        name="fx_rate",
+        model=FxRate,
+        create_schema=FxRateCreate,
+        update_schema=FxRateUpdate,
+        prepare=prepare_fx_rate,
+        serialize=fx_rate_payload,
     ),
 }
 

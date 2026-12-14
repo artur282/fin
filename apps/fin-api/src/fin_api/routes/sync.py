@@ -16,11 +16,21 @@ from fin_api.entities import (
     account_payload,
     budget_payload,
     category_payload,
+    fx_rate_payload,
     goal_payload,
     subscription_payload,
     transaction_payload,
 )
-from fin_api.models import Account, Budget, Category, Change, Goal, Subscription, Transaction
+from fin_api.models import (
+    Account,
+    Budget,
+    Category,
+    Change,
+    FxRate,
+    Goal,
+    Subscription,
+    Transaction,
+)
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
     AccountOut,
@@ -30,6 +40,7 @@ from fin_api.schemas import (
     CategoryOut,
     ChangeOut,
     ConflictItem,
+    FxRateOut,
     GoalOut,
     PullResponse,
     PushRequest,
@@ -170,6 +181,11 @@ async def bootstrap(
         .where(Goal.user_id == principal.user_id, Goal.deleted_at.is_(None))
         .order_by(Goal.created_at.asc(), Goal.id.asc())
     )
+    fx_rates = await session.scalars(
+        select(FxRate)
+        .where(FxRate.user_id == principal.user_id, FxRate.deleted_at.is_(None))
+        .order_by(FxRate.created_at.asc(), FxRate.id.asc())
+    )
     return BootstrapResponse(
         accounts=[AccountOut.model_validate(account_payload(row)) for row in accounts],
         categories=[CategoryOut.model_validate(category_payload(row)) for row in categories],
@@ -181,5 +197,6 @@ async def bootstrap(
         ],
         budgets=[BudgetOut.model_validate(budget_payload(row)) for row in budgets],
         goals=[GoalOut.model_validate(goal_payload(row)) for row in goals],
+        fx_rates=[FxRateOut.model_validate(fx_rate_payload(row)) for row in fx_rates],
         last_seq=last_seq,
     )

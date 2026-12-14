@@ -35,6 +35,8 @@ def _integrity_reason(exc: IntegrityError) -> str:
     message = str(getattr(exc, "orig", exc))
     if "ux_transactions_account_external" in message:
         return "duplicate_external_id"
+    if "ux_fx_rates_user_pair_date" in message:
+        return "duplicate_fx_rate"
     if "ux_changes_user_mutation" in message:
         return "duplicate_mutation"
     return "integrity_violation"

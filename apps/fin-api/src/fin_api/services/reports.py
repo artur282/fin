@@ -22,6 +22,12 @@ from fin_api.schemas import (
     normalize_currency,
 )
 from fin_api.services.budgets import budget_status
+from fin_api.services.fx import (
+    ConversionTracker,
+    FxResolver,
+    applied_rates_payload,
+    load_fx_resolver,
+)
 from fin_api.services.periods import add_months, month_bounds, month_label
 
 _ACTIVE_SUBSCRIPTION_STATUSES = ("detected", "confirmed")
@@ -45,11 +51,9 @@ def resolve_currency(value: str | None, default: str) -> str:
         ) from exc
 
 
-async def window_totals(
+async def _native_window_totals(
     session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
 ) -> tuple[int, int, int]:
-    """Return (income, expenses, transaction count) for one currency and window."""
-
     income = func.coalesce(
         func.sum(case((Transaction.amount_minor > 0, Transaction.amount_minor), else_=0)), 0
     )
@@ -72,32 +76,154 @@ async def window_totals(
     return int(row[0]), int(row[1]), int(row[2])
 
 
+async def _foreign_rows(
+    session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
+) -> list[tuple[date, int, str, UUID | None, str | None]]:
+    rows = (
+        await session.execute(
+            select(
+                Transaction.date,
+                Transaction.amount_minor,
+                Transaction.currency,
+                Transaction.category_id,
+                Transaction.counterparty,
+            ).where(
+                Transaction.user_id == user_id,
+                Transaction.deleted_at.is_(None),
+                Transaction.currency != currency,
+                Transaction.date >= start,
+                Transaction.date < end,
+            )
+        )
+    ).all()
+    return [(row[0], int(row[1]), str(row[2]), row[3], row[4]) for row in rows]
+
+
+async def _window_totals(
+    session: AsyncSession,
+    user_id: UUID,
+    start: date,
+    end: date,
+    currency: str,
+    resolver: FxResolver,
+    tracker: ConversionTracker,
+) -> tuple[int, int, int]:
+    """Totals for one window, converting foreign rows at their transaction date."""
+
+    income, expenses, count = await _native_window_totals(session, user_id, start, end, currency)
+    for tx_date, amount_minor, row_currency, _category_id, _counterparty in await _foreign_rows(
+        session, user_id, start, end, currency
+    ):
+        result = resolver.convert(amount_minor, row_currency, currency, tx_date)
+        if result is None:
+            tracker.record_excluded()
+            continue
+        converted, rate = result
+        tracker.record_conversion(rate)
+        count += 1
+        if converted > 0:
+            income += converted
+        elif converted < 0:
+            expenses += -converted
+    return income, expenses, count
+
+
+async def window_totals(
+    session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
+) -> tuple[int, int, int]:
+    """Return (income, expenses, transaction count) for one currency and window."""
+
+    resolver = await load_fx_resolver(session, user_id)
+    return await _window_totals(
+        session, user_id, start, end, currency, resolver, ConversionTracker()
+    )
+
+
 async def monthly_report(
     session: AsyncSession, user_id: UUID, month: date, currency: str
 ) -> MonthlyReport:
     start, end = month_bounds(month)
-    income, expenses, _ = await window_totals(session, user_id, start, end, currency)
-    excluded = await _excluded_count(session, user_id, start, end, currency)
+    resolver = await load_fx_resolver(session, user_id)
+    tracker = ConversionTracker()
+
+    income, expenses, _ = await _native_window_totals(session, user_id, start, end, currency)
+    category_names = {
+        row.id: row.name
+        for row in (
+            await session.scalars(select(Category).where(Category.user_id == user_id))
+        ).all()
+    }
+    category_totals = await _native_category_totals(session, user_id, start, end, currency)
+    counterparty_totals = await _native_counterparty_totals(session, user_id, start, end, currency)
+    for tx_date, amount_minor, row_currency, category_id, counterparty in await _foreign_rows(
+        session, user_id, start, end, currency
+    ):
+        result = resolver.convert(amount_minor, row_currency, currency, tx_date)
+        if result is None:
+            tracker.record_excluded()
+            continue
+        converted, rate = result
+        tracker.record_conversion(rate)
+        if converted > 0:
+            income += converted
+            continue
+        if converted < 0:
+            expenses += -converted
+            category_name = (
+                category_names.get(category_id, "Uncategorized")
+                if category_id is not None
+                else "Uncategorized"
+            )
+            category_key = (category_id, category_name)
+            category_totals[category_key] = category_totals.get(category_key, 0) + (-converted)
+            label = counterparty if counterparty else "Unknown"
+            counterparty_totals[label] = counterparty_totals.get(label, 0) + (-converted)
+
+    top_categories = [
+        CategoryTotal(category_id=category_id, name=name, amount_minor=amount)
+        for (category_id, name), amount in sorted(
+            category_totals.items(), key=lambda item: (-item[1], item[0][1])
+        )[:_TOP_LIMIT]
+    ]
+    top_counterparties = [
+        CounterpartyTotal(counterparty=label, amount_minor=amount)
+        for label, amount in sorted(
+            counterparty_totals.items(), key=lambda item: (-item[1], item[0])
+        )[:_TOP_LIMIT]
+    ]
+    subscriptions = await _subscription_summary(
+        session, user_id, currency, resolver, start, tracker
+    )
     variance = [
         status
         for status in await budget_status(session, user_id, month)
         if status.currency == currency
     ]
+    if tracker.converted or tracker.applied_rates():
+        note = (
+            f"Converted {tracker.converted} transactions to {currency} using FX rates; "
+            f"{tracker.excluded} transactions in other currencies are excluded because "
+            "no FX rate applies."
+        )
+    else:
+        note = (
+            f"Only {currency} transactions are included; {tracker.excluded} transactions in "
+            "other currencies are excluded because v1 has no FX conversion."
+        )
     return MonthlyReport(
         month=month_label(month),
         currency=currency,
         income_minor=income,
         expenses_minor=expenses,
         net_minor=income - expenses,
-        top_categories=await _top_categories(session, user_id, start, end, currency),
-        top_counterparties=await _top_counterparties(session, user_id, start, end, currency),
-        subscriptions=await _subscription_summary(session, user_id, currency),
+        top_categories=top_categories,
+        top_counterparties=top_counterparties,
+        subscriptions=subscriptions,
         budget_variance=variance,
-        excluded_transactions=excluded,
-        note=(
-            f"Only {currency} transactions are included; {excluded} transactions in other "
-            "currencies are excluded because v1 has no FX conversion."
-        ),
+        excluded_transactions=tracker.excluded,
+        note=note,
+        converted_transactions=tracker.converted,
+        applied_rates=applied_rates_payload(tracker.applied_rates()),
     )
 
 
@@ -105,11 +231,13 @@ async def forecast(
     session: AsyncSession, user_id: UUID, months: int, currency: str
 ) -> ForecastResponse:
     current = date.today().replace(day=1)
+    resolver = await load_fx_resolver(session, user_id)
+    tracker = ConversionTracker()
     considered: list[tuple[int, int]] = []
     for offset in _HISTORY_OFFSETS:
         start = add_months(current, -offset)
-        income, expenses, count = await window_totals(
-            session, user_id, start, add_months(start, 1), currency
+        income, expenses, count = await _window_totals(
+            session, user_id, start, add_months(start, 1), currency, resolver, tracker
         )
         if count:
             considered.append((income, expenses))
@@ -128,7 +256,7 @@ async def forecast(
         lower = min(nets)
         upper = max(nets)
         renewal_buckets = await _renewal_buckets(
-            session, user_id, currency, current, add_months(current, months)
+            session, user_id, currency, current, add_months(current, months), resolver, tracker
         )
     forecast_months = [
         ForecastMonth(
@@ -147,12 +275,15 @@ async def forecast(
         method=method,
         based_on_months=based_on_months,
         months=forecast_months,
+        converted_transactions=tracker.converted,
+        excluded_transactions=tracker.excluded,
+        applied_rates=applied_rates_payload(tracker.applied_rates()),
     )
 
 
-async def _top_categories(
+async def _native_category_totals(
     session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
-) -> list[CategoryTotal]:
+) -> dict[tuple[UUID | None, str], int]:
     total = func.sum(-Transaction.amount_minor)
     name = func.coalesce(Category.name, "Uncategorized")
     rows = await session.execute(
@@ -171,18 +302,13 @@ async def _top_categories(
             Transaction.date < end,
         )
         .group_by(Transaction.category_id, name)
-        .order_by(total.desc(), name.asc())
-        .limit(_TOP_LIMIT)
     )
-    return [
-        CategoryTotal(category_id=row[0], name=row[1], amount_minor=int(row[2]))
-        for row in rows.all()
-    ]
+    return {(row[0], str(row[1])): int(row[2]) for row in rows.all()}
 
 
-async def _top_counterparties(
+async def _native_counterparty_totals(
     session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
-) -> list[CounterpartyTotal]:
+) -> dict[str, int]:
     label = func.coalesce(func.nullif(Transaction.counterparty, ""), "Unknown")
     total = func.sum(-Transaction.amount_minor)
     rows = await session.execute(
@@ -197,47 +323,42 @@ async def _top_counterparties(
             Transaction.date < end,
         )
         .group_by(label)
-        .order_by(total.desc(), label.asc())
-        .limit(_TOP_LIMIT)
     )
-    return [CounterpartyTotal(counterparty=row[0], amount_minor=int(row[1])) for row in rows.all()]
+    return {str(row[0]): int(row[1]) for row in rows.all()}
 
 
 async def _subscription_summary(
-    session: AsyncSession, user_id: UUID, currency: str
+    session: AsyncSession,
+    user_id: UUID,
+    currency: str,
+    resolver: FxResolver,
+    rate_date: date,
+    tracker: ConversionTracker,
 ) -> SubscriptionSummary:
     subscriptions = (
         await session.scalars(
             select(Subscription).where(
                 Subscription.user_id == user_id,
                 Subscription.deleted_at.is_(None),
-                Subscription.currency == currency,
                 Subscription.status.in_(_ACTIVE_SUBSCRIPTION_STATUSES),
             )
         )
     ).all()
-    monthly = sum(
-        _normalized_monthly_minor(subscription.amount_minor, subscription.cadence)
-        for subscription in subscriptions
-    )
-    return SubscriptionSummary(count=len(subscriptions), monthly_minor=monthly)
-
-
-async def _excluded_count(
-    session: AsyncSession, user_id: UUID, start: date, end: date, currency: str
-) -> int:
-    count = await session.scalar(
-        select(func.count())
-        .select_from(Transaction)
-        .where(
-            Transaction.user_id == user_id,
-            Transaction.deleted_at.is_(None),
-            Transaction.currency != currency,
-            Transaction.date >= start,
-            Transaction.date < end,
-        )
-    )
-    return int(count or 0)
+    count = 0
+    monthly = 0
+    for subscription in subscriptions:
+        amount = subscription.amount_minor
+        if subscription.currency != currency:
+            result = resolver.convert(
+                subscription.amount_minor, subscription.currency, currency, rate_date
+            )
+            if result is None:
+                continue
+            amount, rate = result
+            tracker.record_rate(rate)
+        count += 1
+        monthly += _normalized_monthly_minor(amount, subscription.cadence)
+    return SubscriptionSummary(count=count, monthly_minor=monthly)
 
 
 async def _renewal_buckets(
@@ -246,6 +367,8 @@ async def _renewal_buckets(
     currency: str,
     window_start: date,
     window_end: date,
+    resolver: FxResolver,
+    tracker: ConversionTracker,
 ) -> dict[str, list[RenewalItem]]:
     subscriptions = (
         await session.scalars(
@@ -253,7 +376,6 @@ async def _renewal_buckets(
             .where(
                 Subscription.user_id == user_id,
                 Subscription.deleted_at.is_(None),
-                Subscription.currency == currency,
                 Subscription.status.in_(_ACTIVE_SUBSCRIPTION_STATUSES),
             )
             .order_by(Subscription.merchant.asc(), Subscription.id.asc())
@@ -269,14 +391,28 @@ async def _renewal_buckets(
             steps += 1
         while occurrence < window_end and steps < _MAX_RENEWAL_STEPS:
             if occurrence >= window_start:
-                buckets.setdefault(month_label(occurrence), []).append(
-                    RenewalItem(
-                        subscription_id=subscription.id,
-                        merchant=subscription.merchant,
-                        amount_minor=subscription.amount_minor,
-                        expected_date=occurrence,
+                amount: int | None = subscription.amount_minor
+                if subscription.currency != currency:
+                    result = resolver.convert(
+                        subscription.amount_minor,
+                        subscription.currency,
+                        currency,
+                        occurrence,
                     )
-                )
+                    if result is None:
+                        amount = None
+                    else:
+                        amount, rate = result
+                        tracker.record_rate(rate)
+                if amount is not None:
+                    buckets.setdefault(month_label(occurrence), []).append(
+                        RenewalItem(
+                            subscription_id=subscription.id,
+                            merchant=subscription.merchant,
+                            amount_minor=amount,
+                            expected_date=occurrence,
+                        )
+                    )
             occurrence = _advance(occurrence, subscription.cadence)
             steps += 1
 

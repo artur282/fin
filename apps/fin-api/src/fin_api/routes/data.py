@@ -15,17 +15,28 @@ from fin_api.entities import (
     account_payload,
     budget_payload,
     category_payload,
+    fx_rate_payload,
     goal_payload,
     subscription_payload,
     transaction_payload,
 )
-from fin_api.models import Account, Budget, Category, Goal, Subscription, Transaction, User
+from fin_api.models import (
+    Account,
+    Budget,
+    Category,
+    FxRate,
+    Goal,
+    Subscription,
+    Transaction,
+    User,
+)
 from fin_api.schemas import (
     AccountOut,
     BudgetOut,
     CategoryOut,
     DataExport,
     DeleteMeRequest,
+    FxRateOut,
     GoalOut,
     SubscriptionOut,
     TransactionOut,
@@ -75,6 +86,11 @@ async def export_data(
         .where(Goal.user_id == user.id, Goal.deleted_at.is_(None))
         .order_by(Goal.created_at.asc(), Goal.id.asc())
     )
+    fx_rates = await session.scalars(
+        select(FxRate)
+        .where(FxRate.user_id == user.id, FxRate.deleted_at.is_(None))
+        .order_by(FxRate.created_at.asc(), FxRate.id.asc())
+    )
     return DataExport(
         schema_version=_SCHEMA_VERSION,
         exported_at=datetime.now(UTC),
@@ -89,6 +105,7 @@ async def export_data(
         ],
         budgets=[BudgetOut.model_validate(budget_payload(row)) for row in budgets],
         goals=[GoalOut.model_validate(goal_payload(row)) for row in goals],
+        fx_rates=[FxRateOut.model_validate(fx_rate_payload(row)) for row in fx_rates],
     )
 
 

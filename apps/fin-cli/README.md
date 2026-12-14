@@ -29,8 +29,11 @@ fin accounts list
 fin transactions list --limit 20
 fin subscriptions --renewing 30d
 fin budget status --month 2026-12
-fin report --month 2026-12
-fin forecast --months 6
+fin report --month 2026-12 --currency EUR
+fin forecast --months 6 --currency USD
+fin fx list
+fin fx add USD EUR --rate 1.085 --date 2026-12-14
+fin fx remove <id>
 fin import statement.csv --account <id> --preview
 fin import statement.csv --account <id> --commit
 fin import --import-id <id> --commit

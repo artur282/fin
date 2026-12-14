@@ -21,6 +21,7 @@ from fin_api.routes import (
     budgets,
     categories,
     data,
+    fx_rates,
     goals,
     health,
     imports,
@@ -81,6 +82,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.include_router(subscriptions.router, prefix="/v1")
     app.include_router(budgets.router, prefix="/v1")
     app.include_router(goals.router, prefix="/v1")
+    app.include_router(fx_rates.router, prefix="/v1")
     app.include_router(reports.router, prefix="/v1")
     app.include_router(imports.router, prefix="/v1")
     app.include_router(ai.router, prefix="/v1")

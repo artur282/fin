@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date
@@ -26,6 +27,8 @@ from fin_cli.render import (
 )
 
 _BUDGET_PERIODS = ("month", "quarter", "year")
+_MAX_INT64 = 9_223_372_036_854_775_807
+_RATE_PATTERN = re.compile(r"^(?:\d+(?:\.\d{1,6})?|\.\d{1,6})$")
 
 
 # --- shared plumbing -------------------------------------------------------
@@ -422,6 +425,122 @@ def forecast(
             ["Month", "Income", "Expenses", "Net", "Range", "Renewals"],
             rows,
         )
+        converted = int(data.get("converted_transactions") or 0)
+        if converted:
+            typer.echo(f"Converted {converted} transactions to {resolved} using FX rates.")
+
+
+# --- fx rates --------------------------------------------------------------
+
+
+def _format_rate_micros(rate_micros: int) -> str:
+    """Render integer micros as an exact decimal without float arithmetic."""
+
+    units, fraction = divmod(rate_micros, 1_000_000)
+    if fraction == 0:
+        return str(units)
+    return f"{units}.{fraction:06d}".rstrip("0")
+
+
+def _parse_rate_micros(value: str) -> int:
+    text = value.strip()
+    if not _RATE_PATTERN.fullmatch(text):
+        raise CliError(
+            "--rate must be a positive decimal number with at most 6 decimal places",
+            exit_code=EXIT_INVALID,
+        )
+    whole, _, fraction = text.partition(".")
+    units = int(whole) if whole else 0
+    micros = units * 1_000_000 + (int(fraction.ljust(6, "0")) if fraction else 0)
+    if micros <= 0:
+        raise CliError("--rate must be greater than zero", exit_code=EXIT_INVALID)
+    if micros > _MAX_INT64:
+        raise CliError("--rate is too large", exit_code=EXIT_INVALID)
+    return micros
+
+
+def _parse_fx_date(value: str | None) -> str:
+    if value is None:
+        return date.today().isoformat()
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError as exc:
+        raise CliError(
+            "--date must be an ISO date such as 2026-12-14", exit_code=EXIT_INVALID
+        ) from exc
+
+
+def list_fx_rates(ctx: typer.Context) -> None:
+    """List stored FX rates."""
+
+    with _errors(ctx) as cli:
+        data = cli.client.request("GET", "/v1/fx-rates")
+        if cli.json_output:
+            emit_json(data)
+            return
+        rows = [
+            (
+                str(row.get("id", "")),
+                str(row.get("from_currency", "")),
+                str(row.get("to_currency", "")),
+                str(row.get("rate_date", "")),
+                _format_rate_micros(int(row["rate_micros"])),
+            )
+            for row in data
+        ]
+        render_table("FX rates", ["ID", "From", "To", "Date", "Rate"], rows)
+
+
+def add_fx_rate(
+    ctx: typer.Context,
+    from_currency: str = typer.Argument(..., help="ISO-4217 code to convert from."),
+    to_currency: str = typer.Argument(..., help="ISO-4217 code to convert to."),
+    rate: str = typer.Option(
+        ..., "--rate", help="Decimal rate: 1 FROM = RATE TO (at most 6 decimal places)."
+    ),
+    rate_date: str | None = typer.Option(
+        None, "--date", help="Effective date YYYY-MM-DD; defaults to today."
+    ),
+) -> None:
+    """Store an FX rate for a currency pair and date."""
+
+    with _errors(ctx) as cli:
+        rate_micros = _parse_rate_micros(rate)
+        effective = _parse_fx_date(rate_date)
+        data = cli.client.request(
+            "POST",
+            "/v1/fx-rates",
+            json={
+                "from_currency": from_currency,
+                "to_currency": to_currency,
+                "rate_date": effective,
+                "rate_micros": rate_micros,
+            },
+        )
+        if cli.json_output:
+            emit_json(data)
+            return
+        stored_from = str(data.get("from_currency", from_currency))
+        stored_to = str(data.get("to_currency", to_currency))
+        stored_micros = int(data.get("rate_micros", rate_micros))
+        typer.echo(
+            f"FX rate stored: {stored_from} -> {stored_to} {_format_rate_micros(stored_micros)}"
+        )
+        typer.echo(f"ID: {data.get('id', '')}")
+
+
+def remove_fx_rate(
+    ctx: typer.Context,
+    fx_rate_id: str = typer.Argument(..., help="FX rate id from 'fin fx list'."),
+) -> None:
+    """Delete a stored FX rate."""
+
+    with _errors(ctx) as cli:
+        cli.client.request("DELETE", f"/v1/fx-rates/{fx_rate_id}")
+        if cli.json_output:
+            emit_json({"ok": True})
+            return
+        typer.echo(f"FX rate {fx_rate_id} removed.")
 
 
 # --- imports ---------------------------------------------------------------
@@ -577,6 +696,7 @@ def sync(ctx: typer.Context) -> None:
             ("Subscriptions", len(data.get("subscriptions") or [])),
             ("Budgets", len(data.get("budgets") or [])),
             ("Goals", len(data.get("goals") or [])),
+            ("FX rates", len(data.get("fx_rates") or [])),
             ("Last sequence", data.get("last_seq", 0)),
         ]
         render_summary(
@@ -801,6 +921,12 @@ def register(app: typer.Typer) -> None:
     budget = typer.Typer(help="Budgets and their status.")
     budget.command("status")(budget_status)
     app.add_typer(budget, name="budget")
+
+    fx = typer.Typer(help="FX rates for currency conversion.")
+    fx.command("list")(list_fx_rates)
+    fx.command("add")(add_fx_rate)
+    fx.command("remove")(remove_fx_rate)
+    app.add_typer(fx, name="fx")
 
     app.command()(report)
     app.command()(forecast)

@@ -10,6 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.models import Budget, Category, Transaction
 from fin_api.schemas import BudgetStatus
+from fin_api.services.fx import (
+    ConversionTracker,
+    FxResolver,
+    applied_rates_payload,
+    load_fx_resolver,
+)
 from fin_api.services.periods import period_bounds
 
 
@@ -49,22 +55,19 @@ async def budget_status(
             )
         ).all()
     }
+    resolver = await load_fx_resolver(session, user_id)
 
     statuses: list[BudgetStatus] = []
     for budget in budgets:
         start, end = period_bounds(budget.period, month)
-        spent_statement = select(func.coalesce(func.sum(-Transaction.amount_minor), 0)).where(
-            Transaction.user_id == user_id,
-            Transaction.deleted_at.is_(None),
-            Transaction.currency == budget.currency,
-            Transaction.amount_minor < 0,
-            Transaction.date >= start,
-            Transaction.date < end,
-        )
+        subtree: set[UUID] | None = None
         if budget.category_id is not None:
             subtree = await category_subtree(session, user_id, budget.category_id)
-            spent_statement = spent_statement.where(Transaction.category_id.in_(subtree))
-        spent = int(await session.scalar(spent_statement) or 0)
+        spent = await _native_spent(session, user_id, budget, start, end, subtree)
+        tracker = ConversionTracker()
+        spent += await _converted_spent(
+            session, user_id, budget, start, end, subtree, resolver, tracker
+        )
         remaining = budget.amount_minor - spent
         percent = (spent * 100) // budget.amount_minor if budget.amount_minor else 0
         alert = "over" if spent > budget.amount_minor else ("warning" if percent >= 80 else "ok")
@@ -83,6 +86,63 @@ async def budget_status(
                 remaining_minor=remaining,
                 percent=percent,
                 alert=alert,
+                converted_transactions=tracker.converted,
+                excluded_transactions=tracker.excluded,
+                applied_rates=applied_rates_payload(tracker.applied_rates()),
             )
         )
     return statuses
+
+
+async def _native_spent(
+    session: AsyncSession,
+    user_id: UUID,
+    budget: Budget,
+    start: date,
+    end: date,
+    subtree: set[UUID] | None,
+) -> int:
+    statement = select(func.coalesce(func.sum(-Transaction.amount_minor), 0)).where(
+        Transaction.user_id == user_id,
+        Transaction.deleted_at.is_(None),
+        Transaction.currency == budget.currency,
+        Transaction.amount_minor < 0,
+        Transaction.date >= start,
+        Transaction.date < end,
+    )
+    if subtree is not None:
+        statement = statement.where(Transaction.category_id.in_(subtree))
+    return int(await session.scalar(statement) or 0)
+
+
+async def _converted_spent(
+    session: AsyncSession,
+    user_id: UUID,
+    budget: Budget,
+    start: date,
+    end: date,
+    subtree: set[UUID] | None,
+    resolver: FxResolver,
+    tracker: ConversionTracker,
+) -> int:
+    statement = select(Transaction.amount_minor, Transaction.currency, Transaction.date).where(
+        Transaction.user_id == user_id,
+        Transaction.deleted_at.is_(None),
+        Transaction.currency != budget.currency,
+        Transaction.amount_minor < 0,
+        Transaction.date >= start,
+        Transaction.date < end,
+    )
+    if subtree is not None:
+        statement = statement.where(Transaction.category_id.in_(subtree))
+    rows = (await session.execute(statement)).all()
+    spent = 0
+    for amount_minor, currency, transaction_date in rows:
+        result = resolver.convert(amount_minor, currency, budget.currency, transaction_date)
+        if result is None:
+            tracker.record_excluded()
+            continue
+        converted, rate = result
+        tracker.record_conversion(rate)
+        spent += -converted
+    return spent
