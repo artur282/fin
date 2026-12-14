@@ -2,10 +2,10 @@
 
 **Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
 accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
-cashflow forecast, CSV/PDF imports and an optional AI gateway. The Compose stack is an optional
-self-hosting path, smoke-tested locally and on a borrowed test host; permanent VPS deployment is
-out of scope. A Tauri 2 desktop shell exists; scanned-PDF OCR is not built;
-Android has an offline-capable first slice.
+cashflow forecast, CSV/PDF imports and an optional AI gateway. Android and the Tauri 2 desktop
+shell also work with no server through a local profile; the server is optional sync. The Compose
+stack is an optional self-hosting path, smoke-tested locally and on a borrowed test host;
+permanent VPS deployment is out of scope. Scanned-PDF OCR is not built.
 
 ## Now
 
@@ -28,6 +28,7 @@ Android has an offline-capable first slice.
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
 - [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts, a v1→v2 Room migration and a GitHub-release APK updater (issue #16; physical-device verification and stable signing pending).
 - [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build, GitHub-release auto-update (AppImage + SHA256SUMS), the AppImage release workflow, a configurable self-hosted web origin, the native SQLite mirror/outbox foundation, the sync engine with its conflict store, the Tauri command layer, optimistic offline writes, the sync bar, the conflict UI and the offline-first web data layer (issue #15; #27 closed except the environmental WebKit helper path).
+- [x] Local-first Android and desktop: first-run local profile, seeded Room/SQLite ledger, local balances/reports/budget status, paged local reads, optional connect/upload to an empty server, conflict-safe upload and session fallback (issue #28).
 
 ## Next
 
@@ -37,6 +38,8 @@ Android has an offline-capable first slice.
 ## Later
 
 - [ ] Reports, forecast and CSV/PDF import hardening.
+- [ ] Android account creation beyond the seeded `Cash` account.
+- [ ] At-rest encryption for local Room/SQLite and persistent desktop server credentials.
 - [ ] AI master-key rotation, embeddings, OCR and per-request cost caps.
 - [ ] Receipt OCR.
 - [ ] Signed desktop packages and an Android release.

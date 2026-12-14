@@ -10,7 +10,10 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 > auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
 > goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
 > gateway covers provider configuration, ask and categorization. A Docker Compose deployment
-> exists. Android has an offline-capable first slice (Room mirror, outbox, WorkManager sync, offline Moves, account detail and move detail) plus GitHub-release APK update checks, verified on the lite_phone_37 emulator. A Tauri 2 desktop shell wraps the web build and can load a self-hosted web origin; a native SQLite mirror, outbox, sync engine, conflict store, Tauri command layer, offline write commands, a sync bar and a conflict UI are in place, with the pages still using the HTTP API online-first. Scanned-PDF OCR is not built yet.
+> exists. Android and the Tauri 2 desktop shell also work with no server: first run offers
+> **Use on this device** (a local Room/SQLite ledger with seeded accounts and categories, local
+> Home/Reports and optional connect/upload) or **Connect to a server**; the browser and
+> server-profile paths keep the existing API behavior. Scanned-PDF OCR is not built yet.
 
 ## Why Fin
 
@@ -47,7 +50,7 @@ The product rules are deliberately boring:
 - Señal design system: white paper, black ink and one signal red; Archivo, square 2 px surfaces, no shadows, a black desktop sidebar and a mobile bottom nav + drawer. Tokens live in [`design/senal/`](design/senal/).
 - Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 126 unit tests.
+- PWA install metadata (no service worker yet) and 186 unit tests.
 
 **`apps/fin-cli`** — Typer + Rich + httpx:
 
@@ -61,19 +64,26 @@ The product rules are deliberately boring:
 
 - Señal theme, login against the API, access/refresh tokens in EncryptedSharedPreferences and a single mutex 401 refresh.
 - Room mirrors the six sync entities; Moves lists, creates, edits and deletes offline through a coalesced outbox with pending markers and an explicit conflict dialog (Use server / Retry). Schema v2 persists the last sync error and Settings shows it.
-- WorkManager syncs with a network constraint (6 h periodic + one-time on login/start, manual Sync now, backoff); Home and Reports stay online-only.
-- `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` (JDK 21 + Android SDK 37); 51 JVM tests and 2 instrumented Room migration/persistence tests. Runtime verified on the `lite_phone_37` emulator (login, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager). A GitHub-release updater checks the latest APK, verifies SHA-256 and opens the Android installer (never silent); over-install requires the same signing key. A physical device remains (issue #16).
+- Local profile: first run offers **Use on this device** or **Connect to a server**. The local profile has no tokens, seeds one `Cash` account and seven categories in one Room transaction, and reads Home/Reports from Room with the server's report rules. Settings can connect to an empty server; the outbox is pushed before the bootstrap and a push conflict stops before any mirror change.
+- Server mode keeps WorkManager sync (6 h periodic + one-time on login/start, manual Sync now, backoff); local mode runs no sync. Home and Reports read Room locally and the API in server mode.
+- `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` (JDK 21 + Android SDK 37); 104 JVM tests and 2 instrumented Room migration/persistence tests. Runtime verified on the `lite_phone_37` emulator (login, local mode, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager). A GitHub-release updater checks the latest APK, verifies SHA-256 and opens the Android installer (never silent); over-install requires the same signing key. A physical device remains (issue #16).
 
 **`apps/fin-desktop`** — Tauri 2 shell:
 
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
-- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror, outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes (58 lib + 50 bin tests), sync bar, conflict UI and the offline-first web data layer are implemented: when the desktop app is offline, reads come from the mirror and writes queue in the outbox; online behavior is unchanged. The runtime helper path (`WEBKIT_EXEC_PATH`) remains environmental (#27).
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror is the default data source in local mode: a first-run welcome, an idempotent seeded ledger, local balances/reports/budget status, paged reads and an optional connect/upload to an empty server; a server profile with no restored session falls back to the device copy with a notice. The outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes (76 lib + 59 bin tests), sync bar, conflict UI and the offline-first web data layer remain: when a server profile is offline, reads come from the mirror and writes queue in the outbox. The runtime helper path (`WEBKIT_EXEC_PATH`) remains environmental (#27).
 
 **`deploy/fin`** — optional self-hosting stack: Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. Smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); permanent VPS/public DNS/TLS/Cloudflare Tunnel are out of scope.
+
+**Local-first mode** — Android and the desktop shell start without a server. A local profile keeps the ledger in Room/SQLite, seeds a usable starter set, computes balances/reports/budget status with the server rules, and never needs a URL or account. The server becomes optional sync: connecting an empty server uploads the local outbox first; a server with data is never overwritten without an explicit destructive confirmation. See [`docs/local-first.md`](docs/local-first.md) and [ADR 0007](docs/decisions/0007-local-first-clients.md).
 
 **`packages/py-core`** — the shared core: configuration, provider catalog and adapters, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
 
 ## Quick start
+
+No server needed: install the Android APK or build the desktop app and choose
+**Use on this device**. The local profile seeds a starter ledger and works offline. The
+quick start below is the server/web path.
 
 Local development:
 
@@ -244,11 +254,12 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## Limitations
 
-- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts are not built yet; desktop is a Tauri shell with GitHub-release auto-update and Android is an offline-capable first slice.
+- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts are not built yet; Android and desktop now work with a local profile, and the server is optional sync.
 - The 60-second demo is local and seeded; there is no hosted demo.
-- Android: offline Moves, account/move detail, Room mirror, outbox and WorkManager work and were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass. The GitHub-release updater verifies the APK checksum and opens the installer; over-install needs the same signing key, and the install flow was not exercised on a device. Home/Reports are online-only; a physical device is the only remaining verification.
-- Desktop: the Tauri 2 shell builds and wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has a native SQLite mirror/outbox/sync/conflict foundation, a Tauri command layer, offline write commands, a sync bar, a conflict UI and an offline-first web data layer; the release is signed with a user-owned key, and running it needs the SDK WebKit helper path.
+- Android: local mode (welcome, profile, seed, Room Home/Reports, connect/upload) and server mode (offline Moves, account/move detail, Room mirror, outbox and WorkManager) were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass. The GitHub-release updater verifies the APK checksum and opens the installer; over-install needs the same signing key, and the install flow was not exercised on a device. Home/Reports read Room locally and the API in server mode; a physical device is the only remaining verification.
+- Desktop: the Tauri 2 shell builds and wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has a native SQLite mirror/outbox/sync/conflict foundation, a local profile, local balances/reports/budget status, a Tauri command layer, offline write commands, a sync bar, a conflict UI and an offline-first web data layer; the release is signed with a user-owned key, and running it needs the SDK WebKit helper path. Desktop server credentials are session-only in this slice.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
+- Local-first limits: one profile per install, no at-rest encryption for Room/SQLite, no FX conversion (reports use the base currency), and upload requires an empty server account. Desktop server credentials are session-only; a restart falls back to the device copy.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
 - Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.

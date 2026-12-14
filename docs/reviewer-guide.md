@@ -45,8 +45,8 @@ has 42 paths at the recorded commit.
 
 ## 4. Check the evidence (1 minute)
 
-- `make check` must be green: 60 py-core + 191 API + 78 CLI + 126 web tests;
-  `make android-check` adds 51 JVM tests; the emulator run adds 2 instrumented Room migration/persistence tests.
+- `make check` must be green: 60 py-core + 191 API + 78 CLI + 186 web tests;
+  `make android-check` adds 104 JVM tests; the emulator run adds 2 instrumented Room migration/persistence tests. The desktop crate runs 76 lib + 59 bin tests from `apps/fin-desktop/src-tauri`.
 - CI run [48927130196](https://github.com/artur282/fin/actions/runs/48927130196)
   is the last recorded full run (6/6 jobs).
 - The screenshots in [`docs/screenshots/`](screenshots/) are real seeded data,
@@ -65,7 +65,7 @@ has 42 paths at the recorded commit.
   full cleanup), but has no permanent host or public DNS/TLS/Cloudflare Tunnel.
   The Cloudflare account has no zones/tunnels. Do not read the deploy docs as an
   uptime claim; see `docs/deploy-local.md`.
-- **Desktop and Android.** Desktop is a Tauri 2 shell wrapping the web build with auto-update from GitHub releases (AppImage + SHA256SUMS + Ed25519 signature; the network E2E test covers download and verification). It builds against the Flatpak GNOME SDK WebKitGTK and has a native SQLite mirror, outbox, sync engine and conflict store, a Tauri command layer, optimistic offline writes, a sync bar, a conflict UI and an offline-first web data layer; running it still needs the SDK WebKit helper path, which this host lacks. Android is offline-capable: Room, outbox, WorkManager, offline Moves, account/move detail, conflicts, a v1→v2 migration and a GitHub-release APK updater with 51 JVM + 2 instrumented tests; the installer requires the same signing key and unknown-sources permission, Home/Reports are online-only and a physical device is the only remaining verification.
+- **Desktop and Android.** Both work with no server through a local profile. Desktop is a Tauri 2 shell wrapping the web build with auto-update from GitHub releases (AppImage + SHA256SUMS + Ed25519 signature; the network E2E test covers download and verification). It builds against the Flatpak GNOME SDK WebKitGTK and has a native SQLite mirror, a profile/seed, local balances/reports/budget status, paged reads, outbox, sync engine and conflict store, a Tauri command layer, optimistic offline writes, a sync bar, a conflict UI, an offline-first web data layer and connect/upload to an empty server; running it still needs the SDK WebKit helper path, which this host lacks. Android is local-first: a token-free profile, seed, Room Home/Reports, connect/upload, plus Room, outbox, WorkManager, offline Moves, account/move detail, conflicts, a v1→v2 migration and a GitHub-release APK updater with 104 JVM + 2 instrumented tests; the installer requires the same signing key and unknown-sources permission, and a physical device is the only remaining verification.
 - **Change-log commit order.** ADR 0006 documents the per-user advisory lock that makes `seq` order equal commit order; `tests/test_sync_order.py` proves a second mutation blocks until the first commits.
 - **PDF import.** Text-based PDFs only; scanned PDFs return a typed error because
   v1 has no OCR.

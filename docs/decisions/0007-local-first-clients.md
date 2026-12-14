@@ -1,0 +1,77 @@
+# ADR 0007 — local-first clients with an optional server
+
+**Date:** 2026-12-14
+**Status:** accepted
+
+## Context
+
+Fin was designed server-first: the API owns the canonical ledger, and the desktop and
+Android clients keep mirrors, outboxes and sync engines but still require a server to
+sign in and to bootstrap. A user who installs the APK or the AppImage cannot use the
+product without a VPS, which contradicts the "on every device" promise and the
+single-user, self-hosted default.
+
+Android cannot run the current API stack (FastAPI, PostgreSQL, Alembic) on the device.
+Bundling a server on desktop would create a second backend and still leave Android
+dependent on it. Both clients already have the pieces a local-first product needs: Room
+and SQLite mirrors of the six entities, an outbox with coalescing, sync cursors and
+conflict handling.
+
+## Decision
+
+- **Local profile is a first-class mode.** On first run the client offers
+  *Use on this device* and *Connect to a server*. A local profile has a stable profile id
+  and a base currency, no tokens and no network requirement.
+- **The local store is the source of truth in local mode.** Reads and writes go to
+  Room/SQLite. Writes still apply optimistically and enqueue one coalesced outbox
+  mutation, so the outbox is the upload record if a server is connected later.
+- **Local reports mirror the server rules.** Balances, the monthly report and budget
+  status are computed from local rows with the same formulas, currency filter and
+  excluded-transaction count as `services/reports.py` and `services/budgets.py`. There
+  is no FX conversion, matching the v1 server rule.
+- **The server is optional sync.** Connecting a local profile to an empty server account
+  pushes the outbox first, applies the results, then bootstraps and pulls. A server that
+  already has financial data is never overwritten by an upload: the client offers an
+  explicit destructive *Use server data* path or cancels.
+- **The desktop native bridge is the default data source in local mode**, online or
+  offline. The browser build and the desktop server profile keep the existing HTTP
+  behavior. Server-only surfaces (forecast, imports, AI, export, devices, detection)
+  return a typed "connect a server" message.
+- **Local mode is single-profile per install** and single-user, consistent with the
+  product default. Multi-profile support is out of scope.
+
+## Consequences
+
+- A local profile works in airplane mode after the first paint: the welcome, the seed,
+  Home, Moves, reports and settings never block on the network.
+- The local outbox can wait indefinitely for a server; its unique `(entity, entity_id)`
+  row and coalescing keep it bounded by the number of entities, not by the number of
+  edits.
+- The first local use seeds a `Cash` account and seven categories so the app is usable
+  immediately. The seed is idempotent and is not applied to a non-empty ledger.
+- Local databases are not encrypted at rest in this slice. Room and SQLite hold finance
+  data on the device; at-rest encryption is a follow-up.
+- Desktop server credentials are session-only in this slice. A restart without a server
+  session returns to the local profile; persistent credentials need a keyring-backed
+  store, not a plaintext SQLite row.
+- Uploading a populated local ledger into a populated server account is out of scope.
+  The safe contract is upload to an empty account, or explicitly replace the local data
+  with the server data.
+- The upload order matters: `push` before `bootstrap`. A bootstrap first would replace
+  the local rows with the empty server snapshot and lose the outbox's target rows.
+- The Playwright/browser tests and the server-profile desktop path stay on the existing
+  HTTP contract, so the web app remains a normal client of the API.
+
+## Alternatives considered
+
+- **Embed the API in the clients:** impossible on Android with the PostgreSQL-backed
+  stack; a second SQLite backend on desktop would split the data model and the tests.
+- **Require a VPS:** rejected by the product requirement; it is exactly the failure the
+  user reported.
+- **Read-only offline demo:** shows screens but cannot create or edit data, so it is not
+  a usable app.
+- **CRDT merge for upload:** finance needs auditable, explicit resolution; the existing
+  server-authoritative sync and conflict UI already define the contract.
+
+Related: [ADR 0006](0006-server-authoritative-sync.md), [ADR 0002](0002-mutation-service.md),
+[`odd/tasks/local-first-clients.md`](../../odd/tasks/local-first-clients.md).
