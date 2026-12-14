@@ -42,6 +42,9 @@ The product rules are deliberately boring:
 - Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005).
 - Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 191 tests.
 - Full JSON export of the six financial entities and password-confirmed account deletion with FK cascade (#26).
+- Local JSON backup and restore for Android and desktop profiles:
+  `fin-backup-YYYY-MM-DD.json`, versioned and token-free, atomic destructive
+  restore, plaintext file warning and a 10 MiB cap (#42).
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 

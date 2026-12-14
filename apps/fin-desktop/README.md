@@ -119,7 +119,7 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 76 lib tests (`cargo test --lib`).
+Covered by 87 lib tests (`cargo test --lib`).
 
 ## Command layer
 
@@ -130,9 +130,49 @@ web build: `local_status`, `local_list` (paged `limit`/`offset`),
 connect commands `local_login`, `local_server_empty`, `local_upload` and
 `local_use_server` (base URL + access token per call; tokens are never stored or
 rendered). The store lives in the app data directory behind a mutex, and the
-shell still starts with typed command errors when it cannot open. 59 bin tests
+shell still starts with typed command errors when it cannot open. 63 bin tests
 include the command layer. The web build ships a sync bar, a conflict page
 (`/conflicts`) and a connect form that appear only when the Tauri bridge exists.
+
+## Local backup and restore
+
+A local profile can export its ledger to a versioned JSON file and restore it
+without a server. Settings shows the **Backup** card only in local mode; a server
+profile keeps the server export and the `local_*` backup commands refuse it with
+a typed message that points at that export.
+
+- `local_export_backup` returns the `fin-backup-YYYY-MM-DD.json` document, which
+  the webview saves through a Blob.
+- `local_backup_preview` validates a document and reports the entity counts, the
+  export timestamp, the writing app version and the base currency the device
+  would adopt. It never writes.
+- `local_restore_backup` validates again and replaces the ledger in one
+  transaction.
+
+The document is
+`{ app: "fin", kind: "fin-local-backup", schema_version: 1, exported_at,
+app_version, profile: { profile_id, base_currency }, accounts, categories,
+transactions, subscriptions, budgets, goals }`. Each array is the server `*Out`
+projection in snake_case, ordered by `(created_at, id)`, with no tombstone, token
+or `user` object. `version` is at least 1, `rollover` is a JSON boolean and
+timestamps are ISO-8601 UTC, so Android and desktop restore the same file.
+
+Restore is replace-only and atomic. The whole document is validated before any
+write: the envelope (`app`, `kind`, `schema_version` 1, a `profile` and no
+`user`), the 10 MiB cap, canonical lowercase UUIDs, `^[A-Z]{3}$` currencies,
+calendar dates and ISO-8601 UTC timestamps, the entity enums, non-zero
+transaction amounts, positive subscription/budget/goal amounts, and every
+cross-entity reference including category parents and cycles. Errors name the
+offending path and row. One transaction then clears the mirror, the outbox, the
+conflicts and the cursor, adopts the backup base currency, keeps the device
+`profile_id`, and re-queues one `create` (base version 0) per restored row so a
+later connection to an empty server uploads the restored ledger. A rejected
+document leaves every row, queued mutation, conflict, the cursor and the profile
+untouched.
+
+The file is plaintext financial data: keep it somewhere safe, and never commit
+or log it. Encryption at rest is a separate feature. The existing **Use server
+data** confirmation offers **Export backup** before the destructive replacement.
 
 ## Offline writes
 

@@ -32,6 +32,9 @@ permanent VPS deployment is out of scope. Scanned-PDF OCR is not built.
 
 ## Next
 
+- [x] Local backup and restore for Android and desktop local profiles: versioned JSON
+  export, atomic destructive restore, portable projection, plaintext warning and a
+  10 MiB cap (issue #42).
 - [x] Phase 2: offline-first web data layer — mirrored reads and queued writes when the desktop is offline, online behavior unchanged (sync bar, conflict UI, auto-sync on reconnect).
 - [ ] Phase 4: Android physical-device verification and release.
 

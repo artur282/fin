@@ -8,8 +8,10 @@ Tokens stay encrypted on the device, the six synced entities are mirrored
 locally and moves can be created, edited and deleted offline.
 
 A local profile can connect to an empty server account later; the local outbox
-is uploaded before the first bootstrap. Account and category editing beyond the
-seeded rows is still server-side only; see [Limits](#limits).
+is uploaded before the first bootstrap. It can also export its ledger to a
+versioned JSON file and restore it on the same device or on the desktop; see
+[Backup and restore](#backup-and-restore). Account and category editing beyond
+the seeded rows is still server-side only; see [Limits](#limits).
 
 ## Requirements
 
@@ -117,6 +119,60 @@ platform default policy.
   A server sign-out revokes the device through `POST /v1/auth/logout` when
   reachable, clears the tokens and drops the local ledger; a local sign-out only
   forgets the profile and keeps the Room ledger.
+- **Backup** — a local profile gets a **Backup** card with **Export backup**
+  (system `CreateDocument` picker, `fin-backup-YYYY-MM-DD.json`) and
+  **Restore backup** (`OpenDocument` picker, 10 MiB cap, counts preview and a
+  destructive confirmation). See [Backup and restore](#backup-and-restore).
+
+## Backup and restore
+
+A local profile exports its ledger to a UTF-8 JSON document and restores it
+without a server (ADR 0008). The file is portable: the desktop app restores the
+same document.
+
+```json
+{
+  "app": "fin",
+  "kind": "fin-local-backup",
+  "schema_version": 1,
+  "exported_at": "2026-12-14T10:00:00Z",
+  "app_version": "0.1.3",
+  "profile": { "profile_id": "<uuid>", "base_currency": "EUR" },
+  "accounts": [], "categories": [], "transactions": [],
+  "subscriptions": [], "budgets": [], "goals": []
+}
+```
+
+- **Projection.** Every array uses the server `*Out` shape in snake_case, with
+  `id`, the entity fields, `version`, `created_at` and `updated_at`. Each
+  array is ordered by `(created_at, id)`. There are no tombstones, no
+  `deleted_at` and no `user` object, so a server `/v1/export` is not a
+  valid local backup.
+- **Normalized.** Room's version 0 becomes 1 in the file and after a restore,
+  `rollover` is a JSON boolean, UUIDs are canonical lowercase and every
+  timestamp is ISO-8601 UTC. A local row without a stamp borrows the export
+  time so the document always satisfies its own contract.
+- **Validated first.** A file over 10 MiB, invalid JSON, a wrong `app`,
+  `kind` or `schema_version`, duplicate ids, non-canonical UUIDs, bad
+  currencies, dates or enums, zero transaction amounts, non-positive
+  budget/subscription/goal amounts, dangling references and a broken category
+  tree are rejected before anything is written. Every message names the path
+  and row (`accounts[2].currency`).
+- **Atomic replace.** One Room transaction deletes the six mirrors, the outbox
+  (conflicts included) and the cursor, then writes the restored rows. A failure
+  leaves the previous ledger, outbox, cursor, conflicts and profile unchanged.
+- **Sync after restore.** The device `profile_id` stays; the backup
+  `base_currency` is adopted. The outbox is cleared, the cursor is reset to
+  `last_seq = 0, bootstrap_done = false`, and one `create` with base version
+  0 is queued per restored row, so connecting later to an empty server uploads
+  the restored ledger. The transaction payload is the server create schema only
+  (no id, version or timestamps).
+- **Local only.** A server profile keeps the server export and sync contract;
+  the card is hidden and both operations return a typed message. The
+  **Use server data** confirmation in the connect flow offers **Export backup**
+  before it replaces the ledger.
+- **Plaintext.** The file is not encrypted. Anyone who opens it can read the
+  ledger; store it somewhere safe and never commit it.
 
 ## Limits
 
@@ -175,8 +231,9 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
-push outcome, pull page, local seed) is a single Room transaction. Tokens and the
-local profile never enter Room.
+push outcome, pull page, local seed, backup restore) is a single Room transaction.
+Tokens and the local profile never enter Room. A backup restore needs no schema
+change: it reuses the existing eight tables.
 
 ## Layout
 
@@ -189,7 +246,8 @@ app/src/main/java/com/artur282/fin/
   data/LedgerReader.kt          read seam shared by the API and the local ledger
   data/auth/TokenStore.kt       encrypted token and local-profile storage
   data/auth/ProfileStore.kt     local profile contract
-  data/local/                   local profile, seed, Room ledger, connect/upload
+  data/local/                   local profile, seed, Room ledger, connect/upload,
+                                backup format, validator and restore
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
   data/db/                      Room entities, DAOs, database, payload mapping
   data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
@@ -199,6 +257,8 @@ app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)
   data/db/LocalStoreTest.kt     Robolectric Room tests
+  data/local/LocalBackupFormatTest.kt      envelope, validation matrix, 10 MiB cap
+  data/local/LocalBackupRepositoryTest.kt  round-trip, atomic replace, outbox reset
   data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
   data/sync/SyncWorkerTest.kt   worker result mapping
 ```

@@ -62,6 +62,13 @@ conflict handling.
 - The Playwright/browser tests and the server-profile desktop path stay on the existing
   HTTP contract, so the web app remains a normal client of the API.
 
+## Amendment: local backup and restore (2026-12-14)
+
+ADR 0008 adds a local-only versioned JSON backup and restore path. A local profile
+exports `fin-backup-YYYY-MM-DD.json` and can atomically replace its ledger from it
+without a server. The file is plaintext and capped at 10 MiB; restore clears and
+re-enqueues sync state. Server profiles keep the server export. See ADR 0008.
+
 ## Alternatives considered
 
 - **Embed the API in the clients:** impossible on Android with the PostgreSQL-backed

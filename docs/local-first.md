@@ -20,13 +20,15 @@ Android and the desktop app show two choices:
 - Monthly reports and budget status, computed on the device with the same rules as the
   server (base currency only; no FX conversion in v1).
 - Subscriptions, budgets and goals lists and edits.
+- Local backup: export the ledger to a versioned JSON file and restore it without a
+  server. See [Backup and restore](#backup-and-restore).
 - Settings for the local profile, base currency and connecting a server.
 
 ## What needs a server
 
-Forecast, CSV/PDF imports, the AI assistant, full export, device management and
+Forecast, CSV/PDF imports, the AI assistant, full server export, device management and
 subscription detection are server features. In local mode the app says so and points to
-Settings instead of failing silently.
+Settings instead of failing silently. The local backup is a separate local feature.
 
 ## Connecting a server later
 
@@ -37,12 +39,28 @@ Settings instead of failing silently.
 3. If the server account is empty, Fin uploads the local ledger, then syncs. On success
    the profile becomes a server profile and the data stays on the device.
 4. If the server already has data, Fin does **not** upload. Choose **Use server data**
-   (destructive: the local ledger is cleared and replaced) or **Cancel**.
+   (destructive: the local ledger is cleared and replaced) or **Cancel**. Before
+   confirming, use **Export backup** if you want a copy of the local ledger.
 
 A failed upload leaves the local profile and its data untouched. A push conflict stops
 before the bootstrap, so the rejected row stays in the local ledger and remains editable.
 The local outbox is the upload record, so retrying is safe: mutations are idempotent by
 `mutation_id`.
+
+## Backup and restore
+
+A local profile can export its ledger without a server:
+
+1. Open **Settings → Backup**.
+2. Choose **Export backup**. Fin writes `fin-backup-YYYY-MM-DD.json`.
+3. To restore, choose **Restore backup**, pick the file, review the counts and confirm.
+   Restore replaces the local ledger; it does not merge.
+
+The backup is a versioned JSON document with the profile base currency and the six
+financial entities. It contains no tokens. Android and desktop can restore the same file.
+The file is plaintext: store it somewhere safe. A restore clears the local outbox and
+re-enqueues the restored rows so a later connection to an empty server uploads them.
+Server profiles keep using the server export from Settings.
 
 ## Limitations in this slice
 
@@ -56,8 +74,12 @@ The local outbox is the upload record, so retrying is safe: mutations are idempo
   supported. Use an empty account or replace the local data explicitly.
 - Android starts with one seeded `Cash` account; creating more accounts on Android is a
   follow-up. The desktop web UI can create accounts locally.
+- Local backups are plaintext JSON and restore replaces rather than merges. Server
+  profiles keep using the server export.
 
 ## Data safety
 
-A local profile is a real ledger. Deleting the app data or choosing **Delete local
-data** removes it; keep a device backup or connect an empty server before deleting it.
+A local profile is a real ledger. Use **Settings → Backup → Export backup** before
+uninstalling, clearing app data or replacing the local data with a server copy. The
+backup file is plaintext; protect it. Deleting the app data without a backup loses the
+local ledger.

@@ -1,20 +1,20 @@
 # Measured evidence
 
 This page records what was measured, when and how. No number here is a target,
-an estimate or marketing copy. Code snapshot: this commit (the Android v2 migration
-and its instrumented tests are part of it).
+an estimate or marketing copy. Code snapshot: this commit (the Android v2 migration,
+its instrumented tests and local backup/restore are part of it).
 
 ## Tests and CI
 
 | Metric | Value | Source |
 |---|---|---|
-| py-core tests | 60 passed | `make check` on 2026-12-11 |
-| API tests | 191 passed | `make check` on 2026-12-11 |
-| CLI tests | 78 passed | `make check` on 2026-12-11 |
-| Web tests | 186 passed (25 files) | `npm test -- --run` on 2026-12-14 |
-| Android JVM tests | 104 passed | `make android-check` on 2026-12-14 |
+| py-core tests | 64 passed | `make check` on 2026-12-14 |
+| API tests | 193 passed | `make check` on 2026-12-14 |
+| CLI tests | 80 passed | `make check` on 2026-12-14 |
+| Web tests | 198 passed (25 files) | `npm run test` on 2026-12-14 |
+| Android JVM tests | 131 passed | `make android-check` on 2026-12-14 |
 | Android instrumented tests | 2 passed (Room v1→v2 migration + sync-error persistence) | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
-| CI | success, 6/6 jobs | [run 48966787089](https://github.com/artur282/fin/actions/runs/48966787089) (65e83a8; the migration commit is newer) |
+| CI | pending for this commit | local gates green; the push triggers the six-job workflow |
 | Ruff / format / mypy | clean | `make check`, strict mypy |
 | OpenAPI paths | 42 | `python -c "from fin_api.main import app; print(len(app.openapi()['paths']))"` |
 | Migration head | `a8e2901cb0b8` | `uv run alembic heads` |
@@ -26,7 +26,7 @@ and its instrumented tests are part of it).
 | Build | 1m8s, migration slice | `./gradlew :app:assembleDebug :app:testDebugUnitTest` |
 | APK | 16,753,696 bytes | `app/build/outputs/apk/debug/app-debug.apk` |
 | SHA-256 | `3d1049cb0afa1be0ada71d3788e06eebffbca7ee1ca1a8302b1b3bffc0d3b38f` | `sha256sum`; debug APKs are not byte-reproducible, so this is the latest observed build |
-| JVM tests | 104 passed, including local profile, seed, local ledger, connect/upload and conflict-safe upload | `./gradlew :app:testDebugUnitTest` |
+| JVM tests | 131 passed, including local profile, seed, local ledger, connect/upload, conflict-safe upload and local backup/restore | `./gradlew :app:testDebugUnitTest` |
 | Instrumented tests | 2 passed | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | Updater | 17 new JVM tests | GitHub latest release, semver, APK/SHA256SUMS selection and SHA-256 verification |
 | Update channel | GitHub latest release (`artur282/fin`) | APK + SHA256SUMS; release APK signed with the stable keystore; installer prompt; unknown-sources; no on-device E2E |
@@ -38,8 +38,10 @@ and its instrumented tests are part of it).
 
 The Android client now works with no server: first run creates a token-free local
 profile, seeds a `Cash` account and seven categories, and reads Home/Reports from
-Room with the server's report rules. A local profile can connect to an empty
-server; the outbox is pushed before the bootstrap and a push conflict stops
+Room with the server's report rules. A local profile can export a versioned JSON
+backup and restore it atomically; the restore clears the outbox, cursor and
+conflicts and re-enqueues one create per row. A local profile can connect to an
+empty server; the outbox is pushed before the bootstrap and a push conflict stops
 before the mirror changes. Server mode keeps Room, the outbox, WorkManager sync
 and the pending/conflict states. A physical device is the only remaining
 verification.
@@ -65,9 +67,10 @@ SyncEngine tests, not exercised on the emulator.
 | Local store | 18 tests | SQLite six-entity mirror, outbox coalescing and pull apply; `cargo test --lib` |
 | Sync engine | 30 tests | bootstrap, push/conflict drain, pull pagination, loop guards, failure atomicity; fake `SyncApi` |
 | HTTP client | included above | `/v1/sync/*` against a std TcpListener mock; 401 and malformed bodies |
-| Commands | 59 tests | status/get/paged list/conflicts/resolve/sync/profile/init/login/server-empty/upload/use-server + optimistic create/update/delete and coalescing; `cargo test` bin |
-| Rust tests | 135 total | 76 lib + 59 bin; 1 ignored network test |
-| Local-first data layer | local profile, seeded ledger, local balances/report/budget status, paged mirror reads, connect/upload and session fallback | web + Rust tests; `npm run test` and `cargo test` |
+| Commands | 63 tests | status/get/paged list/conflicts/resolve/sync/profile/init/login/server-empty/upload/use-server + optimistic create/update/delete and coalescing; `cargo test` bin |
+| Local backup | 13 lib + 4 bin tests | versioned JSON export, validation, atomic restore, outbox/cursor reset; `cargo test` |
+| Rust tests | 152 total | 89 lib + 63 bin; 1 ignored network test |
+| Local-first data layer | local profile, seeded ledger, local balances/report/budget status, paged mirror reads, local backup/restore, connect/upload and session fallback | web + Rust tests; `npm run test` and `cargo test` |
 | Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS + Ed25519 signature verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; network E2E test against the published release |
 
 This is a shell: it loads the existing `apps/fin-web` build (or a self-hosted
