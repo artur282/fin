@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Production image for the Fin API: Python 3.12, uv-managed virtualenv, non-root.
-FROM python:3.12-slim
+FROM python:3.15-slim
 
 # Install uv from its official image instead of polluting the system interpreter.
 COPY --from=ghcr.io/astral-sh/uv:0.13.2 /uv /uvx /bin/
