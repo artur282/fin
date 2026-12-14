@@ -29,7 +29,7 @@ and its instrumented tests are part of it).
 | JVM tests | 34 passed (SyncEngine 8, LocalStore 10, SyncWorker 3, FinApiClient 2, Money 7, BaseUrl 4) | `./gradlew :app:testDebugUnitTest` |
 | Instrumented tests | 2 passed | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | Updater | 17 new JVM tests | GitHub latest release, semver, APK/SHA256SUMS selection and SHA-256 verification |
-| Update channel | GitHub latest release (`artur282/fin`) | APK + SHA256SUMS; installer prompt; same signing key and unknown-sources; no on-device E2E |
+| Update channel | GitHub latest release (`artur282/fin`) | APK + SHA256SUMS; release APK signed with the stable keystore; installer prompt; unknown-sources; no on-device E2E |
 | SDK | compileSdk 37 / target 37 / min 26 | `aapt dump badging` |
 | Libraries | Room 2.8.5, KSP 2.3.15, WorkManager 2.11.2 | `gradle/libs.versions.toml` |
 | Room | v2; schemas 1.json 22,196 B / 2.json 22,347 B; `lastError` persisted | `app/schemas/`; `MIGRATION_1_2` |
@@ -63,15 +63,42 @@ SyncEngine tests, not exercised on the emulator.
 | HTTP client | included above | `/v1/sync/*` against a std TcpListener mock; 401 and malformed bodies |
 | Commands | 29 tests | status/list/conflicts/resolve/sync + optimistic create/update/delete and coalescing; `cargo test` bin |
 | Rust tests | 102 total | 56 lib + 46 bin |
-| Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; not signed; happy path not E2E |
+| Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS + Ed25519 signature verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; network E2E test against the published release |
 
-This is a shell: it loads the existing `apps/fin-web` build in a native window
-and checks GitHub releases on startup when running as an AppImage. The happy
-download -> verify -> rename path was not exercised end to end, and updates are
-checksum-verified but unsigned. API wiring (`VITE_API_URL` + CORS), the offline
-SQLite outbox and the conflict UI are pending for the rest of #15. The release
-workflow builds the AppImage and `SHA256SUMS` on `v*` tags; the CI desktop job
+This is a shell: it loads the existing `apps/fin-web` build (or a self-hosted
+origin through `FIN_DESKTOP_WEB_URL`) in a native window and checks GitHub
+releases on startup when running as an AppImage. Updates are signature- and
+checksum-verified; the network E2E test downloads the published release and
+verifies both. The native SQLite mirror, outbox, sync engine, conflict store,
+command layer and optimistic offline writes are implemented; the conflict UI and
+the web build's offline wiring are pending for the rest of #27. The release
+workflow builds, signs and verifies the AppImage on `v*` tags; the CI desktop job
 installs WebKitGTK dev packages and runs `npm run build:no-bundle`.
+
+## Release v0.1.2
+
+Tag `v0.1.2` (commit `1bb0bf3`) on 2026-12-14; release workflow 49256665788
+succeeded.
+
+| Asset | Size |
+|---|---|
+| `Fin_0.1.2_amd64.AppImage` | 82,242,040 B |
+| `fin-android.apk` | 11,818,470 B |
+| `py_core-0.1.2-py3-none-any.whl` | 26,636 B |
+| `py_core-0.1.2.tar.gz` | 23,205 B |
+| `SHA256SUMS` / `SHA256SUMS.sig` | 357 / 129 B |
+
+Verified by the user's local machine after download: the Ed25519 signature over
+the merged `SHA256SUMS` passes with the committed public key, `sha256sum -c`
+accepts every asset, `apksigner` reports the stable certificate (SHA-256
+`d78ecfd5f1c4d7437f1c240b314eaf47aa518dbca4d8dc3fc44a259620bb513c`), and the
+ignored network test `the_published_release_passes_signature_and_checksum_verification`
+downloads the release and verifies signature and checksum through the updater
+code (6.4 s).
+
+The v0.1.1 tag was deleted before publication completed verification: the
+AppImage carried the old `tauri.conf.json` version and the signature covered the
+desktop checksum file instead of the published merge; v0.1.2 fixes both.
 
 ## Local Compose deployment
 

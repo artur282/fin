@@ -229,7 +229,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 ## CI and releases
 
 - Every push and pull request to `main` runs seven jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests), fin-desktop (Tauri build with WebKitGTK) and workflow-lint.
-- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, writes `SHA256SUMS` and publishes a GitHub release. There is no release yet.
+- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, the Ed25519-signed AppImage and the keystore-signed Android APK, merges `SHA256SUMS`, signs the merged file and publishes a GitHub release. Latest: `v0.1.2`.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
 ## Security and privacy
