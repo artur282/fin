@@ -1,6 +1,6 @@
 # Build the static bundle with Node 24, then serve it with nginx.
 # Build context is the repository root (see deploy/fin/docker-compose.yml).
-FROM node:24-alpine AS build
+FROM node:26-alpine AS build
 
 WORKDIR /app
 
