@@ -365,6 +365,69 @@ class LocalBackupRepositoryTest {
         assertEquals(before, snapshot())
     }
 
+
+    // --- encrypted backups (S1) ------------------------------------------
+
+    @Test
+    fun exportWithAPassphraseWritesAV2EnvelopeAndRestoresIt() = runTest {
+        seedDeviceLedger()
+        val passphrase = "correct horse battery staple"
+
+        val exported = repository.export(passphrase) as BackupExport.Exported
+        assertEquals("fin-backup-2026-12-14.json", exported.fileName)
+        val root = Json.parseToJsonElement(exported.document).jsonObject
+        assertEquals(
+            listOf("kind", "schema_version", "encryption", "ciphertext"),
+            root.keys.toList(),
+        )
+        assertEquals("2", root.string("schema_version"))
+        assertFalse(exported.document.contains("\"accounts\""))
+        assertTrue(repository.inspect(exported.document.toByteArray()) is BackupInspection.Invalid)
+
+        val inspected = repository.inspect(exported.document.toByteArray(), passphrase)
+        val ledger = (inspected as BackupInspection.Ready).ledger
+        assertTrue(ledger.encrypted)
+        assertEquals(exported.counts, ledger.counts)
+        assertEquals(BackupRestore.Restored, repository.restore(ledger))
+        assertEquals(exported.counts, (repository.export() as BackupExport.Exported).counts)
+    }
+
+    @Test
+    fun aWrongPassphraseNeverTouchesTheLedger() = runTest {
+        seedDeviceLedger()
+        val before = snapshot()
+        val exported = repository.export("right") as BackupExport.Exported
+
+        val inspected = repository.inspect(exported.document.toByteArray(), "wrong")
+
+        assertTrue(inspected is BackupInspection.WrongPassphrase)
+        assertTrue(
+            (inspected as BackupInspection.WrongPassphrase).message
+                .contains("passphrase", ignoreCase = true),
+        )
+        assertEquals(before, snapshot())
+    }
+
+    @Test
+    fun aV1PlaintextBackupStillImportsWithAPassphraseField() = runTest {
+        val inspected = repository.inspect(RICH_BACKUP.toByteArray(), "unused")
+
+        val ledger = (inspected as BackupInspection.Ready).ledger
+        assertFalse(ledger.encrypted)
+        assertEquals("USD", ledger.baseCurrency)
+    }
+
+    @Test
+    fun aServerProfileCannotExportAnEncryptedBackup() = runTest {
+        seedDeviceLedger()
+        profiles.local = null
+        profiles.session = true
+
+        val exported = repository.export("passphrase") as BackupExport.Refused
+
+        assertTrue(exported.message, exported.message.contains("server", ignoreCase = true))
+    }
+
     // --- PRESERVE: existing LocalStore behavior ---------------------------
 
     @Test

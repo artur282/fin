@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import com.artur282.fin.data.local.LocalBackupFormat
 import java.io.IOException
@@ -17,13 +18,17 @@ import java.io.IOException
  * caps the read at 10 MiB before parsing.
  */
 @Composable
-fun rememberBackupExportAction(backup: BackupViewModel?): () -> Unit {
+fun rememberBackupExportAction(
+    backup: BackupViewModel?,
+    passphrase: String = "",
+): () -> Unit {
     val context = LocalContext.current
+    val currentPassphrase = rememberUpdatedState(passphrase)
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument(LocalBackupFormat.OFFERED_MIME_TYPE),
     ) { uri ->
         if (uri == null || backup == null) return@rememberLauncherForActivityResult
-        backup.export {
+        backup.export(currentPassphrase.value) {
             context.contentResolver.openOutputStream(uri, "wt")
                 ?: throw IOException(BackupViewModel.EXPORT_FAILED)
         }
@@ -42,13 +47,17 @@ fun rememberBackupExportAction(backup: BackupViewModel?): () -> Unit {
 }
 
 @Composable
-fun rememberBackupRestoreAction(backup: BackupViewModel?): () -> Unit {
+fun rememberBackupRestoreAction(
+    backup: BackupViewModel?,
+    passphrase: String = "",
+): () -> Unit {
     val context = LocalContext.current
+    val currentPassphrase = rememberUpdatedState(passphrase)
     val launcher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri ->
         if (uri == null || backup == null) return@rememberLauncherForActivityResult
-        backup.inspect {
+        backup.inspect(currentPassphrase.value) {
             context.contentResolver.openInputStream(uri)
                 ?: throw IOException(BackupViewModel.READ_FAILED)
         }

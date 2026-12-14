@@ -6,6 +6,7 @@ import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
+import java.security.GeneralSecurityException
 import java.time.LocalDate
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
@@ -28,6 +29,8 @@ internal object LocalBackupParser {
 
     private class Rejected(message: String) : Exception(message)
 
+    private class WrongPassphrase : Exception(LocalBackupEncryption.WRONG_PASSPHRASE)
+
     private val CURRENCY = Regex("[A-Z]{3}")
     private val ACCOUNT_TYPES = setOf(
         "checking",
@@ -42,13 +45,108 @@ internal object LocalBackupParser {
     private val SUBSCRIPTION_STATUSES = setOf("detected", "confirmed", "ignored", "cancelled")
     private val BUDGET_PERIODS = setOf("month", "quarter", "year")
 
-    fun parse(bytes: ByteArray): BackupInspection = try {
-        BackupInspection.Ready(read(decode(bytes)))
+    fun parse(bytes: ByteArray, passphrase: String? = null): BackupInspection = try {
+        val root = decode(bytes)
+        if (isEncryptedEnvelope(root)) {
+            val plaintext = decryptEnvelope(root, passphrase)
+            if (plaintext.size > LocalBackupFormat.MAX_BYTES) {
+                throw Rejected(LocalBackupFormat.tooLarge())
+            }
+            BackupInspection.Ready(read(decode(plaintext), encrypted = true))
+        } else {
+            BackupInspection.Ready(read(root, encrypted = false))
+        }
     } catch (e: Rejected) {
         BackupInspection.Invalid(e.message ?: NOT_A_BACKUP)
+    } catch (e: WrongPassphrase) {
+        BackupInspection.WrongPassphrase(e.message ?: LocalBackupEncryption.WRONG_PASSPHRASE)
     }
 
     // --- envelope ---------------------------------------------------------
+
+    private fun isEncryptedEnvelope(root: JsonObject): Boolean {
+        val version = (root["schema_version"] as? JsonPrimitive)
+            ?.takeIf { !it.isString }
+            ?.longOrNull
+        return version == LocalBackupEncryption.ENVELOPE_SCHEMA_VERSION.toLong() ||
+            root.containsKey("encryption") ||
+            root.containsKey("ciphertext")
+    }
+
+    private fun decryptEnvelope(root: JsonObject, passphrase: String?): ByteArray {
+        if (requireString(root, "", "kind") != LocalBackupFormat.KIND) {
+            throw Rejected("kind must be \"${LocalBackupFormat.KIND}\"")
+        }
+        val schemaVersion = requireLong(root, "", "schema_version")
+        if (schemaVersion != LocalBackupEncryption.ENVELOPE_SCHEMA_VERSION.toLong()) {
+            throw Rejected(
+                "schema_version must be ${LocalBackupEncryption.ENVELOPE_SCHEMA_VERSION}; " +
+                    "this file is version $schemaVersion",
+            )
+        }
+        val encryption = root["encryption"] as? JsonObject
+            ?: throw Rejected(
+                if (root.containsKey("encryption")) {
+                    "encryption must be an object"
+                } else {
+                    "schema_version 2 requires an encryption object"
+                },
+            )
+        if (requireString(encryption, "encryption", "alg") != LocalBackupEncryption.ALG) {
+            throw Rejected(
+                "encryption.alg must be \"${LocalBackupEncryption.ALG}\"",
+            )
+        }
+        if (requireString(encryption, "encryption", "kdf") != LocalBackupEncryption.KDF) {
+            throw Rejected(
+                "encryption.kdf must be \"${LocalBackupEncryption.KDF}\"",
+            )
+        }
+        val iterations = requireLong(encryption, "encryption", "iterations")
+        if (iterations != LocalBackupEncryption.ITERATIONS.toLong()) {
+            throw Rejected(
+                "encryption.iterations must be ${LocalBackupEncryption.ITERATIONS}",
+            )
+        }
+        val salt = decodeBase64(
+            requireString(encryption, "encryption", "salt"),
+            "encryption.salt",
+        )
+        if (salt.size != LocalBackupEncryption.SALT_BYTES) {
+            throw Rejected(
+                "encryption.salt must be ${LocalBackupEncryption.SALT_BYTES} bytes " +
+                    "of standard base64",
+            )
+        }
+        val nonce = decodeBase64(
+            requireString(encryption, "encryption", "nonce"),
+            "encryption.nonce",
+        )
+        if (nonce.size != LocalBackupEncryption.NONCE_BYTES) {
+            throw Rejected(
+                "encryption.nonce must be ${LocalBackupEncryption.NONCE_BYTES} bytes " +
+                    "of standard base64",
+            )
+        }
+        val ciphertext = decodeBase64(
+            requireString(root, "", "ciphertext"),
+            "ciphertext",
+        )
+        if (ciphertext.isEmpty()) throw Rejected("ciphertext must not be empty")
+        if (passphrase.isNullOrEmpty()) throw Rejected(ENCRYPTED_NEEDS_PASSPHRASE)
+
+        return try {
+            LocalBackupEncryption.decrypt(salt, nonce, ciphertext, passphrase)
+        } catch (e: LocalBackupEncryption.WrongPassphrase) {
+            throw WrongPassphrase()
+        } catch (e: GeneralSecurityException) {
+            throw Rejected(DECRYPT_FAILED)
+        }
+    }
+
+    private fun decodeBase64(value: String, path: String): ByteArray =
+        LocalBackupEncryption.decodeBase64(value)
+            ?: throw Rejected("$path must be standard base64")
 
     private fun decode(bytes: ByteArray): JsonObject {
         val element = try {
@@ -59,7 +157,7 @@ internal object LocalBackupParser {
         return element as? JsonObject ?: throw Rejected(NOT_A_BACKUP)
     }
 
-    private fun read(root: JsonObject): BackupLedger {
+    private fun read(root: JsonObject, encrypted: Boolean): BackupLedger {
         // A server /v1/export carries a user object and no profile (S3).
         if (root.containsKey("user")) throw Rejected(SERVER_EXPORT)
         if (requireString(root, "", "app") != LocalBackupFormat.APP) {
@@ -137,6 +235,7 @@ internal object LocalBackupParser {
             subscriptions = subscriptions.map { it.second },
             budgets = budgets.map { it.second },
             goals = goals.map { it.second },
+            encrypted = encrypted,
         )
     }
 
@@ -421,4 +520,7 @@ internal object LocalBackupParser {
     private const val NOT_A_BACKUP = "The file is not a Fin backup"
     private const val SERVER_EXPORT =
         "This file is a server export, not a local backup. Use the server export instead."
+    private const val ENCRYPTED_NEEDS_PASSPHRASE =
+        "This backup is encrypted. Enter its passphrase to restore it."
+    private const val DECRYPT_FAILED = "The backup could not be decrypted"
 }

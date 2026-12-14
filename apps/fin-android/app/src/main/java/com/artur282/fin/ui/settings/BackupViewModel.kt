@@ -28,6 +28,8 @@ data class BackupPreview(
     val counts: BackupCounts,
     val exportedAt: String,
     val appVersion: String,
+    /** True when the inspected file was a v2 encrypted envelope. */
+    val encrypted: Boolean = false,
 )
 
 data class BackupUiState(
@@ -55,13 +57,14 @@ class BackupViewModel(private val repository: LocalBackupRepository) : ViewModel
 
     fun suggestedFileName(): String = repository.suggestedFileName()
 
-    fun export(open: suspend () -> OutputStream) {
+    fun export(passphrase: String = "", open: suspend () -> OutputStream) {
         if (_state.value.busy) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, notice = null, error = null) }
+            val encrypted = passphrase.isNotEmpty()
             val outcome = try {
                 withContext(Dispatchers.IO) {
-                    when (val exported = repository.export()) {
+                    when (val exported = repository.export(passphrase)) {
                         is BackupExport.Exported -> {
                             open().use { stream ->
                                 stream.write(exported.document.toByteArray(Charsets.UTF_8))
@@ -80,8 +83,13 @@ class BackupViewModel(private val repository: LocalBackupRepository) : ViewModel
                 when (outcome) {
                     is BackupExport.Exported -> it.copy(
                         busy = false,
-                        notice = "Backup written: ${outcome.counts.summary()}. " +
-                            "The file is plaintext; keep it somewhere safe.",
+                        notice = if (encrypted) {
+                            "Backup written: ${outcome.counts.summary()}. The file is " +
+                                "encrypted; if you lose the passphrase it cannot be recovered."
+                        } else {
+                            "Backup written: ${outcome.counts.summary()}. " +
+                                "The file is plaintext; keep it somewhere safe."
+                        },
                     )
                     is BackupExport.Refused -> it.copy(busy = false, error = outcome.message)
                 }
@@ -89,12 +97,12 @@ class BackupViewModel(private val repository: LocalBackupRepository) : ViewModel
         }
     }
 
-    fun inspect(open: suspend () -> InputStream) {
+    fun inspect(passphrase: String = "", open: suspend () -> InputStream) {
         if (_state.value.busy) return
         viewModelScope.launch {
             _state.update { it.copy(busy = true, notice = null, error = null, preview = null) }
             val inspection = try {
-                withContext(Dispatchers.IO) { repository.inspect(open()) }
+                withContext(Dispatchers.IO) { repository.inspect(open(), passphrase) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -110,11 +118,16 @@ class BackupViewModel(private val repository: LocalBackupRepository) : ViewModel
                                 counts = inspection.ledger.counts,
                                 exportedAt = inspection.ledger.exportedAt,
                                 appVersion = inspection.ledger.appVersion,
+                                encrypted = inspection.ledger.encrypted,
                             ),
                         )
                     }
                 }
                 is BackupInspection.Invalid -> {
+                    pending = null
+                    _state.update { it.copy(busy = false, error = inspection.message) }
+                }
+                is BackupInspection.WrongPassphrase -> {
                     pending = null
                     _state.update { it.copy(busy = false, error = inspection.message) }
                 }

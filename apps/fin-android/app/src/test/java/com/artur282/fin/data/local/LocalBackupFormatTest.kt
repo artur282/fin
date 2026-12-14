@@ -2,10 +2,15 @@ package com.artur282.fin.data.local
 
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
+import java.util.Base64
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -226,7 +231,188 @@ class LocalBackupFormatTest {
         assertFalse(parsed is BackupInspection.Invalid)
     }
 
+
+    // --- encrypted envelope (S1) -----------------------------------------
+
+    @Test
+    fun anEncryptedDocumentRoundTripsWithItsPassphrase() {
+        val passphrase = "correct horse battery staple"
+        val encrypted = encrypt(document(), passphrase)
+
+        val parsed = LocalBackupFormat.parse(encrypted, passphrase)
+
+        val ledger = (parsed as BackupInspection.Ready).ledger
+        assertEquals(BackupCounts(1, 1, 1, 1, 1, 1), ledger.counts)
+        assertEquals("EUR", ledger.baseCurrency)
+        assertTrue(ledger.encrypted)
+        val encoded = encrypted.toString(Charsets.UTF_8)
+        assertFalse(encoded.contains("\"accounts\""))
+        assertFalse(encoded.contains("\"profile\""))
+    }
+
+    @Test
+    fun theEncryptedEnvelopeHasThePortableHeader() {
+        val encrypted = encrypt(document(), "passphrase")
+        val root = Json.parseToJsonElement(encrypted.toString(Charsets.UTF_8)).jsonObject
+
+        assertEquals(
+            listOf("kind", "schema_version", "encryption", "ciphertext"),
+            root.keys.toList(),
+        )
+        assertEquals("fin-local-backup", root.getValue("kind").jsonPrimitive.content)
+        assertEquals("2", root.getValue("schema_version").jsonPrimitive.content)
+        val header = root.getValue("encryption").jsonObject
+        assertEquals(
+            listOf("alg", "kdf", "iterations", "salt", "nonce"),
+            header.keys.toList(),
+        )
+        assertEquals("AES-256-GCM", header.getValue("alg").jsonPrimitive.content)
+        assertEquals("PBKDF2-HMAC-SHA256", header.getValue("kdf").jsonPrimitive.content)
+        assertEquals("600000", header.getValue("iterations").jsonPrimitive.content)
+        assertEquals(
+            16,
+            Base64.getDecoder().decode(header.getValue("salt").jsonPrimitive.content).size,
+        )
+        assertEquals(
+            12,
+            Base64.getDecoder().decode(header.getValue("nonce").jsonPrimitive.content).size,
+        )
+        assertTrue(root.getValue("ciphertext").jsonPrimitive.content.isNotEmpty())
+    }
+
+    @Test
+    fun aWrongPassphraseIsATypedRefusal() {
+        val encrypted = encrypt(document(), "right")
+
+        val parsed = LocalBackupFormat.parse(encrypted, "wrong")
+
+        assertTrue("expected WrongPassphrase, got $parsed", parsed is BackupInspection.WrongPassphrase)
+        val message = (parsed as BackupInspection.WrongPassphrase).message
+        assertTrue(message, message.contains("passphrase", ignoreCase = true))
+    }
+
+    @Test
+    fun anEncryptedDocumentRequiresAPassphrase() {
+        val encrypted = encrypt(document(), "right")
+
+        val parsed = LocalBackupFormat.parse(encrypted)
+
+        assertTrue("expected Invalid, got $parsed", parsed is BackupInspection.Invalid)
+        val message = (parsed as BackupInspection.Invalid).message
+        assertTrue(message, message.contains("passphrase", ignoreCase = true))
+        assertTrue(message, message.contains("encrypted", ignoreCase = true))
+    }
+
+    @Test
+    fun tamperedCiphertextIsATypedRefusal() {
+        val encrypted = encrypt(document(), "right")
+        val root = Json.parseToJsonElement(encrypted.toString(Charsets.UTF_8)).jsonObject
+        val ciphertext = Base64.getDecoder().decode(
+            root.getValue("ciphertext").jsonPrimitive.content,
+        )
+        ciphertext[0] = (ciphertext[0].toInt() xor 0x01).toByte()
+        val tampered = JsonObject(
+            root.toMutableMap().apply {
+                put(
+                    "ciphertext",
+                    JsonPrimitive(Base64.getEncoder().encodeToString(ciphertext)),
+                )
+            },
+        ).toString().toByteArray()
+
+        val parsed = LocalBackupFormat.parse(tampered, "right")
+
+        assertTrue("expected WrongPassphrase, got $parsed", parsed is BackupInspection.WrongPassphrase)
+    }
+
+    @Test
+    fun malformedEncryptedEnvelopesNameTheOffendingField() {
+        val passphrase = "right"
+        val encrypted = encrypt(document(), passphrase)
+        val root = Json.parseToJsonElement(encrypted.toString(Charsets.UTF_8)).jsonObject
+        val header = root.getValue("encryption").jsonObject
+        fun envelope(
+            kind: String = "fin-local-backup",
+            schemaVersion: Long = 2,
+            encryption: JsonObject? = header,
+            ciphertext: String = root.getValue("ciphertext").jsonPrimitive.content,
+        ) = buildJsonObject {
+            put("kind", kind)
+            put("schema_version", schemaVersion)
+            if (encryption != null) put("encryption", encryption)
+            put("ciphertext", ciphertext)
+        }
+
+        fun headerWith(name: String, value: JsonElement): JsonObject =
+            JsonObject(header.toMutableMap().apply { put(name, value) })
+
+        val cases = listOf(
+            "kind" to envelope(kind = "fin-backup"),
+            "schema_version" to envelope(schemaVersion = 3),
+            "schema_version" to envelope(encryption = null),
+            "encryption.alg" to envelope(
+                encryption = headerWith("alg", JsonPrimitive("AES-128-GCM")),
+            ),
+            "encryption.kdf" to envelope(
+                encryption = headerWith("kdf", JsonPrimitive("PBKDF2-HMAC-SHA1")),
+            ),
+            "encryption.iterations" to envelope(
+                encryption = headerWith("iterations", JsonPrimitive(599999)),
+            ),
+            "encryption.salt" to envelope(
+                encryption = headerWith("salt", JsonPrimitive("not base64!!")),
+            ),
+            "encryption.salt" to envelope(
+                encryption = headerWith(
+                    "salt",
+                    JsonPrimitive(Base64.getEncoder().encodeToString(ByteArray(15))),
+                ),
+            ),
+            "encryption.nonce" to envelope(
+                encryption = headerWith(
+                    "nonce",
+                    JsonPrimitive(Base64.getEncoder().encodeToString(ByteArray(11))),
+                ),
+            ),
+            "ciphertext" to envelope(ciphertext = ""),
+            "ciphertext" to envelope(ciphertext = "@@@"),
+        )
+
+        cases.forEach { (expectedPath, doc) ->
+            val parsed = LocalBackupFormat.parse(doc.toString().toByteArray(), passphrase)
+            assertTrue("expected Invalid for $expectedPath, got $parsed", parsed is BackupInspection.Invalid)
+            val message = (parsed as BackupInspection.Invalid).message
+            assertTrue("expects $expectedPath in: $message", message.contains(expectedPath))
+        }
+    }
+
+    @Test
+    fun anOversizedEncryptedFileIsRejectedBeforeDecryption() {
+        val oversized = ByteArray(LocalBackupFormat.MAX_BYTES + 1) { ' '.code.toByte() }
+
+        val parsed = LocalBackupFormat.parse(oversized, "passphrase")
+
+        assertTrue(parsed is BackupInspection.Invalid)
+        assertTrue((parsed as BackupInspection.Invalid).message.contains("10 MiB"))
+    }
+
+    @Test
+    fun aV1PlaintextDocumentStillParsesWhenAPassphraseIsEntered() {
+        val parsed = LocalBackupFormat.parse(
+            document().toString().toByteArray(),
+            "unused",
+        )
+
+        val ledger = (parsed as BackupInspection.Ready).ledger
+        assertFalse(ledger.encrypted)
+        assertEquals(BackupCounts(1, 1, 1, 1, 1, 1), ledger.counts)
+    }
+
     // --- fixtures ---------------------------------------------------------
+
+    private fun encrypt(document: JsonObject, passphrase: String): ByteArray =
+        LocalBackupEncryption.encrypt(document.toString().toByteArray(Charsets.UTF_8), passphrase)
+
 
     private fun parse(document: JsonObject): BackupInspection =
         LocalBackupFormat.parse(document.toString().toByteArray())

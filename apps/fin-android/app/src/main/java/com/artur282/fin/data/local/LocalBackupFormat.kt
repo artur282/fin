@@ -55,6 +55,8 @@ data class BackupLedger(
     val subscriptions: List<SubscriptionEntity> = emptyList(),
     val budgets: List<BudgetEntity> = emptyList(),
     val goals: List<GoalEntity> = emptyList(),
+    /** True when the document was decrypted from a v2 envelope (S1). */
+    val encrypted: Boolean = false,
 ) {
     val counts: BackupCounts
         get() = BackupCounts(
@@ -73,6 +75,9 @@ sealed interface BackupInspection {
 
     /** [message] names the offending path and row; it is shown verbatim. */
     data class Invalid(val message: String) : BackupInspection
+
+    /** AES-GCM rejected the passphrase or the ciphertext was tampered with. */
+    data class WrongPassphrase(val message: String) : BackupInspection
 }
 
 /**
@@ -101,15 +106,19 @@ object LocalBackupFormat {
     fun tooLarge(): String =
         "The file is larger than $MAX_SIZE_LABEL and cannot be restored"
 
-    /** S3: reject before the ledger is touched. */
-    fun parse(bytes: ByteArray): BackupInspection {
+    /**
+     * S3: reject before the ledger is touched. A v2 envelope is decrypted with
+     * [passphrase] and then validated as its inner v1 document; a v1 plaintext
+     * document ignores an unused passphrase.
+     */
+    fun parse(bytes: ByteArray, passphrase: String? = null): BackupInspection {
         if (bytes.size > MAX_BYTES) return BackupInspection.Invalid(tooLarge())
-        return LocalBackupParser.parse(bytes)
+        return LocalBackupParser.parse(bytes, passphrase)
     }
 
-    fun parse(input: InputStream): BackupInspection {
+    fun parse(input: InputStream, passphrase: String? = null): BackupInspection {
         val bytes = readCapped(input) ?: return BackupInspection.Invalid(tooLarge())
-        return parse(bytes)
+        return parse(bytes, passphrase)
     }
 
     /** Reads at most [MAX_BYTES]; null means the stream is over the cap. */

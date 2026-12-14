@@ -132,10 +132,12 @@ platform default policy.
   A server sign-out revokes the device through `POST /v1/auth/logout` when
   reachable, clears the tokens and drops the local ledger; a local sign-out only
   forgets the profile and keeps the Room ledger.
-- **Backup** — a local profile gets a **Backup** card with **Export backup**
-  (system `CreateDocument` picker, `fin-backup-YYYY-MM-DD.json`) and
-  **Restore backup** (`OpenDocument` picker, 10 MiB cap, counts preview and a
-  destructive confirmation). See [Backup and restore](#backup-and-restore).
+- **Backup** — a local profile gets a **Backup** card with optional export and
+  restore passphrase fields, **Export backup** (system `CreateDocument` picker,
+  `fin-backup-YYYY-MM-DD.json`) and **Restore backup** (`OpenDocument` picker,
+  10 MiB cap, counts preview and a destructive confirmation). Without a
+  passphrase the file is plaintext v1; with one it is the portable encrypted v2
+  envelope. See [Backup and restore](#backup-and-restore).
 
 ## Backup and restore
 
@@ -156,6 +158,40 @@ same document.
 }
 ```
 
+With a passphrase, export writes the portable v2 encrypted envelope instead:
+
+```json
+{
+  "kind": "fin-local-backup",
+  "schema_version": 2,
+  "encryption": {
+    "alg": "AES-256-GCM",
+    "kdf": "PBKDF2-HMAC-SHA256",
+    "iterations": 600000,
+    "salt": "<standard base64, 16 random bytes>",
+    "nonce": "<standard base64, 12 random bytes>"
+  },
+  "ciphertext": "<standard base64, AES-256-GCM ciphertext with 16-byte tag>"
+}
+```
+
+- **Encrypted v2.** The key is PBKDF2-HMAC-SHA256 over the UTF-8 passphrase with
+  the 16-byte salt, 600000 iterations and 256 bits. AES-256-GCM uses the
+  12-byte nonce and the UTF-8 constant `fin-local-backup:v2` as additional
+  authenticated data. The ciphertext is the combined ciphertext and 16-byte tag,
+  and its plaintext is the exact v1 JSON document above. The envelope is
+  validated strictly (kind, `schema_version` 2, algorithm, KDF, iterations,
+  salt/nonce lengths and a non-empty ciphertext) before decryption; the inner
+  document then runs the same v1 validator. A wrong passphrase or tampered
+  ciphertext is a typed refusal ("The passphrase is wrong or the backup file is
+  corrupted") and never touches the ledger.
+- **Passphrase safety.** The passphrase is never stored on the device or in the
+  backup. There is no recovery: if you lose the passphrase, the encrypted backup
+  cannot be restored. Leave the passphrase empty for the existing plaintext v1
+  behavior, which still warns that anyone can read the file.
+- **Compatibility and limits.** Restore accepts both v1 plaintext and v2
+  encrypted files; a v1 file ignores an unused passphrase field. Both formats
+  share the 10 MiB cap on input and output and the same atomic replace.
 - **Projection.** Every array uses the server `*Out` shape in snake_case, with
   `id`, the entity fields, `version`, `created_at` and `updated_at`. Each
   array is ordered by `(created_at, id)`. There are no tombstones, no
@@ -184,14 +220,16 @@ same document.
   the card is hidden and both operations return a typed message. The
   **Use server data** confirmation in the connect flow offers **Export backup**
   before it replaces the ledger.
-- **Plaintext.** The file is not encrypted. Anyone who opens it can read the
-  ledger; store it somewhere safe and never commit it.
+- **Plaintext by default.** Without a passphrase the file is not encrypted:
+  anyone who opens it can read the ledger; store it somewhere safe and never
+  commit it.
 
 ## Limits
 
 - **Room is not encrypted.** Tokens stay in `EncryptedSharedPreferences`; the
   ledger relies on the device sandbox (assumption A2 of the milestone). Clearing
-  the app data removes `fin.db` with the outbox.
+  the app data removes `fin.db` with the outbox. Backups are encrypted only
+  when exported with a passphrase.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
 - **Read-only mirrors.** Only transactions and accounts are editable on the
@@ -264,7 +302,7 @@ app/src/main/java/com/artur282/fin/
   data/auth/TokenStore.kt       encrypted token and local-profile storage
   data/auth/ProfileStore.kt     local profile contract
   data/local/                   local profile, seed, Room ledger, connect/upload,
-                                backup format, validator and restore
+                                backup format, validator, encryption and restore
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
   data/db/                      Room entities, DAOs, database, payload mapping
   data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
@@ -274,8 +312,10 @@ app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)
   data/db/LocalStoreTest.kt     Robolectric Room tests
-  data/local/LocalBackupFormatTest.kt      envelope, validation matrix, 10 MiB cap
-  data/local/LocalBackupRepositoryTest.kt  round-trip, atomic replace, outbox reset
+  data/local/LocalBackupEncryptionTest.kt  portable v2 vector, salt/nonce randomness
+  data/local/LocalBackupFormatTest.kt      envelope, validation matrix, encryption, 10 MiB cap
+  data/local/LocalBackupRepositoryTest.kt  round-trip, encryption, atomic replace, outbox reset
+  ui/settings/BackupViewModelTest.kt       passphrase export/restore and typed errors
   data/AccountsRepositoryTest.kt   account validation, coalescing and payload contracts
   data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
   data/sync/SyncWorkerTest.kt   worker result mapping

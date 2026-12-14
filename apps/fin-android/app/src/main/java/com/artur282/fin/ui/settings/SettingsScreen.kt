@@ -80,8 +80,10 @@ fun SettingsScreen(
     } else {
         BackupUiState()
     }
-    val exportBackup = rememberBackupExportAction(backup)
-    val pickBackup = rememberBackupRestoreAction(backup)
+    var exportPassphrase by remember { mutableStateOf("") }
+    var restorePassphrase by remember { mutableStateOf("") }
+    val exportBackup = rememberBackupExportAction(backup, exportPassphrase)
+    val pickBackup = rememberBackupRestoreAction(backup, restorePassphrase)
     val context = LocalContext.current
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
@@ -197,18 +199,44 @@ fun SettingsScreen(
                 }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "A backup is a plaintext JSON file with this ledger. It is not " +
-                        "encrypted: anyone who opens the file can read it. Android and " +
-                        "desktop restore the same file.",
+                    text = "A backup is a JSON file with this ledger. Leave the passphrase " +
+                        "empty for a plaintext v1 file, or set one to encrypt it as v2 " +
+                        "(AES-256-GCM). Android and desktop restore the same file. A lost " +
+                        "passphrase cannot be recovered.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )
                 Spacer(Modifier.height(8.dp))
-                SenalKeyValueRow(label = "Format", value = "fin-local-backup v1")
+                SenalKeyValueRow(label = "Format", value = "fin-local-backup v1 / v2")
                 SenalDivider()
                 SenalKeyValueRow(label = "File", value = backup.suggestedFileName())
                 SenalDivider()
                 SenalKeyValueRow(label = "Size limit", value = "10 MiB")
+                Spacer(Modifier.height(12.dp))
+                SenalTextField(
+                    value = exportPassphrase,
+                    onValueChange = { exportPassphrase = it },
+                    label = "Export passphrase (optional)",
+                    placeholder = "Leave empty for plaintext v1",
+                    isPassword = true,
+                    enabled = !backupState.busy,
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalTextField(
+                    value = restorePassphrase,
+                    onValueChange = { restorePassphrase = it },
+                    label = "Restore passphrase (optional)",
+                    placeholder = "Only for encrypted v2 files",
+                    isPassword = true,
+                    enabled = !backupState.busy,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "The passphrase is not stored. Encrypted backups need it to " +
+                        "restore; if you lose it, the backup cannot be recovered.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
                 Spacer(Modifier.height(12.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -432,8 +460,8 @@ fun SettingsScreen(
             )
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Exported ${preview.exportedAt} with Fin ${preview.appVersion}. The " +
-                    "file is plaintext.",
+                text = "Exported ${preview.exportedAt} with Fin ${preview.appVersion}. " +
+                    (if (preview.encrypted) "The file is encrypted." else "The file is plaintext."),
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )

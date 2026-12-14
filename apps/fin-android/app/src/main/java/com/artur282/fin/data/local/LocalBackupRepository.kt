@@ -64,11 +64,13 @@ class LocalBackupRepository(
     /** `fin-backup-YYYY-MM-DD.json` for the current UTC day. */
     fun suggestedFileName(): String = LocalBackupFormat.fileName(utcDate(now()))
 
-    fun inspect(bytes: ByteArray): BackupInspection = LocalBackupFormat.parse(bytes)
+    fun inspect(bytes: ByteArray, passphrase: String? = null): BackupInspection =
+        LocalBackupFormat.parse(bytes, passphrase)
 
-    fun inspect(input: InputStream): BackupInspection = input.use { LocalBackupFormat.parse(it) }
+    fun inspect(input: InputStream, passphrase: String? = null): BackupInspection =
+        input.use { LocalBackupFormat.parse(it, passphrase) }
 
-    suspend fun export(): BackupExport {
+    suspend fun export(passphrase: String? = null): BackupExport {
         val profile = profiles.localProfile()
             ?: return BackupExport.Refused(SERVER_PROFILE)
         val instant = now()
@@ -83,12 +85,22 @@ class LocalBackupRepository(
             budgets = store.allBudgets().backupOrder({ it.createdAt }, { it.id }),
             goals = store.allGoals().backupOrder({ it.createdAt }, { it.id }),
         )
-        val document = LocalBackupFormat.encode(ledger, profile.profileId)
+        val plaintext = LocalBackupFormat.encode(ledger, profile.profileId)
+        val plaintextBytes = plaintext.toByteArray(Charsets.UTF_8)
+        val tooLarge = "The backup would be larger than ${LocalBackupFormat.MAX_SIZE_LABEL}; " +
+            "remove some rows and export again"
+        if (plaintextBytes.size > LocalBackupFormat.MAX_BYTES) {
+            return BackupExport.Refused(tooLarge)
+        }
+        val passphraseValue = passphrase.orEmpty()
+        val document = if (passphraseValue.isEmpty()) {
+            plaintext
+        } else {
+            LocalBackupEncryption.encrypt(plaintextBytes, passphraseValue)
+                .toString(Charsets.UTF_8)
+        }
         if (document.toByteArray(Charsets.UTF_8).size > LocalBackupFormat.MAX_BYTES) {
-            return BackupExport.Refused(
-                "The backup would be larger than ${LocalBackupFormat.MAX_SIZE_LABEL}; " +
-                    "remove some rows and export again",
-            )
+            return BackupExport.Refused(tooLarge)
         }
         return BackupExport.Exported(
             fileName = LocalBackupFormat.fileName(utcDate(instant)),
