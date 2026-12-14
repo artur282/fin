@@ -108,7 +108,7 @@ Tests use an injected `httpx.MockTransport`; they never call a live provider.
 
 - Streaming is exposed as a provider interface default that yields the complete answer; real SSE streaming is a later adapter milestone.
 - The built-in model catalog is a starting point, not a live registry. Unknown models can be configured and are allowed.
-- The package is vendored in Fin and RentaSegura during the bootstrap. It will be published as a versioned package when the first product milestone lands.
+- The package lives in Fin and is reused by future Python products. It will be published as a versioned package when a second product needs it.
 
 ## License
 

@@ -1,8 +1,8 @@
 # Shared platform — AI providers, MCP, CLI and engineering conventions
 
-**Status:** plan. No implementation code yet.
-**Applies to:** RentaSegura, Fin and Aurea Studio.
-**Goal:** one coherent platform story, three independent products.
+**Status:** shared conventions are in use in `artur282/fin`; Aurea Studio is planned.
+**Applies to:** Fin and Aurea Studio.
+**Goal:** one coherent platform story, two independent products.
 
 ---
 
@@ -10,7 +10,7 @@
 
 1. **Real problem first.** Every feature answers a user pain; technology is the means.
 2. **Deterministic core, optional AI.** The product works without an API key. AI adds extraction, explanation, categorization, OCR or summaries.
-3. **Local-first where it matters.** Fin clients keep a local database and an outbox; Aurea Studio is local-only; RentaSegura keeps no listing by default.
+3. **Local-first where it matters.** Fin clients keep a local database and an outbox; Aurea Studio is local-only.
 4. **Bring your own key.** No provider is bundled, no paid API is required, no key is ever committed.
 5. **Evidence over claims.** A number is published only when measured; the README shows the demo path.
 6. **One command to run.** Docker Compose for server products; `cargo run` for Aurea Studio; seeded demo data.
@@ -25,9 +25,6 @@ Recommended implementation repository: `artur282/portfolio-2027` (monorepo). Eac
 ```
 portfolio-2027/
   apps/
-    rentasegura-api/          # FastAPI
-    rentasegura-web/          # React + Vite
-    rentasegura-extension/    # WXT + React (Chrome MV3)
     fin-api/                  # FastAPI + sync + AI gateway + MCP
     fin-web/                  # React + Vite PWA
     fin-desktop/              # Tauri 2 + React + Rust sync
@@ -40,7 +37,6 @@ portfolio-2027/
     mcp-kit/                  # Rust: MCP helpers
   deploy/
     fin/                      # docker-compose.yml, Caddyfile, backup
-    rentasegura/              # optional compose
   docs/
     plans/                    # these documents
     decisions/                # ADRs
@@ -138,7 +134,6 @@ Supported in v1:
 | Product | Storage | Notes |
 |---|---|---|
 | Fin | Encrypted vault in PostgreSQL | Per-user; AES-GCM with a master key from `FIN_MASTER_KEY`; decrypted per request |
-| RentaSegura | Client session only | No account; key held in browser/extension session storage; sent per request; never persisted server-side |
 | Aurea Studio | OS keyring | libsecret/Secret Service, macOS Keychain, Windows Credential Manager |
 
 Rules:
@@ -151,7 +146,7 @@ Rules:
 
 ### 4.4 Gateway and adapters
 
-- **Fin/RentaSegura:** the API exposes the AI gateway. Clients never talk to providers directly (except local models if explicitly configured).
+- **Fin:** the API exposes the AI gateway. Clients never talk to providers directly (except local models if explicitly configured).
 - **Aurea Studio:** the Rust app uses the provider adapters locally; no server.
 - Adapters normalize chat, streaming, tools, vision and embeddings; provider-specific quirks live in the adapter.
 - Per-task configuration: `extract`, `explain`, `categorize`, `ask`, `ocr`, `summarize`. Each task has a preferred model, fallback chain and token budget.
@@ -194,14 +189,13 @@ Rules:
 
 - Optional `app mcp connect <server>` with an allow-list of tools.
 - The client redacts secrets and paths from logs; it never auto-approves a write tool.
-- One demo per app uses an external MCP server: RentaSegura can use a browser MCP, Fin a filesystem MCP, Aurea Studio a filesystem MCP.
+- One demo per app uses an external MCP server: Fin a filesystem MCP, Aurea Studio a filesystem MCP.
 
 ### 5.3 Tool catalog (summary)
 
 | App | Read tools | Write tools |
 |---|---|---|
 | Fin | `list_accounts`, `query_transactions`, `list_subscriptions`, `budget_status`, `forecast_cashflow` | `categorize_transaction`, `add_transaction` |
-| RentaSegura | `analyze_listing`, `price_check`, `image_reuse`, `get_checklist`, `explain_risk` | none in v1 |
 | Aurea Studio | `list_books`, `list_voices`, `job_status` | `convert_book`, `export_to_device` |
 
 ---

@@ -41,7 +41,7 @@ Never reuse a tag. A tag is not a release until the `publish` job succeeds.
 
 ## Shared core
 
-`packages/py-core` is the shared platform core. It is vendored identically in Fin and RentaSegura. Any change must be mirrored in both repositories and kept byte-identical. Do not import product-specific code into the core.
+`packages/py-core` is the shared platform core. It lives in Fin and is reused by future Python products when needed. Do not import product-specific code into the core.
 
 ## Fast iteration
 
