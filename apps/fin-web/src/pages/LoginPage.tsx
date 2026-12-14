@@ -28,7 +28,7 @@ export function LoginPage() {
     setSubmitting(true);
     try {
       const result = await api.login({ email: email.trim(), password });
-      signIn(result.user);
+      await signIn(result.user);
       navigate(from, { replace: true });
     } catch (caught) {
       setError(describeError(caught));

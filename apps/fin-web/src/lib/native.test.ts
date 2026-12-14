@@ -7,11 +7,18 @@ import {
   nativeCreate,
   nativeDelete,
   nativeErrorMessage,
+  nativeInit,
   nativeList,
+  nativeLogin,
+  nativeProfile,
   nativeResolveConflict,
+  nativeServerEmpty,
+  nativeSetBaseCurrency,
   nativeStatus,
   nativeSync,
   nativeUpdate,
+  nativeUpload,
+  nativeUseServer,
   type TauriGlobal,
 } from "./native";
 
@@ -78,13 +85,25 @@ describe("native bridge", () => {
     expect(invoke).toHaveBeenCalledWith("local_status");
   });
 
-  it("lists one entity's rows with the entity argument", async () => {
+  it("lists one page of an entity's rows with the entity, limit and offset", async () => {
     const invoke = installBridge("core");
     const rows = [{ id: "a-1", name: "Everyday" }];
     invoke.mockResolvedValue(rows);
 
-    await expect(nativeList("account")).resolves.toEqual(rows);
-    expect(invoke).toHaveBeenCalledWith("local_list", { entity: "account" });
+    await expect(nativeList("account", 500)).resolves.toEqual(rows);
+    expect(invoke).toHaveBeenCalledWith("local_list", {
+      entity: "account",
+      limit: 500,
+      offset: 0,
+    });
+
+    invoke.mockResolvedValue([]);
+    await expect(nativeList("transaction", 500, 1_000)).resolves.toEqual([]);
+    expect(invoke).toHaveBeenLastCalledWith("local_list", {
+      entity: "transaction",
+      limit: 500,
+      offset: 1_000,
+    });
   });
 
   it("creates, updates and deletes through the write commands with camelCase arguments", async () => {
@@ -179,7 +198,7 @@ describe("native bridge", () => {
 
   it("rejects every wrapper with the same message when no bridge exists", async () => {
     await expect(nativeStatus()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
-    await expect(nativeList("account")).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+    await expect(nativeList("account", 500)).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
     await expect(nativeConflicts()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
     await expect(nativeSync("http://127.0.0.1:8000", "token-1")).rejects.toThrow(
       NATIVE_UNAVAILABLE_MESSAGE,
@@ -198,4 +217,122 @@ describe("native bridge", () => {
     );
     expect(nativeErrorMessage("")).toBe("The desktop command failed. Try again.");
   });
-});
+
+  it("reads the device profile and maps it to camelCase", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      mode: "local",
+      profile_id: "0194f0a0-0000-7000-8000-0000000000cc",
+      base_currency: "EUR",
+      created_at: "2026-12-14T09:00:00.000Z",
+    });
+
+    await expect(nativeProfile()).resolves.toEqual({
+      mode: "local",
+      profileId: "0194f0a0-0000-7000-8000-0000000000cc",
+      baseCurrency: "EUR",
+      createdAt: "2026-12-14T09:00:00.000Z",
+    });
+    expect(invoke).toHaveBeenCalledWith("local_profile");
+
+    invoke.mockResolvedValue(null);
+    await expect(nativeProfile()).resolves.toBeNull();
+  });
+
+  it("initializes the local profile and stores the base currency", async () => {
+    const invoke = installBridge("core");
+    const profile = {
+      mode: "local",
+      profile_id: "p-1",
+      base_currency: "EUR",
+      created_at: "2026-12-14T09:00:00.000Z",
+    };
+    invoke.mockResolvedValue(profile);
+
+    await expect(nativeInit()).resolves.toEqual({
+      mode: "local",
+      profileId: "p-1",
+      baseCurrency: "EUR",
+      createdAt: "2026-12-14T09:00:00.000Z",
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_init");
+
+    invoke.mockResolvedValue({ ...profile, base_currency: "USD" });
+    await expect(nativeSetBaseCurrency("USD")).resolves.toMatchObject({
+      baseCurrency: "USD",
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_set_base_currency", {
+      currency: "USD",
+    });
+  });
+
+  it("logs in with the credentials and never keeps them", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      user: {
+        id: "user-1",
+        email: "demo@example.com",
+        base_currency: "EUR",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      tokens: {
+        access_token: "token-1",
+        refresh_token: "refresh-1",
+        token_type: "bearer",
+        expires_in: 900,
+      },
+    });
+
+    const login = await nativeLogin("https://fin.example.test", "demo@example.com", "secret");
+    expect(login.user.email).toBe("demo@example.com");
+    expect(login.tokens.access_token).toBe("token-1");
+    expect(invoke).toHaveBeenCalledWith("local_login", {
+      baseUrl: "https://fin.example.test",
+      email: "demo@example.com",
+      password: "secret",
+    });
+  });
+
+  it("checks the server, uploads and adopts the server snapshot", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue(true);
+    await expect(nativeServerEmpty("https://fin.example.test", "token-1")).resolves.toBe(true);
+    expect(invoke).toHaveBeenLastCalledWith("local_server_empty", {
+      baseUrl: "https://fin.example.test",
+      accessToken: "token-1",
+    });
+
+    invoke.mockResolvedValue({ bootstrapped: true, pushed: 3, pulled: 0, conflicts: 0 });
+    await expect(nativeUpload("https://fin.example.test", "token-1")).resolves.toEqual({
+      bootstrapped: true,
+      pushed: 3,
+      pulled: 0,
+      conflicts: 0,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_upload", {
+      baseUrl: "https://fin.example.test",
+      accessToken: "token-1",
+    });
+
+    invoke.mockResolvedValue({
+      mode: "server",
+      profile_id: "p-1",
+      base_currency: "EUR",
+      created_at: "2026-12-14T09:00:00.000Z",
+    });
+    await expect(nativeUseServer("https://fin.example.test", "token-1")).resolves.toMatchObject({
+      mode: "server",
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_use_server", {
+      baseUrl: "https://fin.example.test",
+      accessToken: "token-1",
+    });
+  });
+
+  it("rejects the profile wrappers without a bridge too", async () => {
+    await expect(nativeProfile()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+    await expect(nativeInit()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+    await expect(
+      nativeLogin("https://fin.example.test", "demo@example.com", "secret"),
+    ).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
+  });});

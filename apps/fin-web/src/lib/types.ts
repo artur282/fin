@@ -49,6 +49,13 @@ export interface Account {
   updated_at: string;
 }
 
+export interface AccountBalance {
+  account_id: string;
+  name: string;
+  currency: string;
+  balance_minor: number;
+}
+
 export interface AccountCreateInput {
   name: string;
   type: AccountType;

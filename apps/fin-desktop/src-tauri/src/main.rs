@@ -22,6 +22,13 @@ fn main() {
             commands::local_update,
             commands::local_delete,
             commands::local_sync,
+            commands::local_profile,
+            commands::local_init,
+            commands::local_set_base_currency,
+            commands::local_login,
+            commands::local_server_empty,
+            commands::local_upload,
+            commands::local_use_server,
         ])
         .setup(|app| {
             app.manage(open_local_state(app.handle()));

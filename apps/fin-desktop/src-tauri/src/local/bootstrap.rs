@@ -53,51 +53,59 @@ impl LocalStore {
     /// Fails with [`StoreError::InvalidBootstrap`] while any mutation is queued
     /// and leaves every row, the cursor and `bootstrapped_at` untouched.
     pub fn replace_from_bootstrap(&mut self, snapshot: &BootstrapSnapshot) -> Result<()> {
-        if snapshot.last_seq < 0 {
-            return Err(StoreError::InvalidPayload(format!(
-                "the bootstrap last_seq must not be negative, got {}",
-                snapshot.last_seq
-            )));
-        }
-
         let transaction = self.connection_mut().transaction()?;
-        let pending: i64 =
-            transaction.query_row("SELECT COUNT(*) FROM outbox_mutations", [], |row| {
-                row.get(0)
-            })?;
-        if pending > 0 {
-            return Err(StoreError::InvalidBootstrap { pending });
-        }
-        ensure_sync_state(&transaction)?;
-        clear_mirror(&transaction)?;
-
-        let now = now_iso(&transaction)?;
-        let mut seq = 0_i64;
-        for (entity, rows) in [
-            (Entity::Account, &snapshot.accounts),
-            (Entity::Category, &snapshot.categories),
-            (Entity::Transaction, &snapshot.transactions),
-            (Entity::Subscription, &snapshot.subscriptions),
-            (Entity::Budget, &snapshot.budgets),
-            (Entity::Goal, &snapshot.goals),
-        ] {
-            if entity == Entity::Category {
-                let ordered = order_categories(rows)?;
-                apply_rows(&transaction, entity, &ordered, &mut seq, &now)?;
-            } else {
-                apply_rows(&transaction, entity, rows, &mut seq, &now)?;
-            }
-        }
-
-        transaction.execute(
-            "UPDATE sync_state
-             SET last_seq = ?1, bootstrapped_at = ?2, updated_at = ?2
-             WHERE id = 1",
-            rusqlite::params![snapshot.last_seq, now],
-        )?;
+        replace_snapshot_in(&transaction, snapshot)?;
         transaction.commit()?;
         Ok(())
     }
+}
+
+/// Replaces the mirror inside the caller's transaction.
+///
+/// The profile bootstrap and the server-adoption path call this through their
+/// own transaction so replacing the mirror and flipping the profile commit
+/// together: a failure leaves every local row and the profile untouched.
+pub(crate) fn replace_snapshot_in(conn: &Connection, snapshot: &BootstrapSnapshot) -> Result<()> {
+    if snapshot.last_seq < 0 {
+        return Err(StoreError::InvalidPayload(format!(
+            "the bootstrap last_seq must not be negative, got {}",
+            snapshot.last_seq
+        )));
+    }
+    let pending: i64 = conn.query_row("SELECT COUNT(*) FROM outbox_mutations", [], |row| {
+        row.get(0)
+    })?;
+    if pending > 0 {
+        return Err(StoreError::InvalidBootstrap { pending });
+    }
+    ensure_sync_state(conn)?;
+    clear_mirror(conn)?;
+
+    let now = now_iso(conn)?;
+    let mut seq = 0_i64;
+    for (entity, rows) in [
+        (Entity::Account, &snapshot.accounts),
+        (Entity::Category, &snapshot.categories),
+        (Entity::Transaction, &snapshot.transactions),
+        (Entity::Subscription, &snapshot.subscriptions),
+        (Entity::Budget, &snapshot.budgets),
+        (Entity::Goal, &snapshot.goals),
+    ] {
+        if entity == Entity::Category {
+            let ordered = order_categories(rows)?;
+            apply_rows(conn, entity, &ordered, &mut seq, &now)?;
+        } else {
+            apply_rows(conn, entity, rows, &mut seq, &now)?;
+        }
+    }
+
+    conn.execute(
+        "UPDATE sync_state
+         SET last_seq = ?1, bootstrapped_at = ?2, updated_at = ?2
+         WHERE id = 1",
+        rusqlite::params![snapshot.last_seq, now],
+    )?;
+    Ok(())
 }
 
 fn clear_mirror(conn: &Connection) -> Result<()> {

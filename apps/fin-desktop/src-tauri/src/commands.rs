@@ -23,8 +23,9 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
-    Conflict, Entity, LocalStore, LocalWrite, LocalWriteRequest, MutationOp, StoreError, SyncApi,
-    SyncError, SyncHttpClient, SyncRunner, SyncSummary, LIST_LIMIT,
+    AppliedMutation, BootstrapSnapshot, Conflict, ConnectHttpClient, Entity, LocalStore,
+    LocalWrite, LocalWriteRequest, LoginResponse, MutationOp, Profile, StoreError, SyncApi,
+    SyncError, SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
 };
 use serde::ser::Serializer;
 use serde::Serialize;
@@ -94,6 +95,28 @@ impl From<SyncSummary> for SyncReport {
     }
 }
 
+/// The `local_profile` response: the device profile the webview reads.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProfileView {
+    /// `local` for a device-only ledger, `server` for a connected account.
+    pub mode: String,
+    /// Stable identity of the ledger on this device.
+    pub profile_id: String,
+    pub base_currency: String,
+    pub created_at: String,
+}
+
+impl From<Profile> for ProfileView {
+    fn from(profile: Profile) -> Self {
+        Self {
+            mode: profile.mode.as_str().to_string(),
+            profile_id: profile.profile_id,
+            base_currency: profile.base_currency,
+            created_at: profile.created_at,
+        }
+    }
+}
+
 /// The `local_create`, `local_update` and `local_delete` response.
 ///
 /// The webview reads camelCase keys: `entityId`, `mutationId` and `version`.
@@ -139,6 +162,10 @@ pub enum CommandError {
     UnknownConflict(String),
     /// The sync request could not be built or did not complete.
     Sync(String),
+    /// The connect request could not be built or did not complete.
+    Connect(String),
+    /// An operation needs a device profile and there is none.
+    NoProfile,
 }
 
 impl fmt::Display for CommandError {
@@ -162,6 +189,13 @@ impl fmt::Display for CommandError {
                 write!(formatter, "no pending conflict for mutation {mutation_id}")
             }
             CommandError::Sync(message) => write!(formatter, "sync failed: {message}"),
+            CommandError::Connect(message) => write!(formatter, "connect failed: {message}"),
+            CommandError::NoProfile => {
+                write!(
+                    formatter,
+                    "there is no device profile yet; choose how to use Fin first"
+                )
+            }
         }
     }
 }
@@ -185,6 +219,7 @@ impl From<StoreError> for CommandError {
                 CommandError::MissingRow { entity, entity_id }
             }
             StoreError::InvalidPayload(message) => CommandError::InvalidPayload(message),
+            StoreError::NoProfile => CommandError::NoProfile,
             other => CommandError::Store(other.to_string()),
         }
     }
@@ -220,6 +255,15 @@ impl LocalState {
         Self { store: None }
     }
 
+    /// Fails before any network work when the database never opened.
+    fn require_store(&self) -> Result<(), CommandError> {
+        if self.store.is_some() {
+            Ok(())
+        } else {
+            Err(CommandError::Unavailable)
+        }
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, LocalStore>, CommandError> {
         match self.store.as_ref() {
             Some(store) => store
@@ -249,6 +293,26 @@ impl LocalState {
     pub fn list_limited(&self, entity: &str, limit: u32) -> Result<Vec<Value>, CommandError> {
         let entity = Entity::from_str(entity)?;
         Ok(self.lock()?.list_active_limited(entity, limit)?)
+    }
+
+    /// One page of the active rows of one entity.
+    ///
+    /// `limit` is a page size, bounded by [`LIST_LIMIT`], and `offset` walks
+    /// the pages in `(created_at, id)` order. The web reader keeps paging
+    /// until a short page, so a mirror larger than one page is never truncated.
+    pub fn list_page(
+        &self,
+        entity: &str,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Vec<Value>, CommandError> {
+        if !(1..=LIST_LIMIT).contains(&limit) {
+            return Err(CommandError::InvalidPayload(format!(
+                "a page size must be between 1 and {LIST_LIMIT}"
+            )));
+        }
+        let entity = Entity::from_str(entity)?;
+        Ok(self.lock()?.list_active_page(entity, offset, limit)?)
     }
 
     /// Reads one mirror row by entity and id.
@@ -360,6 +424,83 @@ impl LocalState {
         let summary = SyncRunner::new(api, &mut store).run()?;
         Ok(SyncReport::from(summary))
     }
+
+    /// Reads the device profile; `None` means this is a first run.
+    pub fn profile(&self) -> Result<Option<ProfileView>, CommandError> {
+        Ok(self.lock()?.profile()?.map(ProfileView::from))
+    }
+
+    /// Creates the local profile and seeds the starter ledger once.
+    pub fn init_local(&self) -> Result<ProfileView, CommandError> {
+        let mut store = self.lock()?;
+        Ok(ProfileView::from(
+            store.init_local_profile(DEFAULT_BASE_CURRENCY)?,
+        ))
+    }
+
+    /// Stores a new base currency on the device profile.
+    pub fn set_base_currency(&self, currency: &str) -> Result<ProfileView, CommandError> {
+        let mut store = self.lock()?;
+        Ok(ProfileView::from(store.set_base_currency(currency)?))
+    }
+
+    /// Uploads the outbox to an empty server account.
+    pub fn upload(&self, base_url: &str, access_token: &str) -> Result<SyncReport, CommandError> {
+        self.require_store()?;
+        let mut api = SyncHttpClient::new(base_url, access_token)?;
+        self.upload_with(&mut api)
+    }
+
+    /// [`Self::upload`] against any [`SyncApi`].
+    pub fn upload_with<A: SyncApi>(&self, api: &mut A) -> Result<SyncReport, CommandError> {
+        let mut store = self.lock()?;
+        let summary = SyncRunner::new(api, &mut store).upload()?;
+        Ok(SyncReport::from(summary))
+    }
+
+    /// Reports whether the server account has no financial data.
+    pub fn server_empty(&self, base_url: &str, access_token: &str) -> Result<bool, CommandError> {
+        self.require_store()?;
+        let mut api = SyncHttpClient::new(base_url, access_token)?;
+        self.server_empty_with(&mut api)
+    }
+
+    /// [`Self::server_empty`] against any [`SyncApi`].
+    pub fn server_empty_with<A: SyncApi>(&self, api: &mut A) -> Result<bool, CommandError> {
+        let response = api.bootstrap()?;
+        Ok(fin_desktop_local::snapshot_is_empty(&response))
+    }
+
+    /// Replaces the local ledger with the server snapshot and flips the profile.
+    pub fn use_server(
+        &self,
+        base_url: &str,
+        access_token: &str,
+    ) -> Result<ProfileView, CommandError> {
+        self.require_store()?;
+        let mut api = SyncHttpClient::new(base_url, access_token)?;
+        self.use_server_with(&mut api)
+    }
+
+    /// [`Self::use_server`] against any [`SyncApi`].
+    pub fn use_server_with<A: SyncApi>(&self, api: &mut A) -> Result<ProfileView, CommandError> {
+        let snapshot: BootstrapSnapshot = api.bootstrap()?.into();
+        let mut store = self.lock()?;
+        Ok(ProfileView::from(store.adopt_server_snapshot(&snapshot)?))
+    }
+}
+
+/// Logs in to a server once; the tokens never touch the local store.
+pub fn login_to_server(
+    base_url: &str,
+    email: &str,
+    password: &str,
+) -> Result<LoginResponse, CommandError> {
+    let client = ConnectHttpClient::new(base_url)
+        .map_err(|error| CommandError::Connect(error.to_string()))?;
+    client
+        .login(email, password)
+        .map_err(|error| CommandError::Connect(error.to_string()))
 }
 
 fn payload_object(payload: Value) -> Result<Map<String, Value>, CommandError> {
@@ -385,13 +526,18 @@ pub fn local_status(state: tauri::State<'_, LocalState>) -> Result<LocalStatus, 
     state.status()
 }
 
-/// `local_list`: active rows of one entity as JSON objects.
+/// `local_list`: one page of active rows of one entity as JSON objects.
+///
+/// `limit` and `offset` default to the first full page, so an older caller
+/// that sends only the entity keeps its behavior.
 #[tauri::command(async)]
 pub fn local_list(
     state: tauri::State<'_, LocalState>,
     entity: String,
+    limit: Option<u32>,
+    offset: Option<u32>,
 ) -> Result<Vec<Value>, CommandError> {
-    state.list(&entity)
+    state.list_page(&entity, limit.unwrap_or(LIST_LIMIT), offset.unwrap_or(0))
 }
 
 /// `local_get`: one mirror row by entity and id, or null when it is absent.
@@ -465,6 +611,80 @@ pub async fn local_sync(
         .map_err(|error| CommandError::Sync(format!("the sync task did not finish: {error}")))?
 }
 
+/// `local_profile`: the device profile, or null on a first run.
+#[tauri::command(async)]
+pub fn local_profile(
+    state: tauri::State<'_, LocalState>,
+) -> Result<Option<ProfileView>, CommandError> {
+    state.profile()
+}
+
+/// `local_init`: creates the local profile and seeds the starter ledger once.
+#[tauri::command(async)]
+pub fn local_init(state: tauri::State<'_, LocalState>) -> Result<ProfileView, CommandError> {
+    state.init_local()
+}
+
+/// `local_set_base_currency`: stores the base currency the profile reports in.
+#[tauri::command(async)]
+pub fn local_set_base_currency(
+    state: tauri::State<'_, LocalState>,
+    currency: String,
+) -> Result<ProfileView, CommandError> {
+    state.set_base_currency(&currency)
+}
+
+/// `local_login`: one login against a server; the tokens stay in memory.
+#[tauri::command]
+pub async fn local_login(
+    base_url: String,
+    email: String,
+    password: String,
+) -> Result<LoginResponse, CommandError> {
+    tauri::async_runtime::spawn_blocking(move || login_to_server(&base_url, &email, &password))
+        .await
+        .map_err(|error| CommandError::Connect(format!("the login task did not finish: {error}")))?
+}
+
+/// `local_server_empty`: true when the server account holds no data at all.
+#[tauri::command]
+pub async fn local_server_empty(
+    state: tauri::State<'_, LocalState>,
+    base_url: String,
+    access_token: String,
+) -> Result<bool, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.server_empty(&base_url, &access_token))
+        .await
+        .map_err(|error| CommandError::Sync(format!("the check task did not finish: {error}")))?
+}
+
+/// `local_upload`: pushes the outbox, then bootstraps and pulls.
+#[tauri::command]
+pub async fn local_upload(
+    state: tauri::State<'_, LocalState>,
+    base_url: String,
+    access_token: String,
+) -> Result<SyncReport, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.upload(&base_url, &access_token))
+        .await
+        .map_err(|error| CommandError::Sync(format!("the upload task did not finish: {error}")))?
+}
+
+/// `local_use_server`: replaces the local ledger with the server snapshot.
+#[tauri::command]
+pub async fn local_use_server(
+    state: tauri::State<'_, LocalState>,
+    base_url: String,
+    access_token: String,
+) -> Result<ProfileView, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.use_server(&base_url, &access_token))
+        .await
+        .map_err(|error| CommandError::Sync(format!("the adopt task did not finish: {error}")))?
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
@@ -486,6 +706,7 @@ mod tests {
     const TIE_ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000009";
     const GONE_ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000010";
     const CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000003";
+    const GOAL_ID: &str = "0194f0a0-0000-7000-8000-000000000011";
     const TOKEN: &str = "s3cr3t-access-token-0123456789";
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -1819,6 +2040,400 @@ mod tests {
             state.get("account", "not-a-uuid"),
             Ok(None),
             "an id the mirror never stored is simply absent"
+        );
+    }
+
+    // --- profile, upload and server connection ---------------------------
+
+    #[test]
+    fn profile_commands_create_a_local_profile_and_seed_it_once() {
+        let dir = TempDir::new("profile-command");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        assert_eq!(state.profile().expect("profile"), None);
+
+        let created = state
+            .init_local()
+            .expect("the local profile must initialize");
+        assert_eq!(created.mode, "local");
+        assert_eq!(created.base_currency, "EUR");
+        assert!(!created.profile_id.is_empty());
+        assert_eq!(
+            serde_json::to_value(&created).expect("serialize"),
+            json!({
+                "mode": "local",
+                "profile_id": created.profile_id,
+                "base_currency": "EUR",
+                "created_at": created.created_at,
+            }),
+            "the webview contract is the snake_case profile fields"
+        );
+        assert_eq!(state.profile().expect("profile"), Some(created.clone()));
+
+        let store = inspect(&dir);
+        assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+        assert_eq!(store.count_active(Entity::Category).expect("categories"), 7);
+        assert_eq!(store.pending_count().expect("pending"), 8);
+
+        assert_eq!(
+            state.init_local().expect("a second init"),
+            created,
+            "a second init is a no-op"
+        );
+        let store = inspect(&dir);
+        assert_eq!(store.pending_count().expect("pending"), 8);
+
+        let updated = state
+            .set_base_currency("usd")
+            .expect("the base currency updates");
+        assert_eq!(updated.base_currency, "USD");
+        assert_eq!(updated.profile_id, created.profile_id);
+
+        let error = state
+            .set_base_currency("dollars")
+            .expect_err("a bad currency must be rejected");
+        assert!(
+            matches!(error, CommandError::InvalidPayload(_)),
+            "unexpected error: {error:?}"
+        );
+    }
+
+    #[test]
+    fn an_existing_session_install_reads_as_a_server_profile() {
+        let dir = TempDir::new("profile-server-command");
+        let mut store = LocalStore::open(dir.db()).expect("open");
+        store
+            .replace_from_bootstrap(&BootstrapSnapshot {
+                last_seq: 3,
+                ..BootstrapSnapshot::default()
+            })
+            .expect("bootstrap");
+        let state = LocalState::new(store);
+
+        let profile = state
+            .profile()
+            .expect("profile")
+            .expect("a bootstrapped install has a profile");
+        assert_eq!(profile.mode, "server");
+        assert_eq!(profile.base_currency, "EUR");
+        assert_eq!(
+            state.profile().expect("profile").expect("profile"),
+            profile,
+            "the server profile identity is stable"
+        );
+    }
+
+    #[test]
+    fn upload_pushes_the_outbox_before_bootstrapping_and_flips_nothing() {
+        let dir = TempDir::new("upload-command");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        state.init_local().expect("init");
+        let local_id = uuid::Uuid::now_v7().to_string();
+        let write = state
+            .create(
+                "account",
+                json!({
+                    "id": local_id,
+                    "name": "Uploaded cash",
+                    "type": "cash",
+                    "currency": "EUR",
+                }),
+            )
+            .expect("create");
+
+        let mut api = FakeApi {
+            bootstrap: Some(BootstrapResponse {
+                accounts: vec![account_payload(
+                    ACCOUNT_ID,
+                    "Uploaded cash",
+                    "2026-12-01T00:00:00.000Z",
+                )],
+                last_seq: 9,
+                ..BootstrapResponse::default()
+            }),
+            ..FakeApi::default()
+        };
+        let pending = inspect(&dir)
+            .pending_mutations(100)
+            .expect("the outbox must read");
+        assert_eq!(pending.len(), 9, "the seed plus the new account are queued");
+        let mut applied = PushResponse::default();
+        for mutation in pending {
+            applied.applied.push(AppliedMutation {
+                mutation_id: mutation.mutation_id,
+                entity_id: mutation.entity_id,
+                version: 1,
+                seq: None,
+                duplicate: false,
+            });
+        }
+        assert!(
+            applied
+                .applied
+                .iter()
+                .any(|entry| entry.entity_id == write.entity_id),
+            "the new account is part of the upload"
+        );
+        api.pushes.push_back(applied);
+        api.pulls.push_back(PullResponse {
+            next_seq: 9,
+            ..PullResponse::default()
+        });
+
+        let report = state.upload_with(&mut api).expect("the upload must finish");
+        assert_eq!(
+            report,
+            SyncReport {
+                bootstrapped: true,
+                pushed: 9,
+                pulled: 0,
+                conflicts: 0,
+            }
+        );
+        assert!(
+            api.pushed_batches.iter().any(|batch| *batch > 0),
+            "the upload must push the queued mutations"
+        );
+        assert_eq!(
+            state.profile().expect("profile").expect("profile").mode,
+            "local",
+            "the upload keeps the local profile until the web confirms"
+        );
+    }
+
+    #[test]
+    fn server_empty_requires_all_six_lists_to_be_empty() {
+        let dir = TempDir::new("server-empty-command");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+
+        let mut api = FakeApi::default();
+        assert!(
+            state.server_empty_with(&mut api).expect("empty server"),
+            "a default bootstrap is an empty server"
+        );
+
+        let mut api = FakeApi {
+            bootstrap: Some(BootstrapResponse {
+                goals: vec![json!({ "id": GOAL_ID })],
+                ..BootstrapResponse::default()
+            }),
+            ..FakeApi::default()
+        };
+        assert!(
+            !state.server_empty_with(&mut api).expect("populated server"),
+            "a single goal means the server already has data"
+        );
+    }
+
+    #[test]
+    fn use_server_replaces_the_local_ledger_and_flips_the_profile() {
+        let dir = TempDir::new("use-server-command");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        let local = state.init_local().expect("init");
+
+        let mut api = FakeApi {
+            bootstrap: Some(BootstrapResponse {
+                accounts: vec![account_payload(
+                    ACCOUNT_ID,
+                    "Server checking",
+                    "2026-12-01T00:00:00.000Z",
+                )],
+                last_seq: 11,
+                ..BootstrapResponse::default()
+            }),
+            ..FakeApi::default()
+        };
+        let profile = state
+            .use_server_with(&mut api)
+            .expect("the server snapshot must be adopted");
+        assert_eq!(profile.mode, "server");
+        assert_eq!(profile.profile_id, local.profile_id);
+
+        let store = inspect(&dir);
+        assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+        assert_eq!(store.count_active(Entity::Category).expect("categories"), 0);
+        assert_eq!(store.pending_count().expect("pending"), 0);
+        assert_eq!(store.last_seq().expect("cursor"), 11);
+    }
+
+    #[test]
+    fn login_rejects_a_bad_server_url_and_missing_credentials_without_echoing_them() {
+        let error = login_to_server("http://fin.example.test", "demo@example.com", "s3cr3t-pass")
+            .expect_err("plain http outside loopback must be rejected");
+        assert!(matches!(error, CommandError::Connect(_)), "{error:?}");
+        assert!(!error.to_string().contains("s3cr3t-pass"));
+
+        for (email, password) in [("", "s3cr3t-pass"), ("demo@example.com", "")] {
+            let error = login_to_server("https://fin.example.test", email, password)
+                .expect_err("missing credentials must be rejected");
+            assert!(matches!(error, CommandError::Connect(_)), "{error:?}");
+            assert!(!error.to_string().contains("s3cr3t-pass"));
+        }
+    }
+
+    #[test]
+    fn an_unavailable_store_answers_the_profile_commands_with_a_typed_error() {
+        const TOKEN: &str = "s3cr3t-access-token-0123456789";
+        let state = LocalState::unavailable();
+
+        assert_eq!(state.profile(), Err(CommandError::Unavailable));
+        assert_eq!(state.init_local(), Err(CommandError::Unavailable));
+        assert_eq!(
+            state.set_base_currency("EUR"),
+            Err(CommandError::Unavailable)
+        );
+        assert_eq!(
+            state.upload("https://fin.example.test", TOKEN),
+            Err(CommandError::Unavailable)
+        );
+        assert_eq!(
+            state.use_server("https://fin.example.test", TOKEN),
+            Err(CommandError::Unavailable)
+        );
+    }
+
+    #[test]
+    fn list_pages_past_the_first_five_hundred_rows() {
+        let dir = TempDir::new("list-pages-command");
+        let mut store = LocalStore::open(dir.db()).expect("open");
+        let ids: Vec<String> = (0..600)
+            .map(|index| format!("0194f0a0-0000-7000-8000-{index:012x}"))
+            .collect();
+        let changes: Vec<fin_desktop_local::RemoteChange> = ids
+            .iter()
+            .enumerate()
+            .map(|(index, id)| fin_desktop_local::RemoteChange {
+                seq: i64::try_from(index).expect("index fits") + 1,
+                entity: Entity::Account,
+                entity_id: id.clone(),
+                op: MutationOp::Create,
+                version: 1,
+                payload: json!({
+                    "id": id,
+                    "name": format!("Account {index:03}"),
+                    "type": "checking",
+                    "currency": "EUR",
+                    "institution": null,
+                    "opening_balance_minor": 0,
+                    "archived_at": null,
+                    "version": 1,
+                    "created_at": format!("2026-01-01T00:{:02}:{:02}.000Z", index / 60, index % 60),
+                    "updated_at": format!("2026-01-01T00:{:02}:{:02}.000Z", index / 60, index % 60),
+                    "deleted_at": null
+                }),
+            })
+            .collect();
+        store
+            .apply_batch(&changes, 600)
+            .expect("the large mirror must apply");
+        let state = LocalState::new(store);
+
+        assert_eq!(state.list("account").expect("default").len(), 500);
+        let first = state.list_page("account", 500, 0).expect("first page");
+        let second = state.list_page("account", 500, 500).expect("second page");
+        assert_eq!(first.len(), 500);
+        assert_eq!(second.len(), 100);
+        assert_eq!(first[0]["id"], json!(ids[0]));
+        assert_eq!(second[0]["id"], json!(ids[500]));
+        assert_eq!(second[99]["id"], json!(ids[599]));
+
+        let error = state
+            .list_page("account", 0, 0)
+            .expect_err("a zero page size must be rejected");
+        assert!(
+            matches!(error, CommandError::InvalidPayload(_)),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            error.to_string().contains("between 1 and 500"),
+            "the error names the bounds: {error}"
+        );
+        assert_eq!(
+            state.list_page("account", 501, 0).expect_err("too large"),
+            CommandError::InvalidPayload(format!("a page size must be between 1 and {LIST_LIMIT}"))
+        );
+        assert_eq!(
+            state.list("account").expect("the store still reads").len(),
+            500
+        );
+    }
+
+    #[test]
+    fn upload_surfaces_a_conflict_and_keeps_the_local_ledger() {
+        let dir = TempDir::new("upload-conflict-command");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        state.init_local().expect("init");
+        let pending = inspect(&dir)
+            .pending_mutations(100)
+            .expect("the outbox must read");
+        assert_eq!(pending.len(), 8, "the seed is queued");
+
+        let mut response = PushResponse::default();
+        for (index, mutation) in pending.into_iter().enumerate() {
+            if index == 0 {
+                response.conflicts.push(ConflictEntry {
+                    mutation_id: mutation.mutation_id,
+                    server_version: Some(2),
+                    server_payload: None,
+                    reason: "version_conflict".to_string(),
+                });
+            } else {
+                response.applied.push(AppliedMutation {
+                    mutation_id: mutation.mutation_id,
+                    entity_id: mutation.entity_id,
+                    version: 1,
+                    seq: None,
+                    duplicate: false,
+                });
+            }
+        }
+        let mut api = FakeApi {
+            bootstrap: Some(BootstrapResponse {
+                accounts: vec![account_payload(
+                    ACCOUNT_ID,
+                    "Theirs",
+                    "2026-12-01T00:00:00.000Z",
+                )],
+                last_seq: 5,
+                ..BootstrapResponse::default()
+            }),
+            ..FakeApi::default()
+        };
+        api.pushes.push_back(response);
+
+        let error = state
+            .upload_with(&mut api)
+            .expect_err("a conflicted upload must fail");
+        let CommandError::Sync(message) = &error else {
+            panic!("unexpected error: {error:?}");
+        };
+        assert!(
+            message.contains("1 mutation(s)"),
+            "the error names the conflict count: {message}"
+        );
+        assert!(
+            message.contains("local ledger and profile were kept"),
+            "the error says the device copy survived: {message}"
+        );
+        assert_eq!(
+            api.pushed_batches.len(),
+            1,
+            "the upload stops after the first refused batch"
+        );
+
+        let store = inspect(&dir);
+        assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+        assert_eq!(store.count_active(Entity::Category).expect("categories"), 7);
+        assert_eq!(
+            store.profile().expect("profile").expect("profile").mode,
+            fin_desktop_local::ProfileMode::Local
+        );
+        assert_eq!(store.conflict_count().expect("conflicts"), 1);
+        assert_eq!(store.pending_count().expect("pending"), 0);
+        assert!(!store.bootstrap_done().expect("bootstrap marker"));
+        assert!(
+            !api.pushed_batches.is_empty(),
+            "the push ran before the upload stopped"
         );
     }
 }

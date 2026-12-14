@@ -25,8 +25,10 @@
 mod apply;
 mod bootstrap;
 mod conflicts;
+mod connect;
 mod http;
 mod outbox;
+mod profile;
 mod push;
 mod schema;
 mod sync;
@@ -37,8 +39,10 @@ mod write;
 pub use apply::{BatchOutcome, RemoteChange};
 pub use bootstrap::BootstrapSnapshot;
 pub use conflicts::Conflict;
+pub use connect::{snapshot_is_empty, ConnectHttpClient, LoginResponse, LoginTokens, LoginUser};
 pub use http::SyncHttpClient;
 pub use outbox::{EnqueueOutcome, NewMutation, PendingMutation};
+pub use profile::{Profile, ProfileMode, DEFAULT_BASE_CURRENCY};
 pub use push::{AppliedPush, PushConflict, PushOutcome};
 pub use sync::{
     AppliedMutation, BootstrapResponse, ConflictEntry, PullChange, PullResponse, PushMutation,
@@ -55,7 +59,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 /// Schema version implemented by this build.
-pub const SCHEMA_VERSION: u32 = 2;
+pub const SCHEMA_VERSION: u32 = 3;
 
 /// The number of mirror rows one bounded list query returns by default.
 pub const LIST_LIMIT: u32 = 500;
@@ -178,6 +182,8 @@ pub enum StoreError {
     InvalidBootstrap { pending: i64 },
     /// A push response named a mutation the outbox does not hold.
     UnknownMutation(String),
+    /// An operation needs a device profile and the store holds none.
+    NoProfile,
 }
 
 impl fmt::Display for StoreError {
@@ -208,6 +214,9 @@ impl fmt::Display for StoreError {
             ),
             StoreError::UnknownMutation(mutation_id) => {
                 write!(formatter, "the outbox has no mutation {mutation_id}")
+            }
+            StoreError::NoProfile => {
+                write!(formatter, "there is no device profile yet")
             }
         }
     }
@@ -303,15 +312,24 @@ impl LocalStore {
 
     /// [`Self::list_active`] with an explicit cap, for a caller that pages.
     pub fn list_active_limited(&self, entity: Entity, limit: u32) -> Result<Vec<Value>> {
+        self.list_active_page(entity, 0, limit)
+    }
+
+    /// One page of the active rows of `entity`, ordered by `(created_at, id)`.
+    ///
+    /// The page is the unit a caller walks with `offset`, so a mirror larger
+    /// than one page is read completely instead of silently truncated. Each
+    /// call is bounded by `limit`; the caller decides when it has every row.
+    pub fn list_active_page(&self, entity: Entity, offset: u32, limit: u32) -> Result<Vec<Value>> {
         let sql = format!(
             "SELECT * FROM {} WHERE deleted_at IS NULL
              ORDER BY created_at ASC, id ASC
-             LIMIT ?1",
+             LIMIT ?1 OFFSET ?2",
             entity.table()
         );
         let mut statement = self.conn.prepare(&sql)?;
         let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
-        let mut rows = statement.query([i64::from(limit)])?;
+        let mut rows = statement.query([i64::from(limit), i64::from(offset)])?;
         let mut documents = Vec::new();
         while let Some(row) = rows.next()? {
             documents.push(row_json(row, &columns)?);

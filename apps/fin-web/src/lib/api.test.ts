@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ApiError, api, setAccessToken, subscribeSession } from "./api";
+import {
+  ApiError,
+  api,
+  configureApiBaseUrl,
+  setAccessToken,
+  subscribeSession,
+} from "./api";
 import type { Account, AuthResponse, TokenPair, User } from "./types";
 
 const user: User = {
@@ -96,6 +102,26 @@ describe("api client", () => {
     expect(localStorage.length).toBe(0);
     expect(localStorage.getItem("access_token")).toBeNull();
     expect(localStorage.getItem("refresh_token")).toBeNull();
+  });
+
+  it("points the session at a connected server and restores the default", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse([account]));
+    vi.stubGlobal("fetch", fetchMock);
+
+    try {
+      configureApiBaseUrl("https://fin.example.test/");
+      await api.accounts();
+      const [connectedUrl] = fetchMock.mock.calls[0] as unknown as [string];
+      expect(connectedUrl).toBe(
+        "https://fin.example.test/v1/accounts?include_archived=true",
+      );
+    } finally {
+      configureApiBaseUrl(null);
+    }
+
+    await api.accounts();
+    const [defaultUrl] = fetchMock.mock.calls[1] as unknown as [string];
+    expect(defaultUrl).toBe("/v1/accounts?include_archived=true");
   });
 
   it("refreshes once on a 401 and retries the original request", async () => {

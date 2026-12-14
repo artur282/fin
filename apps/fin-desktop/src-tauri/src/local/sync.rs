@@ -41,6 +41,8 @@ pub enum SyncError {
     Decode(String),
     /// The request cannot be sent as built.
     Request(String),
+    /// An upload pushed mutations the server refused, so the mirror was kept.
+    UploadConflict { conflicts: usize },
 }
 
 impl fmt::Display for SyncError {
@@ -58,6 +60,10 @@ impl fmt::Display for SyncError {
                 write!(formatter, "sync response could not be decoded: {message}")
             }
             SyncError::Request(message) => write!(formatter, "invalid sync request: {message}"),
+            SyncError::UploadConflict { conflicts } => write!(
+                formatter,
+                "the upload stopped because {conflicts} mutation(s) were refused by the server; the local ledger and profile were kept"
+            ),
         }
     }
 }
@@ -289,6 +295,31 @@ impl<'a, A: SyncApi> SyncRunner<'a, A> {
             summary.bootstrapped = true;
         }
         self.push_pending(&mut summary)?;
+        self.pull_changes(&mut summary)?;
+        Ok(summary)
+    }
+
+    /// Uploads a never-synced local ledger to an empty server account.
+    ///
+    /// The outbox is pushed first, in bounded batches, and only then is the
+    /// server snapshot downloaded: a bootstrap first would replace the local
+    /// rows the queued mutations target with the empty server snapshot. Once
+    /// every mutation is applied the outbox is empty, which is the precondition
+    /// the bootstrap replacement requires.
+    pub fn upload(&mut self) -> Result<SyncSummary, SyncError> {
+        let mut summary = SyncSummary::default();
+        self.push_pending(&mut summary)?;
+        // A refused mutation is in the conflict list now. Bootstrapping would
+        // replace the mirror, including the row the server rejected, so the
+        // upload stops here and the local ledger stays exactly as it is.
+        if summary.conflicts > 0 {
+            return Err(SyncError::UploadConflict {
+                conflicts: summary.conflicts,
+            });
+        }
+        let snapshot = self.api.bootstrap()?.into();
+        self.store.replace_from_bootstrap(&snapshot)?;
+        summary.bootstrapped = true;
         self.pull_changes(&mut summary)?;
         Ok(summary)
     }

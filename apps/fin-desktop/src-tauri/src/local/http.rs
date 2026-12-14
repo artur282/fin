@@ -42,34 +42,44 @@ impl fmt::Debug for SyncHttpClient {
     }
 }
 
+/// Normalizes a server base URL and enforces the transport rule.
+///
+/// HTTPS is required everywhere except a loopback host, so a bearer token can
+/// never travel in plaintext across a network. The returned value has no
+/// trailing slash, which makes `{base}/v1/...` unambiguous.
+pub(crate) fn normalize_base_url(raw: &str) -> Result<String, SyncError> {
+    let base_url = raw.trim().trim_end_matches('/').to_string();
+    let parsed = Url::parse(&base_url).map_err(|error| {
+        SyncError::Request(bounded(&format!("the base URL is not valid: {error}")))
+    })?;
+    let loopback = parsed
+        .host_str()
+        .map(|host| {
+            let host = host.trim_start_matches('[').trim_end_matches(']');
+            matches!(host, "localhost" | "127.0.0.1" | "::1")
+        })
+        .unwrap_or(false);
+    match parsed.scheme() {
+        "https" => {}
+        "http" if loopback => {}
+        "http" => {
+            return Err(SyncError::Request(
+                "plaintext http is only allowed for loopback hosts; use https".to_string(),
+            ))
+        }
+        _ => {
+            return Err(SyncError::Request(
+                "the base URL must use http:// or https://".to_string(),
+            ))
+        }
+    }
+    Ok(base_url)
+}
+
 impl SyncHttpClient {
     /// Builds a client for a base URL and an access token.
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, SyncError> {
-        let base_url = base_url.into().trim().trim_end_matches('/').to_string();
-        let parsed = Url::parse(&base_url).map_err(|error| {
-            SyncError::Request(bounded(&format!("the base URL is not valid: {error}")))
-        })?;
-        let loopback = parsed
-            .host_str()
-            .map(|host| {
-                let host = host.trim_start_matches('[').trim_end_matches(']');
-                matches!(host, "localhost" | "127.0.0.1" | "::1")
-            })
-            .unwrap_or(false);
-        match parsed.scheme() {
-            "https" => {}
-            "http" if loopback => {}
-            "http" => {
-                return Err(SyncError::Request(
-                    "plaintext http is only allowed for loopback hosts; use https".to_string(),
-                ))
-            }
-            _ => {
-                return Err(SyncError::Request(
-                    "the base URL must use http:// or https://".to_string(),
-                ))
-            }
-        }
+        let base_url = normalize_base_url(&base_url.into())?;
         let token = token.into().trim().to_string();
         if token.is_empty() {
             return Err(SyncError::Request("a bearer token is required".to_string()));
@@ -141,7 +151,10 @@ fn transport(error: reqwest::Error) -> SyncError {
     SyncError::Transport(bounded(&format!("the request failed: {error}")))
 }
 
-fn decode<T: DeserializeOwned>(response: Response, operation: &str) -> Result<T, SyncError> {
+pub(crate) fn decode<T: DeserializeOwned>(
+    response: Response,
+    operation: &str,
+) -> Result<T, SyncError> {
     let status = response.status();
     let body = response.text().map_err(|error| {
         SyncError::Transport(bounded(&format!(

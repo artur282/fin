@@ -12,6 +12,16 @@ const mocks = vi.hoisted(() => ({
   deleteAccount: vi.fn(),
   revokeDevice: vi.fn(),
   signOut: vi.fn(async () => undefined),
+  applyProfile: vi.fn(),
+  setBaseCurrency: vi.fn(),
+  mode: "server" as string,
+  serverSessionExpired: false,
+  profile: null as {
+    mode: "local" | "server";
+    profileId: string;
+    baseCurrency: string;
+    createdAt: string;
+  } | null,
 }));
 
 vi.mock("../lib/api", () => ({
@@ -31,15 +41,28 @@ vi.mock("../lib/api", () => ({
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
     status: "authenticated",
+    mode: mocks.mode,
+    serverSessionExpired: mocks.serverSessionExpired,
     user: {
       id: "user-1",
       email: "user@example.com",
       base_currency: "EUR",
       created_at: "2026-01-01T09:00:00Z",
     },
+    profile: mocks.profile,
     signIn: vi.fn(),
     signOut: mocks.signOut,
+    applyProfile: mocks.applyProfile,
   }),
+}));
+
+vi.mock("../lib/native", () => ({
+  nativeErrorMessage: (error: unknown) => String(error),
+  nativeSetBaseCurrency: mocks.setBaseCurrency,
+  nativeLogin: vi.fn(),
+  nativeServerEmpty: vi.fn(),
+  nativeUpload: vi.fn(),
+  nativeUseServer: vi.fn(),
 }));
 
 import { SettingsPage } from "./SettingsPage";
@@ -205,5 +228,106 @@ describe("SettingsPage data controls", () => {
     expect(mocks.signOut).not.toHaveBeenCalled();
     expect(screen.getByText("Your data")).toBeTruthy();
     expect(screen.queryByText("Login screen")).toBeNull();
+  });
+});
+
+describe("SettingsPage with a server session fallback", () => {
+  beforeEach(() => {
+    mocks.mode = "server";
+    mocks.serverSessionExpired = true;
+    mocks.profile = null;
+    mocks.me.mockReset();
+  });
+
+  afterEach(() => {
+    mocks.serverSessionExpired = false;
+    mocks.mode = "server";
+    cleanup();
+  });
+
+  it("says the session is not restored and offers the connect form", () => {
+    renderPage();
+
+    expect(screen.getByText("Server session not restored")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toContain(
+      "showing the copy saved on this device",
+    );
+    expect(screen.getByRole("button", { name: "Connect" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.queryByText("Devices")).toBeNull();
+    expect(screen.queryByText("Delete all data")).toBeNull();
+    expect(mocks.me).not.toHaveBeenCalled();
+  });
+});
+
+describe("SettingsPage in local mode", () => {
+  beforeEach(() => {
+    mocks.mode = "local";
+    mocks.profile = {
+      mode: "local",
+      profileId: "0194f0a0-0000-7000-8000-0000000000cc",
+      baseCurrency: "EUR",
+      createdAt: "2026-12-14T09:00:00.000Z",
+    };
+    mocks.applyProfile.mockReset();
+    mocks.setBaseCurrency.mockReset();
+    mocks.me.mockReset();
+  });
+
+  afterEach(() => {
+    mocks.mode = "server";
+    mocks.profile = null;
+    cleanup();
+  });
+
+  it("shows the local profile and hides the server-only cards", () => {
+    renderPage();
+
+    expect(screen.getByText("Local profile")).toBeTruthy();
+    expect(screen.getByText(/0194f0a0-0000-7000-8000-0000000000cc/)).toBeTruthy();
+    expect(screen.getByLabelText("Base currency")).toBeTruthy();
+    expect(screen.getByText("Connect to a server")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+
+    expect(screen.queryByText("Devices")).toBeNull();
+    expect(screen.queryByText("Your data")).toBeNull();
+    expect(screen.queryByText("Delete all data")).toBeNull();
+    expect(mocks.me).not.toHaveBeenCalled();
+  });
+
+  it("saves a new base currency through the native command", async () => {
+    mocks.setBaseCurrency.mockResolvedValue({
+      ...mocks.profile,
+      baseCurrency: "USD",
+    });
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Base currency"), {
+      target: { value: "usd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save base currency" }));
+
+    await waitFor(() => expect(mocks.setBaseCurrency).toHaveBeenCalledWith("usd"));
+    await waitFor(() =>
+      expect(mocks.applyProfile).toHaveBeenCalledWith({
+        ...mocks.profile,
+        baseCurrency: "USD",
+      }),
+    );
+  });
+
+  it("reports a rejected currency and keeps the form", async () => {
+    mocks.setBaseCurrency.mockRejectedValue(
+      "invalid write payload: currency must be a three-letter ISO-4217 code",
+    );
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Save base currency" }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "invalid write payload: currency must be a three-letter ISO-4217 code",
+    );
+    expect(mocks.applyProfile).not.toHaveBeenCalled();
   });
 });

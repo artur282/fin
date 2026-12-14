@@ -19,6 +19,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 2,
         sql: MIGRATION_2,
     },
+    Migration {
+        version: 3,
+        sql: MIGRATION_3,
+    },
 ];
 
 const MIGRATION_1: &str = r#"
@@ -183,4 +187,20 @@ CREATE INDEX ix_conflicts_pending ON conflicts(resolved_at, created_at);
 CREATE INDEX ix_conflicts_entity_id ON conflicts(entity, entity_id);
 
 ALTER TABLE sync_state ADD COLUMN bootstrapped_at TEXT;
+"#;
+
+/// The single device profile: local mode or a connected server.
+///
+/// The row is inserted by the app, never by a migration: a fresh install has no
+/// profile until the user chooses *Use on this device* or connects a server,
+/// and an install that finished a bootstrap without a profile is resolved to a
+/// server profile by the store.
+const MIGRATION_3: &str = r#"
+CREATE TABLE profile (
+    id INTEGER PRIMARY KEY NOT NULL CHECK (id = 1),
+    mode TEXT NOT NULL CHECK (mode IN ('local', 'server')),
+    profile_id TEXT NOT NULL,
+    base_currency TEXT NOT NULL CHECK (length(base_currency) = 3),
+    created_at TEXT NOT NULL
+) STRICT;
 "#;

@@ -33,10 +33,21 @@ import {
   nativeErrorMessage,
   nativeGet,
   nativeList,
+  nativeProfile,
   nativeStatus,
   nativeUpdate,
+  type NativeProfile,
   type NativeStatus,
 } from "./native";
+import {
+  isReportMonth,
+  localAccountBalances,
+  localBudgetStatus,
+  localMonthlyReport,
+  normalizeLocalCurrency,
+  type LocalLedgerRows,
+} from "./local-ledger";
+import { currentMonthIso } from "./reports";
 import type {
   Account,
   Budget,
@@ -70,7 +81,7 @@ export const MIRROR_UNSYNCED_MESSAGE =
 
 type Row = Record<string, unknown>;
 
-/** True when requests should be served from the native mirror. */
+/** True when a server profile should use the mirror because it is offline. */
 export function offlineActive(): boolean {
   if (typeof navigator === "undefined") {
     return false;
@@ -78,9 +89,89 @@ export function offlineActive(): boolean {
   return navigator.onLine === false && nativeAvailable();
 }
 
+let localModePromise: Promise<boolean> | null = null;
+
+/**
+ * True when the desktop profile is `local`.
+ *
+ * The native row is read once and cached: the mode changes only when the user
+ * chooses a mode or connects a server, and both call {@link resetLocalMode}.
+ */
+async function localMode(): Promise<boolean> {
+  if (!nativeAvailable()) {
+    return false;
+  }
+  localModePromise ??= nativeProfile()
+    .then((profile) => profile?.mode === "local")
+    .catch(() => false);
+  return localModePromise;
+}
+
+/** Drops the cached profile mode after it changed. */
+export function resetLocalMode(): void {
+  localModePromise = null;
+}
+
+let localFallback = false;
+const fallbackListeners = new Set<() => void>();
+
+/**
+ * Turns the runtime fallback on or off.
+ *
+ * The fallback exists for one case: a native `server` profile whose server
+ * session could not be restored. The profile stays a server profile and no
+ * mode is written; the app simply reads the mirror saved on this device until
+ * a server session comes back. Listeners re-render the notice and the sync bar.
+ */
+export function setLocalFallback(active: boolean): void {
+  if (localFallback === active) {
+    return;
+  }
+  localFallback = active;
+  for (const listener of [...fallbackListeners]) {
+    listener();
+  }
+}
+
+/** True while the device copy of a server profile is in use. */
+export function localFallbackActive(): boolean {
+  return localFallback;
+}
+
+/** Subscribes to fallback changes, for `useSyncExternalStore`. */
+export function subscribeLocalFallback(listener: () => void): () => void {
+  fallbackListeners.add(listener);
+  return () => {
+    fallbackListeners.delete(listener);
+  };
+}
+
+/**
+ * True when requests must be served from the native mirror.
+ *
+ * A local profile always reads and writes the mirror, online or offline. A
+ * server profile normally keeps the HTTP pipeline and only falls back to the
+ * mirror while the browser reports no connection; the explicit server-session
+ * fallback opens the mirror regardless, because there is no session to use.
+ * In a plain browser this is always false, so its request pipeline is HTTP.
+ */
+export async function localRequestActive(): Promise<boolean> {
+  if (localFallbackActive()) {
+    return true;
+  }
+  if (await localMode()) {
+    return true;
+  }
+  return offlineActive();
+}
+
+/** The connect-a-server suffix for a feature that needs the API. */
+const SERVER_SUFFIX = " Connect Fin to a server to use it.";
+
 /**
  * Serves one API request from the mirror, or throws an {@link OfflineError}.
- * The caller checks {@link offlineActive} first; this function assumes offline.
+ * The caller checks {@link localRequestActive} first; this function assumes the
+ * mirror is the active source.
  */
 export async function offlineRequest(
   path: string,
@@ -88,15 +179,31 @@ export async function offlineRequest(
 ): Promise<unknown> {
   const { pathname, params } = parseTarget(path);
   const method = (options.method ?? "GET").toUpperCase();
+  // A local profile and the server-session fallback both read the device copy;
+  // the fallback changes no profile mode, only the runtime data source.
+  const mirror = (await localMode()) || localFallbackActive();
 
-  const feature = onlineOnlyFeature(pathname);
+  const feature = onlineOnlyFeature(pathname, mirror);
   if (feature !== null) {
-    throw new OfflineError(`${feature} is only available online.${ONLINE_SUFFIX}`);
+    throw new OfflineError(
+      mirror
+        ? `${feature} needs a server.${SERVER_SUFFIX}`
+        : `${feature} is only available online.${ONLINE_SUFFIX}`,
+    );
   }
 
-  await requireSyncedMirror();
+  // A device copy never waits for a server bootstrap; a server mirror does.
+  if (!mirror) {
+    await requireSyncedMirror();
+  }
 
   if (method === "GET") {
+    if (mirror) {
+      const localRead = await readLocalAggregate(pathname, params);
+      if (localRead !== NOT_LOCAL) {
+        return localRead;
+      }
+    }
     return readCollection(pathname, params);
   }
   return writeCollection(method, pathname, options.body);
@@ -149,22 +256,123 @@ const ONLINE_ONLY: ReadonlyArray<{ path: string; feature: string }> = [
   { path: "/v1/me", feature: "Account settings" },
   { path: "/v1/devices", feature: "Device management" },
   { path: "/v1/export", feature: "Data export" },
-  { path: "/v1/reports", feature: "Reports" },
   { path: "/v1/forecast", feature: "Forecasting" },
   { path: "/v1/imports", feature: "Importing" },
   { path: "/v1/ai", feature: "AI assistance" },
-  { path: "/v1/accounts/balances", feature: "Account balances" },
-  { path: "/v1/budgets/status", feature: "Budget status" },
   { path: "/v1/subscriptions/detect", feature: "Subscription detection" },
 ];
 
-function onlineOnlyFeature(pathname: string): string | null {
-  for (const entry of ONLINE_ONLY) {
+/**
+ * Paths the server owns, but a local profile computes from its own rows. They
+ * stay server-only for the offline mirror of a server profile.
+ */
+const SERVER_OR_LOCAL: ReadonlyArray<{ path: string; feature: string }> = [
+  { path: "/v1/reports", feature: "Reports" },
+  { path: "/v1/accounts/balances", feature: "Account balances" },
+  { path: "/v1/budgets/status", feature: "Budget status" },
+];
+
+function onlineOnlyFeature(pathname: string, mirrorActive: boolean): string | null {
+  const entries = mirrorActive ? ONLINE_ONLY : [...ONLINE_ONLY, ...SERVER_OR_LOCAL];
+  for (const entry of entries) {
     if (pathname === entry.path || pathname.startsWith(entry.path + "/")) {
       return entry.feature;
     }
   }
   return null;
+}
+
+// --- local aggregates ------------------------------------------------------
+
+/** Distinguishes "not an aggregate this layer owns" from a real result. */
+const NOT_LOCAL: unique symbol = Symbol("not-local");
+
+async function readLocalAggregate(
+  pathname: string,
+  params: URLSearchParams,
+): Promise<unknown | typeof NOT_LOCAL> {
+  switch (pathname) {
+    case "/v1/accounts/balances":
+      return readLocalBalances(params);
+    case "/v1/reports/monthly":
+      return readLocalReport(params);
+    case "/v1/budgets/status":
+      return readLocalBudgetStatus(params);
+    default:
+      return NOT_LOCAL;
+  }
+}
+
+async function readLocalBalances(params: URLSearchParams): Promise<unknown> {
+  assertParams(params, ["include_archived"]);
+  const includeArchived = params.get("include_archived") === "true";
+  const accounts = (await mirrorRows("account")).map(accountOut);
+  const transactions = (await mirrorRows("transaction")).map(transactionOut);
+  return localAccountBalances(
+    { accounts, categories: [], transactions, subscriptions: [], budgets: [] },
+    includeArchived,
+  );
+}
+
+async function readLocalReport(params: URLSearchParams): Promise<unknown> {
+  assertParams(params, ["month", "currency"]);
+  const profile = await requireLocalProfile();
+  const month = readLocalMonth(params.get("month"));
+  const currency = readLocalCurrency(params.get("currency"), profile.baseCurrency);
+  const ledger = await localLedger();
+  return localMonthlyReport(ledger, month, currency);
+}
+
+async function readLocalBudgetStatus(params: URLSearchParams): Promise<unknown> {
+  assertParams(params, ["month", "period"]);
+  const month = readLocalMonth(params.get("month"));
+  const period = params.get("period");
+  if (period !== null && !["month", "quarter", "year"].includes(period)) {
+    throw new OfflineError("period must be month, quarter or year");
+  }
+  const ledger = await localLedger();
+  return localBudgetStatus(ledger, month, period);
+}
+
+async function localLedger(): Promise<LocalLedgerRows> {
+  const [accounts, categories, transactions, subscriptions, budgets] = await Promise.all([
+    mirrorRows("account"),
+    mirrorRows("category"),
+    mirrorRows("transaction"),
+    mirrorRows("subscription"),
+    mirrorRows("budget"),
+  ]);
+  return {
+    accounts: accounts.map(accountOut),
+    categories: categories.map(categoryOut),
+    transactions: transactions.map(transactionOut),
+    subscriptions: subscriptions.map(subscriptionOut),
+    budgets: budgets.map(budgetOut),
+  };
+}
+
+async function requireLocalProfile(): Promise<NativeProfile> {
+  const profile = await nativeProfile();
+  if (profile === null) {
+    throw new OfflineError("There is no device profile yet. Choose how to use Fin first.");
+  }
+  return profile;
+}
+
+function readLocalMonth(raw: string | null): string {
+  const value = raw ?? currentMonthIso();
+  if (!isReportMonth(value)) {
+    throw new OfflineError("month must use YYYY-MM between 1900-01 and 2100-12");
+  }
+  return value;
+}
+
+function readLocalCurrency(raw: string | null, fallback: string): string {
+  try {
+    return normalizeLocalCurrency(raw ?? fallback);
+  } catch {
+    throw new OfflineError("currency must be a three-letter ISO-4217 code");
+  }
 }
 
 function segmentsOf(pathname: string): string[] {
@@ -197,9 +405,26 @@ function isRow(value: unknown): value is Row {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/** The page size the native store accepts for one `local_list` call. */
+const MIRROR_PAGE = 500;
+
+/**
+ * Every active row of one entity.
+ *
+ * The native list is paged so a mirror larger than one page is read completely:
+ * a full page means there may be more, a short page ends the walk. Each call
+ * carries at most [`MIRROR_PAGE`] rows, so the payload of one command stays
+ * bounded while the caller's result is the whole collection.
+ */
 async function mirrorRows(entity: string): Promise<Row[]> {
-  const rows = await nativeList(entity);
-  return rows.filter(isRow);
+  const rows: Row[] = [];
+  for (let offset = 0; ; offset += MIRROR_PAGE) {
+    const page = await nativeList(entity, MIRROR_PAGE, offset);
+    rows.push(...page.filter(isRow));
+    if (page.length < MIRROR_PAGE) {
+      return rows;
+    }
+  }
 }
 
 // --- reads ----------------------------------------------------------------

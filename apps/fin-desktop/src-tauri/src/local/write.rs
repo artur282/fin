@@ -84,7 +84,9 @@ impl LocalStore {
     }
 }
 
-fn write_in(
+/// One write against an explicit connection, so the profile bootstrap can
+/// seed several rows inside a single transaction.
+pub(crate) fn write_in(
     conn: &Connection,
     entity: Entity,
     op: MutationOp,

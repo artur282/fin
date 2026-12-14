@@ -86,12 +86,30 @@ changes. Invalid URLs, non-http(s) URLs or URLs with embedded credentials are
 ignored and logged (scheme/host/port/path only). Unset or blank keeps the bundled
 build.
 
+## Local profile
+
+The shell works with no server. First run shows **Use on this device** and
+**Connect to a server**. `local_init` creates the single profile row (stable
+profile id, `base_currency`, mode `local`) and seeds one `Cash` account plus
+seven categories through the normal local write/outbox path, exactly once and
+only on an empty ledger. In local mode the native mirror is the source of truth
+online or offline: balances, the monthly report and budget status are computed
+in `apps/fin-web/src/lib/local-ledger.ts` with the server rules, and the mirror
+reader pages `local_list` so a ledger over 500 rows is never truncated.
+
+`local_profile` reports the profile; `local_set_base_currency` changes the
+report currency. A server profile with no restored session renders the device
+copy with a `serverSessionExpired` notice instead of the login page. The profile
+is session-only for server credentials: a restart without a session falls back
+to the device copy.
+
 ## Offline local store
 
 The Rust side has a native SQLite foundation under `src-tauri/src/local/`: six
-entity mirrors plus `outbox_mutations`, `conflicts` and `sync_state`, WAL,
-foreign keys, stable mutation IDs, outbox coalescing, tombstones and a
-transactional pull-batch apply with a version guard.
+entity mirrors plus `profile`, `outbox_mutations`, `conflicts` and `sync_state`,
+WAL, foreign keys, stable mutation IDs, outbox coalescing, tombstones and a
+transactional pull-batch apply with a version guard. Schema version 3 adds the
+single profile row.
 
 The sync slice adds:
 - `SyncApi`/`SyncRunner`: bootstrap only with an empty outbox, push in batches of
@@ -101,16 +119,20 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 58 lib tests (`cargo test --lib`).
+Covered by 76 lib tests (`cargo test --lib`).
 
 ## Command layer
 
 `withGlobalTauri` is enabled and `src/commands.rs` exposes the local store to the
-web build: `local_status`, `local_list`, `local_conflicts`,
-`local_resolve_conflict` and `local_sync` (base URL + access token per call; the
-token is never stored or rendered). The store lives in the app data directory
-behind a mutex, and the shell still starts with typed command errors when it
-cannot open. 33 command tests. The web build ships a sync bar and a conflict page (`/conflicts`) that appear only when the Tauri bridge exists.
+web build: `local_status`, `local_list` (paged `limit`/`offset`),
+`local_profile`, `local_init`, `local_set_base_currency`, `local_conflicts`,
+`local_resolve_conflict`, `local_create/update/delete`, `local_sync` and the
+connect commands `local_login`, `local_server_empty`, `local_upload` and
+`local_use_server` (base URL + access token per call; tokens are never stored or
+rendered). The store lives in the app data directory behind a mutex, and the
+shell still starts with typed command errors when it cannot open. 59 bin tests
+include the command layer. The web build ships a sync bar, a conflict page
+(`/conflicts`) and a connect form that appear only when the Tauri bridge exists.
 
 ## Offline writes
 
@@ -122,19 +144,20 @@ at the same version still overwrites the local payload with the server's.
 
 ## Offline-first web data layer
 
-When the web build runs inside the Tauri shell and `navigator.onLine` is false,
-the request layer in `apps/fin-web/src/lib/offline.ts` serves mirrored reads
-(accounts, categories, transactions, subscriptions, budgets, goals) and queues
-the writes the REST client exposes: transaction creates only (the web client has
-no transaction edit or delete), and creates/updates/deletes for accounts,
-categories, subscriptions, budgets and goals. A write returns the optimistically
-updated mirror row. Reports, forecast, imports, AI, devices and export stay online-only
-and fail with a named error offline. The sync bar auto-syncs on an online mount
-and when the connection returns.
+When the web build runs inside the Tauri shell with a local profile, the request
+layer in `apps/fin-web/src/lib/offline.ts` serves mirrored reads (accounts,
+categories, transactions, subscriptions, budgets, goals) online or offline and
+queues the writes the REST client exposes: transaction creates only (the web
+client has no transaction edit or delete), and creates/updates/deletes for
+accounts, categories, subscriptions, budgets and goals. A write returns the
+optimistically updated mirror row. Local balances, the monthly report and budget
+status are computed from the mirror; forecast, imports, AI, devices and export
+stay server-only and fail with a named message. A server profile keeps the
+previous rule: the mirror is used when `navigator.onLine` is false, and the sync
+bar auto-syncs on an online mount and when the connection returns.
 
-Limits: `local_list` caps each entity at 500 rows, so a longer transaction
-history cannot be fully paged offline; goal `progress_minor` is 0 offline; an
-account created offline must sync before it can be archived; `renewing_days`
-uses the client's UTC date, which can differ by a day at a boundary. Account
-balances, budget status, subscription detection and other computed views remain
-online-only, and a server pagination cursor cannot be continued offline.
+Limits: goal `progress_minor` is 0 offline; an account created offline must sync
+before it can be archived; `renewing_days` uses the client's UTC date, which can
+differ by a day at a boundary. Server pagination cursors cannot be continued
+offline. Very large local ledgers are read page by page over IPC; a Rust-side
+aggregate is a follow-up if the per-read cost matters.

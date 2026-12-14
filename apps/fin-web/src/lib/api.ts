@@ -8,6 +8,7 @@
  */
 
 import type {
+  AccountBalance,
   AIAskInput,
   AIAskResponse,
   AICategorizeInput,
@@ -53,12 +54,29 @@ import type {
   User,
 } from "./types";
 
-import { offlineActive, offlineRequest } from "./offline";
+import { localRequestActive, offlineRequest } from "./offline";
 
 const configuredBase = import.meta.env.VITE_API_URL ?? "";
 
 /** Same origin by default, so `/v1/...` goes through Caddy or the Vite proxy. */
 export const API_BASE_URL = configuredBase.replace(/\/+$/, "");
+
+/**
+ * The origin requests go to. It is the build-time base until a local desktop
+ * profile connects to a server: that URL belongs to the session, like the
+ * access token, and is dropped when the page reloads.
+ */
+let activeBaseUrl = API_BASE_URL;
+
+/** The base URL the next request uses. */
+export function getApiBaseUrl(): string {
+  return activeBaseUrl;
+}
+
+/** Points the session at a server the user just connected. */
+export function configureApiBaseUrl(url: string | null): void {
+  activeBaseUrl = (url ?? API_BASE_URL).replace(/\/+$/, "");
+}
 
 const SESSION_EXPIRED_CODE = "unauthorized";
 
@@ -141,7 +159,7 @@ export function refreshAccessToken(): Promise<string> {
   refreshPromise ??= (async () => {
     // No body: the server reads the httpOnly fin_refresh cookie when the body is
     // absent, so JavaScript never sees the refresh token.
-    const response = await fetch(`${API_BASE_URL}/v1/auth/refresh`, {
+    const response = await fetch(`${activeBaseUrl}/v1/auth/refresh`, {
       method: "POST",
       credentials: "include",
     });
@@ -215,7 +233,7 @@ async function send(
   if (token !== null) {
     requestHeaders.set("Authorization", `Bearer ${token}`);
   }
-  return fetch(`${API_BASE_URL}${path}`, {
+  return fetch(`${activeBaseUrl}${path}`, {
     method,
     headers: requestHeaders,
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -225,10 +243,11 @@ async function send(
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  // The offline gate runs before any HTTP work and only opens in the desktop
-  // shell while the browser reports no connection; otherwise this is the same
-  // request pipeline as before.
-  if (offlineActive()) {
+  // The local gate runs before any HTTP work. It opens in the desktop shell
+  // when the profile is local (online or offline) and, for a server profile,
+  // only while the browser reports no connection; a browser never opens it, so
+  // its request pipeline is unchanged.
+  if (await localRequestActive()) {
     return (await offlineRequest(path, options)) as T;
   }
 
@@ -343,6 +362,12 @@ export const api = {
 
   accounts(): Promise<Account[]> {
     return request<Account[]>("/v1/accounts?include_archived=true");
+  },
+
+  accountBalances(includeArchived = false): Promise<AccountBalance[]> {
+    return request<AccountBalance[]>(
+      `/v1/accounts/balances?include_archived=${includeArchived ? "true" : "false"}`,
+    );
   },
 
   createAccount(input: AccountCreateInput): Promise<Account> {

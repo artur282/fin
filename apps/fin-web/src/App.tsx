@@ -20,6 +20,7 @@ import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
+import { WelcomePage } from "./pages/WelcomePage";
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -59,6 +60,7 @@ export default function App() {
                   </PublicOnly>
                 }
               />
+              <Route path="/welcome" element={<WelcomePage />} />
               <Route element={<RequireAuth />}>
                 <Route index element={<DashboardPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />

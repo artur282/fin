@@ -10,7 +10,9 @@ use uuid::Uuid;
 
 use super::*;
 
+mod connect;
 mod http_client;
+mod profile;
 mod sync_engine;
 
 const ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000001";
@@ -160,6 +162,7 @@ fn opening_a_database_creates_the_versioned_mirror_schema() {
             "conflicts",
             "goals",
             "outbox_mutations",
+            "profile",
             "schema_migrations",
             "subscriptions",
             "sync_state",
@@ -986,7 +989,6 @@ fn migration_two_adds_the_conflict_store_and_the_bootstrap_marker() {
         store.schema_version().expect("schema version"),
         i64::from(SCHEMA_VERSION)
     );
-    assert_eq!(store.schema_version().expect("schema version"), 2);
     assert!(!store.bootstrap_done().expect("bootstrap marker"));
     assert_eq!(store.conflict_count().expect("conflict count"), 0);
 
@@ -1746,7 +1748,10 @@ fn a_version_one_database_upgrades_in_place() {
     }
 
     let store = LocalStore::open(dir.db()).expect("the upgrade must run");
-    assert_eq!(store.schema_version().expect("schema version"), 2);
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        i64::from(SCHEMA_VERSION)
+    );
     assert_eq!(store.last_seq().expect("cursor"), 12);
     assert!(!store.bootstrap_done().expect("bootstrap marker"));
     assert_eq!(store.conflict_count().expect("conflict count"), 0);
@@ -1823,5 +1828,73 @@ fn archiving_a_never_synced_account_is_rejected() {
     assert!(
         matches!(error, StoreError::InvalidPayload(_)),
         "unexpected error: {error:?}"
+    );
+}
+#[test]
+fn list_pages_read_every_row_of_a_mirror_larger_than_one_page() {
+    let dir = TempDir::new("list-pages");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let ids: Vec<String> = (0..600)
+        .map(|index| format!("0194f0a0-0000-7000-8000-{index:012x}"))
+        .collect();
+    let changes: Vec<RemoteChange> = ids
+        .iter()
+        .enumerate()
+        .map(|(index, id)| RemoteChange {
+            seq: i64::try_from(index).expect("index fits") + 1,
+            entity: Entity::Account,
+            entity_id: id.clone(),
+            op: MutationOp::Create,
+            version: 1,
+            payload: json!({
+                "id": id,
+                "name": format!("Account {index:03}"),
+                "type": "checking",
+                "currency": "EUR",
+                "institution": null,
+                "opening_balance_minor": 0,
+                "archived_at": null,
+                "version": 1,
+                "created_at": format!("2026-01-01T00:{:02}:{:02}.000Z", index / 60, index % 60),
+                "updated_at": format!("2026-01-01T00:{:02}:{:02}.000Z", index / 60, index % 60),
+                "deleted_at": null
+            }),
+        })
+        .collect();
+    store
+        .apply_batch(&changes, 600)
+        .expect("the large mirror must apply");
+
+    let first = store
+        .list_active_page(Entity::Account, 0, 500)
+        .expect("the first page must read");
+    assert_eq!(first.len(), 500);
+    assert_eq!(first[0]["id"], json!(ids[0]));
+    assert_eq!(first[499]["id"], json!(ids[499]));
+
+    let second = store
+        .list_active_page(Entity::Account, 500, 500)
+        .expect("the second page must read");
+    assert_eq!(second.len(), 100, "the page holds the remaining rows");
+    assert_eq!(second[0]["id"], json!(ids[500]));
+    assert_eq!(second[99]["id"], json!(ids[599]));
+
+    let mut all: Vec<String> = first
+        .iter()
+        .chain(second.iter())
+        .map(|row| row["id"].as_str().expect("id").to_string())
+        .collect();
+    all.sort();
+    let mut expected = ids.clone();
+    expected.sort();
+    assert_eq!(all, expected, "the pages cover every row exactly once");
+
+    assert_eq!(
+        store
+            .list_active(Entity::Account)
+            .expect("default list")
+            .len(),
+        500,
+        "the default list stays a bounded page, not the whole mirror"
     );
 }

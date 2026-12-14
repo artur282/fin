@@ -7,12 +7,13 @@
 use std::collections::VecDeque;
 
 use serde_json::json;
+use uuid::Uuid;
 
 use super::{account_payload, category_payload, TempDir, ACCOUNT_ID, CATEGORY_ID};
 use crate::{
     AppliedMutation, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome, Entity,
-    LocalStore, MutationOp, NewMutation, PullChange, PullResponse, PushRequest, PushResponse,
-    RemoteChange, SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
+    LocalStore, LocalWriteRequest, MutationOp, NewMutation, PullChange, PullResponse, PushRequest,
+    PushResponse, RemoteChange, SyncApi, SyncError, SyncRunner, SyncSummary, PULL_PAGE, PUSH_BATCH,
 };
 
 #[derive(Debug)]
@@ -617,4 +618,244 @@ fn an_unknown_entity_in_a_pull_page_fails_without_moving_the_cursor() {
         "unexpected error: {error}"
     );
     assert_eq!(store.last_seq().expect("cursor"), 2);
+}
+
+#[test]
+fn an_upload_pushes_every_mutation_before_it_bootstraps() {
+    let dir = TempDir::new("sync-upload");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let local_id = Uuid::now_v7().to_string();
+    let write = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: local_id.clone(),
+            payload: json!({
+                "name": "Local cash",
+                "type": "cash",
+                "currency": "EUR",
+                "opening_balance_minor": 0
+            }),
+        })
+        .expect("the local account must write");
+
+    let mut api = FakeApi {
+        bootstrap: Some(Ok(BootstrapResponse {
+            accounts: vec![account_payload("Uploaded")],
+            last_seq: 4,
+            ..BootstrapResponse::default()
+        })),
+        ..FakeApi::default()
+    };
+    api.pushes
+        .push_back(Ok(applied_response(&write.mutation_id, &local_id, 1)));
+    api.pulls.push_back(Ok(PullResponse {
+        next_seq: 4,
+        ..PullResponse::default()
+    }));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .upload()
+        .expect("the upload must finish");
+    assert_eq!(
+        summary,
+        SyncSummary {
+            bootstrapped: true,
+            pushed: 1,
+            pulled: 0,
+            conflicts: 0,
+        }
+    );
+    let kinds: Vec<&str> = api
+        .calls
+        .iter()
+        .map(|call| match call {
+            Call::Push(_) => "push",
+            Call::Bootstrap => "bootstrap",
+            Call::Pull { .. } => "pull",
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        vec!["push", "bootstrap", "pull"],
+        "the outbox is pushed before the destructive bootstrap"
+    );
+
+    assert_eq!(store.pending_count().expect("pending"), 0);
+    let accounts = store.list_active(Entity::Account).expect("accounts");
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["name"], json!("Uploaded"));
+    assert!(store.bootstrap_done().expect("bootstrap marker"));
+}
+
+#[test]
+fn an_upload_the_server_does_not_accept_keeps_the_local_ledger() {
+    let dir = TempDir::new("sync-upload-refused");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let local_id = Uuid::now_v7().to_string();
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: local_id.clone(),
+            payload: json!({
+                "name": "Local cash",
+                "type": "cash",
+                "currency": "EUR",
+                "opening_balance_minor": 0
+            }),
+        })
+        .expect("the local account must write");
+
+    // A server that accepts nothing and reports nothing: the outbox stays
+    // queued, so the bootstrap replacement must refuse to run.
+    let mut api = FakeApi {
+        bootstrap: Some(Ok(BootstrapResponse {
+            accounts: vec![account_payload("Theirs")],
+            last_seq: 2,
+            ..BootstrapResponse::default()
+        })),
+        ..FakeApi::default()
+    };
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .upload()
+        .expect_err("a bootstrap over a non-empty outbox must fail");
+    assert!(
+        matches!(
+            error,
+            SyncError::Store(crate::StoreError::InvalidBootstrap { pending: 1 })
+        ),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        !api.calls
+            .iter()
+            .any(|call| matches!(call, Call::Pull { .. })),
+        "a failed upload must not pull"
+    );
+    let push_index = api
+        .calls
+        .iter()
+        .position(|call| matches!(call, Call::Push(_)))
+        .expect("the outbox must be pushed");
+    let bootstrap_index = api
+        .calls
+        .iter()
+        .position(|call| matches!(call, Call::Bootstrap))
+        .expect("the bootstrap must be requested");
+    assert!(
+        push_index < bootstrap_index,
+        "the push precedes the bootstrap: {:?}",
+        api.calls
+    );
+
+    let accounts = store.list_active(Entity::Account).expect("accounts");
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["name"], json!("Local cash"));
+    assert_eq!(store.pending_count().expect("pending"), 1);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+}
+#[test]
+fn an_upload_stops_before_the_bootstrap_when_a_mutation_conflicts() {
+    let dir = TempDir::new("sync-upload-conflict");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .init_local_profile(crate::DEFAULT_BASE_CURRENCY)
+        .expect("the local profile must exist");
+    let local_id = Uuid::now_v7().to_string();
+    let write = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: local_id.clone(),
+            payload: json!({
+                "name": "Local cash",
+                "type": "cash",
+                "currency": "EUR",
+                "opening_balance_minor": 0
+            }),
+        })
+        .expect("the local account must write");
+
+    let pending = store.pending_mutations(100).expect("the outbox must read");
+    assert_eq!(pending.len(), 9, "the seed plus the new account");
+    let mut response = PushResponse::default();
+    for mutation in pending {
+        if mutation.mutation_id == write.mutation_id {
+            response.conflicts.push(ConflictEntry {
+                mutation_id: mutation.mutation_id,
+                server_version: None,
+                server_payload: None,
+                reason: "duplicate_external_id".to_string(),
+            });
+        } else {
+            response.applied.push(AppliedMutation {
+                mutation_id: mutation.mutation_id,
+                entity_id: mutation.entity_id,
+                version: 1,
+                seq: None,
+                duplicate: false,
+            });
+        }
+    }
+    let mut api = FakeApi {
+        bootstrap: Some(Ok(BootstrapResponse {
+            accounts: vec![account_payload("Theirs")],
+            last_seq: 3,
+            ..BootstrapResponse::default()
+        })),
+        ..FakeApi::default()
+    };
+    api.pushes.push_back(Ok(response));
+
+    let error = SyncRunner::new(&mut api, &mut store)
+        .upload()
+        .expect_err("a conflicted upload must stop");
+    assert!(
+        matches!(error, SyncError::UploadConflict { conflicts: 1 }),
+        "unexpected error: {error:?}"
+    );
+    assert!(
+        error.to_string().contains("1 mutation(s)"),
+        "the error names the conflict count: {error}"
+    );
+    assert!(
+        !api.calls.iter().any(|call| matches!(call, Call::Bootstrap)),
+        "a conflicted upload must never bootstrap: {:?}",
+        api.calls
+    );
+    assert!(
+        !api.calls
+            .iter()
+            .any(|call| matches!(call, Call::Pull { .. })),
+        "a conflicted upload must not pull: {:?}",
+        api.calls
+    );
+
+    let accounts = store.list_active(Entity::Account).expect("accounts");
+    assert_eq!(
+        accounts.len(),
+        2,
+        "the seed account and the local row survive"
+    );
+    assert!(
+        accounts
+            .iter()
+            .any(|row| row["name"] == json!("Local cash")),
+        "the rejected row stays in the mirror: {accounts:?}"
+    );
+    assert_eq!(
+        store.count_active(Entity::Category).expect("categories"),
+        7,
+        "the rest of the local ledger is intact"
+    );
+    assert_eq!(store.conflict_count().expect("conflicts"), 1);
+    assert_eq!(store.pending_count().expect("pending"), 0);
+    assert!(!store.bootstrap_done().expect("bootstrap marker"));
+    assert_eq!(
+        store.profile().expect("profile").expect("profile").mode,
+        crate::ProfileMode::Local,
+        "the local profile is untouched"
+    );
 }

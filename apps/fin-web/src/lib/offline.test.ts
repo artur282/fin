@@ -1,7 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { api } from "./api";
-import { offlineActive, offlineRequest } from "./offline";
+import {
+  localFallbackActive,
+  offlineActive,
+  offlineRequest,
+  resetLocalMode,
+  setLocalFallback,
+} from "./offline";
+import { fetchAllTransactions } from "./queries";
 import type { TauriGlobal } from "./native";
 
 type Row = Record<string, unknown>;
@@ -128,6 +135,8 @@ function goalRow(overrides: Row = {}): Row {
 interface FakeMirror {
   rows: Record<string, Row[]>;
   bootstrapped?: boolean;
+  /** The device profile the bridge reports; absent means a first run. */
+  profile?: { mode: "local" | "server"; base_currency?: string } | null;
 }
 
 type InvokeMock = ReturnType<
@@ -154,8 +163,23 @@ function installBridge(mirror: FakeMirror): InvokeMock {
           last_seq: 0,
           bootstrap_done: mirror.bootstrapped ?? true,
         };
-      case "local_list":
-        return rows.filter((row) => row.deleted_at == null);
+      case "local_profile":
+        if (!mirror.profile) {
+          return null;
+        }
+        return {
+          mode: mirror.profile.mode,
+          profile_id: "profile-1",
+          base_currency: mirror.profile.base_currency ?? "EUR",
+          created_at: MIRROR_STAMP,
+        };
+      case "local_list": {
+        const offset = Number(args?.offset ?? 0);
+        const limit = Number(args?.limit ?? 500);
+        return rows
+          .filter((row) => row.deleted_at == null)
+          .slice(offset, offset + limit);
+      }
       case "local_get": {
         const entityId = String(args?.entityId ?? "");
         return rows.find((row) => row.id === entityId) ?? null;
@@ -278,7 +302,10 @@ describe("offline request layer", () => {
     expect(String((fetchMock.mock.calls[0] as unknown[])[0])).toBe(
       "/v1/accounts?include_archived=true",
     );
-    expect(invoke).not.toHaveBeenCalled();
+    expect(
+      callOf(invoke, "local_list"),
+      "a server profile keeps the HTTP data path; only the profile is read locally",
+    ).toBeNull();
   });
 
   it("keeps the HTTP client in a plain browser while offline", async () => {
@@ -323,7 +350,11 @@ describe("offline request layer", () => {
       },
     ]);
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(callOf(invoke, "local_list")?.[1]).toEqual({ entity: "account" });
+    expect(callOf(invoke, "local_list")?.[1]).toEqual({
+      entity: "account",
+      limit: 500,
+      offset: 0,
+    });
   });
 
   it("drops archived accounts unless the request asks for them", async () => {
@@ -829,4 +860,414 @@ describe("offline request layer", () => {
     expect(callOf(invoke, "local_update")).toBeNull();
     expect(callOf(invoke, "local_delete")).toBeNull();
   });
-});
+
+describe("local profile routing", () => {
+  beforeEach(() => {
+    setOnline(true);
+    delete window.__TAURI__;
+    resetLocalMode();
+    setLocalFallback(false);
+  });
+
+  afterEach(() => {
+    restoreConnection();
+    delete window.__TAURI__;
+    resetLocalMode();
+    setLocalFallback(false);
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("serves the mirror online without a bootstrap when the profile is local", async () => {
+    const invoke = installBridge({
+      ...FULL_ACCOUNTS,
+      bootstrapped: false,
+      profile: { mode: "local" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const accounts = await api.accounts();
+    expect(accounts.map((row) => row.id)).toEqual([ACCOUNT_ID, ARCHIVED_ID]);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callOf(invoke, "local_list")?.[1]).toEqual({
+      entity: "account",
+      limit: 500,
+      offset: 0,
+    });
+  });
+
+  it("keeps the HTTP client online when the profile is a server profile", async () => {
+    const invoke = installBridge({ rows: {}, profile: { mode: "server" } });
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify([])));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.accounts()).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(callOf(invoke, "local_list")).toBeNull();
+  });
+
+  it("keeps the offline mirror and its bootstrap check for a server profile", async () => {
+    setOnline(false);
+    const invoke = installBridge({
+      rows: { account: [accountRow()] },
+      bootstrapped: false,
+      profile: { mode: "server" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.accounts()).rejects.toThrow(
+      "The local mirror has not been synced yet. Go online and sync once before using Fin offline.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callOf(invoke, "local_list")).toBeNull();
+  });
+
+  it("computes balances from the mirror in local mode", async () => {
+    installBridge({
+      rows: {
+        account: [
+          accountRow(),
+          accountRow({
+            id: ARCHIVED_ID,
+            name: "Old card",
+            type: "credit_card",
+            archived_at: "2026-11-30T00:00:00.000Z",
+            created_at: "2026-11-01T08:00:00.000Z",
+          }),
+        ],
+        transaction: [
+          transactionRow({ id: TX_OLD, amount_minor: -1_500 }),
+          transactionRow({ id: TX_SAME_DAY, account_id: ARCHIVED_ID, amount_minor: -500 }),
+        ],
+      },
+      profile: { mode: "local" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.accountBalances()).resolves.toEqual([
+      {
+        account_id: ACCOUNT_ID,
+        name: "Everyday",
+        currency: "EUR",
+        balance_minor: 8_500,
+      },
+    ]);
+    await expect(api.accountBalances(true)).resolves.toEqual([
+      {
+        account_id: ARCHIVED_ID,
+        name: "Old card",
+        currency: "EUR",
+        balance_minor: 9_500,
+      },
+      {
+        account_id: ACCOUNT_ID,
+        name: "Everyday",
+        currency: "EUR",
+        balance_minor: 8_500,
+      },
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("computes the monthly report and budget status from the mirror in local mode", async () => {
+    installBridge({
+      rows: {
+        account: [accountRow({ opening_balance_minor: 10_000 })],
+        category: [
+          categoryRow(CATEGORY_FOOD, "Groceries", "expense"),
+          categoryRow(CATEGORY_SALARY, "Salary", "income"),
+        ],
+        transaction: [
+          transactionRow({
+            id: TX_OLD,
+            date: "2026-12-02",
+            amount_minor: -1_500,
+            category_id: CATEGORY_FOOD,
+            counterparty: null,
+          }),
+          transactionRow({
+            id: TX_SAME_DAY,
+            date: "2026-12-03",
+            amount_minor: 5_000,
+            category_id: CATEGORY_SALARY,
+            counterparty: "Employer",
+          }),
+          transactionRow({
+            id: TX_RECENT,
+            date: "2026-12-04",
+            amount_minor: -1_000,
+            currency: "USD",
+            counterparty: "Amazon",
+          }),
+          transactionRow({ id: "0194f0a0-0000-7000-8000-0000000000a9", date: "2025-12-31", amount_minor: -9_999 }),
+        ],
+        subscriptions: [],
+        budget: [budgetRow({ amount_minor: 3_000, category_id: CATEGORY_FOOD })],
+      },
+      profile: { mode: "local" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const report = await api.monthlyReport("2026-12");
+    expect(report).toEqual({
+      month: "2026-12",
+      currency: "EUR",
+      income_minor: 5_000,
+      expenses_minor: 1_500,
+      net_minor: 3_500,
+      top_categories: [
+        { category_id: CATEGORY_FOOD, name: "Groceries", amount_minor: 1_500 },
+      ],
+      top_counterparties: [{ counterparty: "Unknown", amount_minor: 1_500 }],
+      subscriptions: { count: 0, monthly_minor: 0 },
+      budget_variance: [
+        {
+          budget_id: BUDGET_MONTH,
+          category_id: CATEGORY_FOOD,
+          category_name: "Groceries",
+          currency: "EUR",
+          period: "month",
+          window_start: "2026-12-01",
+          window_end: "2027-01-01",
+          amount_minor: 3_000,
+          spent_minor: 1_500,
+          remaining_minor: 1_500,
+          percent: 50,
+          alert: "ok",
+        },
+      ],
+      excluded_transactions: 1,
+      note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because v1 has no FX conversion.",
+    });
+
+    const status = await api.budgetStatus("2026-12");
+    expect(status).toHaveLength(1);
+    expect(status[0].spent_minor).toBe(1_500);
+    expect(status[0].alert).toBe("ok");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads every row of a mirror larger than one page", async () => {
+    const transactions = Array.from({ length: 600 }, (_, index) =>
+      transactionRow({
+        id: "0194f0a0-0000-7000-8000-" + String(index).padStart(12, "0"),
+        date: "2026-12-" + String((index % 28) + 1).padStart(2, "0"),
+        amount_minor: index % 2 === 0 ? -200 : 1_000,
+        counterparty: index % 2 === 0 ? "Shop" : "Employer",
+        category_id: null,
+      }),
+    );
+    const invoke = installBridge({
+      rows: { account: [accountRow()], transaction: transactions },
+      profile: { mode: "local" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const report = await api.monthlyReport("2026-12");
+    expect(report.income_minor).toBe(300_000);
+    expect(report.expenses_minor).toBe(60_000);
+    expect(report.excluded_transactions).toBe(0);
+
+    await expect(api.accountBalances()).resolves.toEqual([
+      {
+        account_id: ACCOUNT_ID,
+        name: "Everyday",
+        currency: "EUR",
+        balance_minor: 250_000,
+      },
+    ]);
+
+    const all = await fetchAllTransactions();
+    expect(all.items).toHaveLength(600);
+    expect(all.truncated).toBe(false);
+
+    const offsets = invoke.mock.calls
+      .filter(([name]) => name === "local_list")
+      .map(([, args]) => args?.offset);
+    expect(offsets).toContain(500);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("honours the requested currency and rejects inputs the API rejects", async () => {
+    installBridge({
+      rows: {
+        transaction: [
+          transactionRow({ id: TX_OLD, amount_minor: -1_000, currency: "USD" }),
+          transactionRow({ id: TX_RECENT, amount_minor: -2_000, currency: "EUR" }),
+        ],
+      },
+      profile: { mode: "local", base_currency: "USD" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const usd = await api.monthlyReport("2026-12");
+    expect(usd.currency).toBe("USD");
+    expect(usd.expenses_minor).toBe(1_000);
+    expect(usd.excluded_transactions).toBe(1);
+
+    const eur = await api.monthlyReport("2026-12", "eur");
+    expect(eur.currency).toBe("EUR");
+    expect(eur.expenses_minor).toBe(2_000);
+
+    await expect(api.monthlyReport("2026-13")).rejects.toThrow(
+      "month must use YYYY-MM between 1900-01 and 2100-12",
+    );
+    await expect(api.monthlyReport("2026-12", "EURO")).rejects.toThrow(
+      "currency must be a three-letter ISO-4217 code",
+    );
+    await expect(api.budgetStatus("2026-12", "week" as never)).rejects.toThrow(
+      "period must be month, quarter or year",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  async function state_delete(invoke: InvokeMock, entityId: string) {
+    await expect(
+      offlineRequest("/v1/accounts/" + entityId, { method: "DELETE" }),
+    ).resolves.toBeUndefined();
+    expect(callOf(invoke, "local_delete")?.[1]).toEqual({
+      entity: "account",
+      entityId,
+    });
+  }
+
+  it("accepts a local write without a bootstrap and never calls the API", async () => {
+    const invoke = installBridge({ rows: {}, bootstrapped: false, profile: { mode: "local" } });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const created = await api.createAccount({
+      name: "Cash",
+      type: "cash",
+      currency: "EUR",
+    });
+    expect(created).toMatchObject({ name: "Cash", type: "cash", currency: "EUR", version: 1 });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "account",
+      payload: { name: "Cash", type: "cash", currency: "EUR" },
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    await state_delete(invoke, created.id);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("serves the mirror online without a bootstrap when the server fallback is active", async () => {
+    setOnline(true);
+    const invoke = installBridge({
+      rows: { account: [accountRow()] },
+      bootstrapped: false,
+      profile: { mode: "server" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    setLocalFallback(true);
+    expect(localFallbackActive()).toBe(true);
+    await expect(api.accounts()).resolves.toHaveLength(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callOf(invoke, "local_list")?.[1]).toMatchObject({ entity: "account" });
+
+    setLocalFallback(false);
+    fetchMock.mockResolvedValue(new Response(JSON.stringify([])));
+    await expect(api.accounts()).resolves.toEqual([]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("computes the local aggregates from the mirror in fallback mode", async () => {
+    setOnline(true);
+    installBridge({
+      rows: {
+        account: [accountRow({ opening_balance_minor: 10_000 })],
+        category: [categoryRow(CATEGORY_FOOD, "Groceries", "expense")],
+        transaction: [
+          transactionRow({
+            id: TX_OLD,
+            date: "2026-12-02",
+            amount_minor: -1_500,
+            category_id: CATEGORY_FOOD,
+          }),
+          transactionRow({
+            id: TX_RECENT,
+            date: "2026-12-03",
+            amount_minor: 4_000,
+            category_id: null,
+          }),
+        ],
+        budget: [budgetRow({ amount_minor: 3_000, category_id: CATEGORY_FOOD })],
+      },
+      profile: { mode: "server" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    setLocalFallback(true);
+    const report = await api.monthlyReport("2026-12");
+    expect(report.currency).toBe("EUR");
+    expect(report.income_minor).toBe(4_000);
+    expect(report.expenses_minor).toBe(1_500);
+    expect(report.budget_variance).toHaveLength(1);
+
+    await expect(api.accountBalances()).resolves.toEqual([
+      {
+        account_id: ACCOUNT_ID,
+        name: "Everyday",
+        currency: "EUR",
+        balance_minor: 12_500,
+      },
+    ]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("keeps the connect-a-server message in fallback mode", async () => {
+    setOnline(true);
+    installBridge({ rows: {}, profile: { mode: "server" } });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    setLocalFallback(true);
+    await expect(api.forecast(6)).rejects.toThrow(
+      "Forecasting needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.me()).rejects.toThrow(
+      "Account settings needs a server. Connect Fin to a server to use it.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("answers server-only features with a connect-a-server message", async () => {
+    const invoke = installBridge({ rows: {}, profile: { mode: "local" } });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.forecast(6)).rejects.toThrow(
+      "Forecasting needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.imports()).rejects.toThrow(
+      "Importing needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.aiStatus()).rejects.toThrow(
+      "AI assistance needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.exportData()).rejects.toThrow(
+      "Data export needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.devices()).rejects.toThrow(
+      "Device management needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.me()).rejects.toThrow(
+      "Account settings needs a server. Connect Fin to a server to use it.",
+    );
+    await expect(api.detectSubscriptions()).rejects.toThrow(
+      "Subscription detection needs a server. Connect Fin to a server to use it.",
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(callOf(invoke, "local_list")).toBeNull();
+  });
+});});

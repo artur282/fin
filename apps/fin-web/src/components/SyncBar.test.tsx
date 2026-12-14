@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { setAccessToken } from "../lib/api";
 import type { TauriGlobal } from "../lib/native";
+import { setLocalFallback } from "../lib/offline";
 
 import { SyncBar } from "./SyncBar";
 
@@ -57,6 +58,7 @@ const expectedBase = import.meta.env.VITE_API_URL || window.location.origin;
 describe("SyncBar", () => {
   beforeEach(() => {
     setAccessToken(null);
+    setLocalFallback(false);
     delete window.__TAURI__;
     restoreConnection();
   });
@@ -66,6 +68,7 @@ describe("SyncBar", () => {
     delete window.__TAURI__;
     restoreConnection();
     setAccessToken(null);
+    setLocalFallback(false);
   });
 
   it("renders nothing in a plain browser", () => {
@@ -188,6 +191,48 @@ describe("SyncBar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
 
     expect(await screen.findByText("Sign in again before syncing.")).toBeTruthy();
+    expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toHaveLength(0);
+  });
+
+
+  it("shows the device-copy notice while the server session is not restored", async () => {
+    const invoke = vi.fn<
+      (command: string, args?: Record<string, unknown>) => Promise<unknown>
+    >(async () => ({ pending: 0, conflicts: 0, last_seq: 4, bootstrap_done: true }));
+    installBridge(invoke);
+    setLocalFallback(true);
+    renderBar();
+
+    expect(
+      await screen.findByText("Server session not restored · showing the copy on this device"),
+    ).toBeTruthy();
+    const link = screen.getByRole("link", { name: "Connect" });
+    expect(link.getAttribute("href")).toBe("/settings");
+  });
+
+  it("points a local profile at Settings instead of asking for a login", async () => {
+    const invoke = vi.fn<
+      (command: string, args?: Record<string, unknown>) => Promise<unknown>
+    >(async (command) => {
+      if (command === "local_profile") {
+        return {
+          mode: "local",
+          profile_id: "profile-1",
+          base_currency: "EUR",
+          created_at: "2026-12-14T09:00:00.000Z",
+        };
+      }
+      return { pending: 0, conflicts: 0, last_seq: 0, bootstrap_done: false };
+    });
+    installBridge(invoke);
+    renderBar();
+
+    await screen.findByText("Pending 0");
+    fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
+
+    expect(
+      await screen.findByText("Connect a server in Settings to sync this ledger."),
+    ).toBeTruthy();
     expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toHaveLength(0);
   });
 

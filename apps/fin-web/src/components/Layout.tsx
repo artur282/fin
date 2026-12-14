@@ -93,6 +93,9 @@ export function RequireAuth() {
   if (status === "loading") {
     return <LoadingScreen />;
   }
+  if (status === "unconfigured") {
+    return <Navigate to="/welcome" replace />;
+  }
   if (status === "anonymous") {
     return (
       <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />

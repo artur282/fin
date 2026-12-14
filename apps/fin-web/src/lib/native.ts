@@ -13,6 +13,8 @@
  * camelCase TypeScript type here so no component sees the wire shape.
  */
 
+import type { TokenPair, User } from "./types";
+
 /** The invoke function Tauri installs on the page. */
 export type TauriInvoke = (
   command: string,
@@ -137,9 +139,23 @@ export async function nativeStatus(): Promise<NativeStatus> {
   };
 }
 
-/** The active mirror rows of one entity (account, transaction, ...). */
-export async function nativeList(entity: string): Promise<unknown[]> {
-  return (await requireBridge()("local_list", { entity })) as unknown[];
+/**
+ * One page of the active mirror rows of one entity (account, transaction, ...).
+ *
+ * `limit` is a page size the Rust store bounds (1..=500) and `offset` walks
+ * the pages in `(created_at, id)` order, so a caller can read a mirror larger
+ * than one page without the list silently stopping at the first 500 rows.
+ */
+export async function nativeList(
+  entity: string,
+  limit: number,
+  offset = 0,
+): Promise<unknown[]> {
+  return (await requireBridge()("local_list", {
+    entity,
+    limit,
+    offset,
+  })) as unknown[];
 }
 
 /**
@@ -241,4 +257,115 @@ export function nativeErrorMessage(error: unknown): string {
     return error.message;
   }
   return "The desktop command failed. Try again.";
+}
+
+// --- device profile, local mode and the server connection -----------------
+
+/** How the device profile is backed. */
+export type NativeProfileMode = "local" | "server";
+
+/** The device profile the native store reports. */
+export interface NativeProfile {
+  mode: NativeProfileMode;
+  profileId: string;
+  baseCurrency: string;
+  createdAt: string;
+}
+
+/** The `local_login` response: the user plus the in-memory token pair. */
+export interface NativeLogin {
+  user: User;
+  tokens: TokenPair;
+}
+
+interface RawProfile {
+  mode: NativeProfileMode;
+  profile_id: string;
+  base_currency: string;
+  created_at: string;
+}
+
+function toProfile(raw: RawProfile): NativeProfile {
+  return {
+    mode: raw.mode,
+    profileId: raw.profile_id,
+    baseCurrency: raw.base_currency,
+    createdAt: raw.created_at,
+  };
+}
+
+/** The device profile, or null on a first run (no welcome choice yet). */
+export async function nativeProfile(): Promise<NativeProfile | null> {
+  const raw = (await requireBridge()("local_profile")) as RawProfile | null;
+  return raw === null ? null : toProfile(raw);
+}
+
+/** Creates the local profile and seeds the starter ledger once. */
+export async function nativeInit(): Promise<NativeProfile> {
+  return toProfile((await requireBridge()("local_init")) as RawProfile);
+}
+
+/** Stores a new base currency on the device profile. */
+export async function nativeSetBaseCurrency(currency: string): Promise<NativeProfile> {
+  const raw = (await requireBridge()("local_set_base_currency", {
+    currency,
+  })) as RawProfile;
+  return toProfile(raw);
+}
+
+/**
+ * Logs in to a server once. The credentials travel to the Rust command and are
+ * never stored; the tokens live in the returned value and in memory only.
+ */
+export async function nativeLogin(
+  baseUrl: string,
+  email: string,
+  password: string,
+): Promise<NativeLogin> {
+  const raw = (await requireBridge()("local_login", {
+    baseUrl,
+    email,
+    password,
+  })) as NativeLogin;
+  return { user: raw.user, tokens: raw.tokens };
+}
+
+/** True when the server account holds no financial data at all. */
+export async function nativeServerEmpty(
+  baseUrl: string,
+  accessToken: string,
+): Promise<boolean> {
+  return (await requireBridge()("local_server_empty", {
+    baseUrl,
+    accessToken,
+  })) as boolean;
+}
+
+/** Pushes the outbox, then bootstraps and pulls through the native engine. */
+export async function nativeUpload(
+  baseUrl: string,
+  accessToken: string,
+): Promise<NativeSyncReport> {
+  const raw = (await requireBridge()("local_upload", {
+    baseUrl,
+    accessToken,
+  })) as RawSyncReport;
+  return {
+    bootstrapped: raw.bootstrapped,
+    pushed: raw.pushed,
+    pulled: raw.pulled,
+    conflicts: raw.conflicts,
+  };
+}
+
+/** Replaces the local ledger with the server snapshot and flips the profile. */
+export async function nativeUseServer(
+  baseUrl: string,
+  accessToken: string,
+): Promise<NativeProfile> {
+  const raw = (await requireBridge()("local_use_server", {
+    baseUrl,
+    accessToken,
+  })) as RawProfile;
+  return toProfile(raw);
 }

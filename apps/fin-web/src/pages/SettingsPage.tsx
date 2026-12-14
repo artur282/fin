@@ -15,8 +15,10 @@ import {
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDateTime } from "../lib/format";
+import { nativeErrorMessage, nativeSetBaseCurrency } from "../lib/native";
 import { queryKeys, useDevices, useMe } from "../lib/queries";
 import type { DataExport, Device } from "../lib/types";
+import { ConnectServerForm } from "../components/ConnectServerForm";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -33,7 +35,23 @@ function downloadExport(data: DataExport) {
   URL.revokeObjectURL(url);
 }
 
+/**
+ * Settings is the server page in a browser or a server profile, and the local
+ * page when the device profile is local: no device or export cards, because
+ * those features need the API.
+ */
 export function SettingsPage() {
+  const { mode, serverSessionExpired } = useAuth();
+  if (mode === "local") {
+    return <LocalSettings />;
+  }
+  if (serverSessionExpired) {
+    return <FallbackSettings />;
+  }
+  return <ServerSettings />;
+}
+
+function ServerSettings() {
   const { signOut } = useAuth();
   const navigate = useNavigate();
   const [deletePassword, setDeletePassword] = useState("");
@@ -270,6 +288,144 @@ export function SettingsPage() {
         </Card>
 
         <Card title="Session" description="Clear the in-memory access token and the refresh cookie.">
+          <Button variant="danger" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+function LocalSettings() {
+  const { profile, applyProfile, signOut } = useAuth();
+  const [currency, setCurrency] = useState(profile?.baseCurrency ?? "EUR");
+  const [currencyError, setCurrencyError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function handleCurrency(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setCurrencyError(null);
+    setSaving(true);
+    try {
+      const updated = await nativeSetBaseCurrency(currency.trim());
+      applyProfile(updated);
+    } catch (caught) {
+      setCurrencyError(nativeErrorMessage(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        description="This ledger lives on this device. A server is optional and only adds sync."
+      />
+      <div className="space-y-4">
+        <Card
+          title="Local profile"
+          description="A device-only identity: no token, no account, no network."
+        >
+          {profile ? (
+            <>
+              <dl className="grid gap-4 sm:grid-cols-3">
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Mode
+                  </dt>
+                  <dd className="mt-1 text-sm text-slate-900">Local</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Profile
+                  </dt>
+                  <dd className="mt-1 break-all text-sm text-slate-900">{profile.profileId}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Created
+                  </dt>
+                  <dd className="mt-1 text-sm text-slate-900">
+                    {formatDateTime(profile.createdAt)}
+                  </dd>
+                </div>
+              </dl>
+              <form
+                onSubmit={handleCurrency}
+                className="mt-4 space-y-3 border-t-2 border-[#111] pt-4"
+              >
+                <TextField
+                  label="Base currency"
+                  hint="Only this currency is included in local reports. v1 has no FX conversion."
+                  value={currency}
+                  onChange={(event) => setCurrency(event.target.value)}
+                />
+                <ErrorBanner message={currencyError} />
+                <Button type="submit" variant="secondary" disabled={saving}>
+                  {saving ? "Saving…" : "Save base currency"}
+                </Button>
+              </form>
+            </>
+          ) : (
+            <Spinner label="Loading local profile" />
+          )}
+        </Card>
+
+        <Card
+          title="Connect to a server"
+          description="Upload this ledger into an empty server account, or use the server ledger instead."
+        >
+          <ConnectServerForm />
+        </Card>
+
+        <Card
+          title="Session"
+          description="Signing out returns to the welcome screen. Nothing on this device is deleted."
+        >
+          <Button variant="danger" onClick={() => void signOut()}>
+            Sign out
+          </Button>
+        </Card>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Settings for a server profile whose session did not survive: the app is
+ * showing the device copy, so the server cards (profile, devices, export) have
+ * no session to read. The connect form is the action that resumes sync.
+ */
+function FallbackSettings() {
+  const { signOut } = useAuth();
+
+  return (
+    <>
+      <PageHeader
+        title="Settings"
+        description="The server session is not restored. Fin is showing the copy saved on this device."
+      />
+      <div className="space-y-4">
+        <Card title="Server session not restored">
+          <p role="status" className="text-sm leading-relaxed text-slate-700">
+            Fin could not restore your server session, so it is showing the copy saved on this
+            device. Your data is unchanged. Connect to the server to resume sync.
+          </p>
+        </Card>
+
+        <Card
+          title="Connect to a server"
+          description="Sign in again to resume sync. The device copy is kept until the session is restored."
+        >
+          <ConnectServerForm />
+        </Card>
+
+        <Card
+          title="Session"
+          description="Leave the device copy and return to the login page. Nothing on this device is deleted."
+        >
           <Button variant="danger" onClick={() => void signOut()}>
             Sign out
           </Button>

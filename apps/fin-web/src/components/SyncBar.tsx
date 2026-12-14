@@ -1,16 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Link } from "react-router-dom";
 
 import { getAccessToken } from "../lib/api";
 import {
   nativeAvailable,
   nativeErrorMessage,
+  nativeProfile,
   nativeStatus,
   nativeSync,
   type NativeStatus,
   type NativeSyncReport,
 } from "../lib/native";
 
+import { localFallbackActive, subscribeLocalFallback } from "../lib/offline";
 import { Button } from "./ui";
 
 /**
@@ -45,6 +47,7 @@ function resultLine(report: NativeSyncReport): string {
  */
 export function SyncBar() {
   const available = nativeAvailable();
+  const fallback = useSyncExternalStore(subscribeLocalFallback, localFallbackActive);
   const [status, setStatus] = useState<NativeStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -71,7 +74,13 @@ export function SyncBar() {
     try {
       const token = getAccessToken();
       if (token === null) {
-        setError("Sign in again before syncing.");
+        // A local profile has no token at all; it needs a server, not a login.
+        const profile = await nativeProfile().catch(() => null);
+        setError(
+          profile?.mode === "local" || localFallbackActive()
+            ? "Connect a server in Settings to sync this ledger."
+            : "Sign in again before syncing.",
+        );
         return;
       }
       setResult(await nativeSync(syncApiBase(), token));
@@ -128,6 +137,22 @@ export function SyncBar() {
       className="border-b-2 border-[#111] bg-[#f4f4f4] px-4 py-2 md:px-6"
     >
       <div className="mx-auto flex w-full max-w-7xl flex-wrap items-center gap-x-4 gap-y-2">
+        {fallback ? (
+          <>
+            <p
+              role="status"
+              className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#b36b00]"
+            >
+              Server session not restored · showing the copy on this device
+            </p>
+            <Link
+              to="/settings"
+              className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#c7261b] underline underline-offset-2"
+            >
+              Connect
+            </Link>
+          </>
+        ) : null}
         {status ? (
           <>
             <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#111]">
