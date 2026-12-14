@@ -53,17 +53,24 @@ helper processes (untested here, serve as a local smoke recipe):
 On startup, an AppImage build checks the latest published GitHub release of
 `artur282/fin` (`FIN_DESKTOP_UPDATE_REPO` can override; `FIN_DESKTOP_UPDATE_URL`
 accepts a full latest-release API URL). It compares the release tag `vX.Y.Z`
-with the running binary's Cargo version, downloads the `.AppImage` asset and
-`SHA256SUMS`, verifies SHA-256, writes a temp file next to the running AppImage,
-chmods 0755 and renames it over atomically. The new version starts on the next
-launch. Failures leave the current AppImage untouched and log to stderr.
+with the running binary's Cargo version, downloads the `.AppImage` asset,
+`SHA256SUMS` and `SHA256SUMS.sig`, verifies the Ed25519 signature over the exact
+checksum bytes with an embedded public key, then verifies SHA-256, writes a temp
+file next to the running AppImage, chmods 0755 and renames it over atomically.
+The new version starts on the next launch. Failures leave the current AppImage
+untouched and log to stderr.
 
 - Requires running from an AppImage (`APPIMAGE`); dev/binary builds skip.
 - `FIN_DESKTOP_AUTO_UPDATE=0` disables the check.
-- Updates are checksum-verified, not signed: the release `SHA256SUMS` is fetched
-  over HTTPS from GitHub; a compromised GitHub account could replace both.
-- The release workflow builds the AppImage and `SHA256SUMS` on `v*` tags and
-  attaches them to the GitHub release.
+- Updates are signature- and checksum-verified. The release workflow signs
+  `SHA256SUMS` with the Ed25519 key from the `DESKTOP_SIGNING_KEY_BASE64` secret
+  and publishes `SHA256SUMS.sig` (hex). The public key is committed at
+  `src-tauri/keys/updater-signing.pub.pem` and embedded in the binary; a release
+  without a valid signature is refused. A compromised GitHub account alone can no
+  longer replace a release.
+- The private key lives outside the repository (see `docs/release-signing.md`)
+  and must be backed up.
+- The release workflow builds, signs and verifies the AppImage on `v*` tags.
 - The happy download -> verify -> rename path is not exercised end to end in CI.
 
 A bundled AppImage is produced by `npm run build`; `--no-bundle` is for local

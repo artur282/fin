@@ -56,13 +56,13 @@ SyncEngine tests, not exercised on the emulator.
 | No-bundle build | 2m15s | `npx tauri build --no-bundle` |
 | Binary | 11.8 MB | `src-tauri/target/release/fin-desktop` |
 | Runtime | not verified | host lacks `/usr/libexec/webkit2gtk-4.1/WebKitNetworkProcess`; `WEBKIT_EXEC_PATH` recipe documented |
-| Updater | 10 unit tests | `cargo test` for semver, SHA256SUMS and release JSON |
+| Updater | 11 unit tests | `cargo test` for semver, SHA256SUMS, the Ed25519 signature and release JSON |
 | Web origin | 6 tests | `FIN_DESKTOP_WEB_URL`; invalid URLs/credentials ignored, logs redacted |
 | Local store | 18 tests | SQLite six-entity mirror, outbox coalescing and pull apply; `cargo test --lib` |
 | Sync engine | 30 tests | bootstrap, push/conflict drain, pull pagination, loop guards, failure atomicity; fake `SyncApi` |
 | HTTP client | included above | `/v1/sync/*` against a std TcpListener mock; 401 and malformed bodies |
 | Commands | 29 tests | status/list/conflicts/resolve/sync + optimistic create/update/delete and coalescing; `cargo test` bin |
-| Rust tests | 101 total | 56 lib + 45 bin |
+| Rust tests | 102 total | 56 lib + 46 bin |
 | Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; not signed; happy path not E2E |
 
 This is a shell: it loads the existing `apps/fin-web` build in a native window

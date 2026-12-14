@@ -1,3 +1,6 @@
+import java.io.File
+import java.util.Properties
+
 // :app — the Fin Android client. Single module on purpose: the scaffold has one
 // screen per tab and no feature modules yet.
 //
@@ -8,6 +11,19 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
 }
+
+// Release signing: CI supplies ANDROID_KEYSTORE_PATH and the credentials as
+// environment variables; a local build reads ~/.local/share/fin-keys/fin-release.properties.
+// Without a keystore the release variant stays unsigned, never silently debug-signed.
+val signingProperties = Properties().apply {
+    val configured = System.getenv("ANDROID_SIGNING_PROPERTIES")?.let(::File)
+        ?: File(System.getProperty("user.home"), ".local/share/fin-keys/fin-release.properties")
+    if (configured.isFile) {
+        configured.inputStream().use { load(it) }
+    }
+}
+val releaseKeystore: File? = System.getenv("ANDROID_KEYSTORE_PATH")?.let(::File)
+    ?: signingProperties.getProperty("storeFile")?.let(::File)
 
 android {
     namespace = "com.artur282.fin"
@@ -30,9 +46,24 @@ android {
         )
     }
 
+    signingConfigs {
+        if (releaseKeystore?.isFile == true) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                    ?: signingProperties.getProperty("storePassword")
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+                    ?: signingProperties.getProperty("keyAlias")
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+                    ?: signingProperties.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

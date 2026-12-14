@@ -3,7 +3,8 @@
 //! The check runs at most once per launch, in a background thread, against the
 //! public GitHub latest-release API. The running AppImage is replaced only when
 //! the release ships an `.AppImage` asset whose SHA-256 matches the
-//! `SHA256SUMS` asset. Every failure is logged to stderr and leaves the
+//! `SHA256SUMS` asset AND the sums carry a valid Ed25519 signature
+//! (`SHA256SUMS.sig`). Every failure is logged to stderr and leaves the
 //! installed AppImage untouched.
 
 use std::fs::{self, File};
@@ -21,6 +22,12 @@ const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
 const DEFAULT_REPO: &str = "artur282/fin";
 const USER_AGENT: &str = "fin-desktop-updater";
 const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS";
+const SIGNATURE_ASSET_NAME: &str = "SHA256SUMS.sig";
+/// Ed25519 public key (raw 32 bytes) for the release checksum signature.
+const CHECKSUMS_PUBLIC_KEY: [u8; 32] = [
+    0xe5, 0xa6, 0x72, 0xc1, 0x4b, 0x7c, 0xcf, 0x65, 0xcd, 0x9e, 0x12, 0xea, 0x43, 0x10, 0xf4, 0x77,
+    0xce, 0xd3, 0x58, 0x5f, 0x0e, 0x47, 0x79, 0x7e, 0xf5, 0xf7, 0x24, 0xe4, 0x65, 0xbb, 0x67, 0x8c,
+];
 const APPIMAGE_EXTENSION: &str = ".appimage";
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -155,6 +162,42 @@ pub(crate) fn checksums_asset(release: &Release) -> Option<&ReleaseAsset> {
         .assets
         .iter()
         .find(|asset| asset.name.eq_ignore_ascii_case(CHECKSUMS_ASSET_NAME))
+}
+
+/// Finds the detached Ed25519 signature of SHA256SUMS.
+pub(crate) fn signature_asset(release: &Release) -> Option<&ReleaseAsset> {
+    release
+        .assets
+        .iter()
+        .find(|asset| asset.name.eq_ignore_ascii_case(SIGNATURE_ASSET_NAME))
+}
+
+/// Verifies the release signature over the exact SHA256SUMS bytes with the
+/// embedded key. The signature asset is hex-encoded so the binary needs no
+/// base64 dependency.
+pub(crate) fn verify_sums_signature(sums: &str, signature_hex: &str) -> Result<(), String> {
+    verify_ed25519(&CHECKSUMS_PUBLIC_KEY, sums.as_bytes(), signature_hex)
+}
+
+fn verify_ed25519(public_key: &[u8], message: &[u8], signature_hex: &str) -> Result<(), String> {
+    let signature = decode_hex(signature_hex)?;
+    ring::signature::UnparsedPublicKey::new(&ring::signature::ED25519, public_key)
+        .verify(message, &signature)
+        .map_err(|_| "SHA256SUMS signature is not valid".to_string())
+}
+
+fn decode_hex(value: &str) -> Result<Vec<u8>, String> {
+    let value = value.trim();
+    if !value.len().is_multiple_of(2) {
+        return Err("the signature is not valid hex".to_string());
+    }
+    let mut bytes = Vec::with_capacity(value.len() / 2);
+    for pair in value.as_bytes().as_chunks::<2>().0 {
+        let text = std::str::from_utf8(pair).map_err(|_| "the signature is not valid hex")?;
+        let byte = u8::from_str_radix(text, 16).map_err(|_| "the signature is not valid hex")?;
+        bytes.push(byte);
+    }
+    Ok(bytes)
 }
 
 /// Reads the expected hash of `file_name` from a SHA256SUMS document.
@@ -298,8 +341,16 @@ fn install_release(client: &Client, release: &Release, appimage: &Path) -> Resul
             release.tag_name
         )
     })?;
+    let signature = signature_asset(release).ok_or_else(|| {
+        format!(
+            "release {} has no {SIGNATURE_ASSET_NAME} asset",
+            release.tag_name
+        )
+    })?;
 
     let sums = fetch_text(client, &checksums.browser_download_url)?;
+    let signature = fetch_text(client, &signature.browser_download_url)?;
+    verify_sums_signature(&sums, &signature)?;
     let expected = parse_sha256sums(&sums, &file_name)
         .ok_or_else(|| format!("{CHECKSUMS_ASSET_NAME} has no checksum for {file_name}"))?;
 
@@ -387,6 +438,10 @@ mod tests {
                 "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/SHA256SUMS"
             },
             {
+                "name": "SHA256SUMS.sig",
+                "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/SHA256SUMS.sig"
+            },
+            {
                 "name": "Fin_0.2.0_amd64.deb",
                 "browser_download_url": "https://github.com/artur282/fin/releases/download/v0.2.0/Fin_0.2.0_amd64.deb"
             }
@@ -395,6 +450,28 @@ mod tests {
 
     const HASH_A: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
     const HASH_B: &str = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+    // A throwaway Ed25519 keypair that signs exactly HASH_A + two spaces +
+    // "Fin_0.2.0_amd64.AppImage\n"; it exists only for this test.
+    const TEST_PUBLIC_KEY: &str =
+        "909f1633e43cac306dd01a6a7f191239c88caad7665fa2c1b470c47d6fcd8e70";
+    const TEST_SIGNATURE: &str = "00fa844b833a1990911e8b6003a74971acf4c73c5648be5fa6c565584a094aebf0c97875c6f1b438cb7f8c9526cf2fbee6589ae442fcacd1990973b359ed7a09";
+
+    #[test]
+    fn the_checksum_signature_verifies_the_exact_sums_bytes() {
+        let sums = format!("{HASH_A}  Fin_0.2.0_amd64.AppImage\n");
+        let public = decode_hex(TEST_PUBLIC_KEY).expect("fixture key must decode");
+        verify_ed25519(&public, sums.as_bytes(), TEST_SIGNATURE)
+            .expect("the fixture signature must verify");
+
+        let tampered = format!("{HASH_B}  Fin_0.2.0_amd64.AppImage\n");
+        let error = verify_ed25519(&public, tampered.as_bytes(), TEST_SIGNATURE)
+            .expect_err("a tampered checksum file must be rejected");
+        assert!(error.contains("signature"), "unexpected error: {error}");
+
+        assert!(verify_ed25519(&public, sums.as_bytes(), "abc").is_err());
+        assert!(verify_ed25519(&public, sums.as_bytes(), "zz").is_err());
+        assert!(verify_ed25519(&public, sums.as_bytes(), "").is_err());
+    }
 
     #[test]
     fn only_newer_semver_tags_trigger_an_update() {
@@ -414,7 +491,7 @@ mod tests {
             release.html_url,
             "https://github.com/artur282/fin/releases/tag/v0.2.0"
         );
-        assert_eq!(release.assets.len(), 3);
+        assert_eq!(release.assets.len(), 4);
         assert!(!release.draft);
         assert!(!release.prerelease);
 
@@ -422,6 +499,8 @@ mod tests {
         assert_eq!(appimage.name, "Fin_0.2.0_amd64.AppImage");
         let sums = checksums_asset(&release).expect("fixture has SHA256SUMS");
         assert_eq!(sums.name, "SHA256SUMS");
+        let signature = signature_asset(&release).expect("fixture has SHA256SUMS.sig");
+        assert_eq!(signature.name, "SHA256SUMS.sig");
     }
 
     #[test]
@@ -431,6 +510,7 @@ mod tests {
         assert!(release.assets.is_empty());
         assert!(appimage_asset(&release).is_none());
         assert!(checksums_asset(&release).is_none());
+        assert!(signature_asset(&release).is_none());
 
         let empty = r#"{"tag_name": "v0.3.0", "assets": []}"#;
         let release = parse_release(empty).expect("empty assets must parse");

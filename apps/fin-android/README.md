@@ -206,8 +206,10 @@ Android requires the user to allow unknown sources (`REQUEST_INSTALL_PACKAGES` /
 `canRequestPackageInstalls()`).
 
 - Over-install requires the release APK to be signed with the same key as the
-  installed app. The current CI APK is debug-signed, so a stable release keystore
-  is required for production updates.
+  installed app. CI now builds `:app:assembleRelease` with the stable keystore
+  from the `ANDROID_KEYSTORE_BASE64` (+ password/alias) secrets and verifies the
+  signature with `apksigner` before publishing. The keystore lives outside the
+  repository (see `docs/release-signing.md`); losing it breaks in-place updates.
 - The unauthenticated GitHub API allows 60 requests/hour; a 403 is shown in
   Settings.
 - The FileProvider -> installer -> unknown-sources flow has not been exercised on
