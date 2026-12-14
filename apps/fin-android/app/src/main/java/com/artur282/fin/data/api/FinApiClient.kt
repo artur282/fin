@@ -1,5 +1,7 @@
 package com.artur282.fin.data.api
 
+import com.artur282.fin.data.LedgerReader
+import com.artur282.fin.data.SessionApi
 import com.artur282.fin.data.auth.TokenSource
 import com.artur282.fin.data.sync.SyncApi
 import io.ktor.client.HttpClient
@@ -38,7 +40,7 @@ import java.io.IOException
 class FinApiClient(
     private val tokenStore: TokenSource,
     engine: HttpClientEngine? = null,
-) : SyncApi {
+) : SyncApi, LedgerReader, SessionApi {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -57,7 +59,7 @@ class FinApiClient(
     private val refreshMutex = Mutex()
 
     suspend fun login(baseUrl: String, email: String, password: String): AuthResponseDto {
-        val response = try {
+        val response = postWithoutAuth {
             client.post("${baseUrl.trimEnd('/')}/v1/auth/login") {
                 contentType(ContentType.Application.Json)
                 setBody(
@@ -69,19 +71,39 @@ class FinApiClient(
                     ),
                 )
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: IOException) {
-            throw ApiException.offline()
-        } catch (e: Exception) {
-            throw ApiException.offline()
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response.body()
+    }
+
+    /**
+     * Creates the server user for a local profile being connected. The server's
+     * single-user default closes registration once a user exists.
+     */
+    suspend fun register(
+        baseUrl: String,
+        email: String,
+        password: String,
+        baseCurrency: String,
+    ): AuthResponseDto {
+        val response = postWithoutAuth {
+            client.post("${baseUrl.trimEnd('/')}/v1/auth/register") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    RegisterRequestDto(
+                        email = email,
+                        password = password,
+                        baseCurrency = baseCurrency,
+                    ),
+                )
+            }
         }
         if (!response.status.isSuccess()) throw response.toApiException()
         return response.body()
     }
 
     /** Best-effort device revocation. Local sign-out never depends on it. */
-    suspend fun logout() {
+    override suspend fun logout() {
         val token = tokenStore.accessToken() ?: return
         try {
             client.post("${tokenStore.baseUrl().trimEnd('/')}/v1/auth/logout") { bearerAuth(token) }
@@ -92,10 +114,10 @@ class FinApiClient(
         }
     }
 
-    suspend fun accountBalances(): List<AccountBalanceDto> =
+    override suspend fun accountBalances(): List<AccountBalanceDto> =
         authorizedGet("/v1/accounts/balances").body()
 
-    suspend fun monthlyReport(month: String? = null): MonthlyReportDto {
+    override suspend fun monthlyReport(month: String?): MonthlyReportDto {
         val query = if (month.isNullOrBlank()) "" else "?month=$month"
         return authorizedGet("/v1/reports/monthly$query").body()
     }
@@ -111,6 +133,17 @@ class FinApiClient(
     override suspend fun push(mutations: List<MutationDto>): PushResponseDto {
         val request = PushRequestDto(mutations = mutations)
         return authorizedPost("/v1/sync/push", request).body()
+    }
+
+    /** Maps transport failures of the unauthenticated auth calls to an offline error. */
+    private suspend fun postWithoutAuth(send: suspend () -> HttpResponse): HttpResponse = try {
+        send()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        throw ApiException.offline()
+    } catch (e: Exception) {
+        throw ApiException.offline()
     }
 
     private suspend fun authorizedGet(path: String): HttpResponse =

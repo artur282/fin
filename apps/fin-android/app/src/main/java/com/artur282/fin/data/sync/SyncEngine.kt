@@ -1,10 +1,7 @@
 package com.artur282.fin.data.sync
 
 import com.artur282.fin.data.api.ApiException
-import com.artur282.fin.data.api.MutationDto
 import kotlinx.coroutines.CancellationException
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import java.time.Instant
 
 /**
@@ -37,7 +34,7 @@ class SyncEngine(
             while (true) {
                 val batch = store.pendingMutations(MAX_PUSH_BATCH)
                 if (batch.isEmpty()) break
-                val response = api.push(batch.map { it.toWire() })
+                val response = api.push(batch.map { it.toDto() })
                 store.applyPushResult(response)
                 pushed += response.applied.size
                 conflicts += response.conflicts.size
@@ -67,16 +64,6 @@ class SyncEngine(
             SyncResult.Failed(e.message ?: "Sync failed")
         }
     }
-
-    private fun PendingMutation.toWire(): MutationDto = MutationDto(
-        mutationId = mutationId,
-        clientId = clientId,
-        entity = entity,
-        entityId = entityId,
-        op = op,
-        baseVersion = baseVersion,
-        payload = Json.parseToJsonElement(payloadJson).jsonObject,
-    )
 
     companion object {
         const val MAX_PUSH_BATCH = 100

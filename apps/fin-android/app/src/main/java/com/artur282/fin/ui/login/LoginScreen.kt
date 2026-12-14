@@ -29,6 +29,7 @@ import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.theme.Gray
@@ -42,6 +43,7 @@ fun LoginScreen(
     viewModel: LoginViewModel,
     modifier: Modifier = Modifier,
     expired: Boolean = false,
+    onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
@@ -55,6 +57,11 @@ fun LoginScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(28.dp))
+
+        if (onBack != null) {
+            SenalMicroButton(text = "Back", onClick = onBack)
+            Spacer(Modifier.height(12.dp))
+        }
 
         Row(verticalAlignment = Alignment.Bottom) {
             Text(

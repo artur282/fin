@@ -17,7 +17,7 @@ import com.artur282.fin.BuildConfig
  * migration to a Keystore-backed DataStore is documented in the README.
  */
 @Suppress("DEPRECATION")
-class TokenStore(context: Context) : TokenSource {
+class TokenStore(context: Context) : TokenSource, ProfileStore {
 
     private val appContext = context.applicationContext
 
@@ -43,16 +43,45 @@ class TokenStore(context: Context) : TokenSource {
 
     fun email(): String? = prefs.getString(KEY_EMAIL, null)
 
-    fun hasSession(): Boolean =
+    /** local or server; null before the first choice. */
+    fun mode(): String? = prefs.getString(KEY_MODE, null)
+
+    override fun hasSession(): Boolean =
         !accessToken().isNullOrBlank() && !refreshToken().isNullOrBlank()
 
-    fun saveLogin(
+    /** The local profile, or null when this install is on a server session. */
+    override fun localProfile(): LocalProfile? {
+        val id = prefs.getString(KEY_LOCAL_PROFILE_ID, null) ?: return null
+        return LocalProfile(profileId = id, baseCurrency = baseCurrency())
+    }
+
+    override fun saveLocalProfile(profile: LocalProfile) {
+        prefs.edit()
+            .putString(KEY_MODE, LocalProfile.MODE_LOCAL)
+            .putString(KEY_LOCAL_PROFILE_ID, profile.profileId)
+            .putString(KEY_BASE_CURRENCY, profile.baseCurrency)
+            .apply()
+    }
+
+    /** A local sign-out drops the identity only: the Room ledger stays on disk. */
+    override fun clearLocalProfile() {
+        prefs.edit()
+            .remove(KEY_LOCAL_PROFILE_ID)
+            .remove(KEY_MODE)
+            .apply()
+    }
+
+    override fun baseCurrency(): String =
+        prefs.getString(KEY_BASE_CURRENCY, null) ?: LocalProfile.DEFAULT_BASE_CURRENCY
+
+    override fun saveLogin(
         baseUrl: String,
         email: String,
         accessToken: String,
         refreshToken: String,
     ) {
         prefs.edit()
+            .putString(KEY_MODE, LocalProfile.MODE_SERVER)
             .putString(KEY_BASE_URL, baseUrl)
             .putString(KEY_EMAIL, email)
             .putString(KEY_ACCESS_TOKEN, accessToken)
@@ -72,7 +101,7 @@ class TokenStore(context: Context) : TokenSource {
      * Removes the session. The base URL and email stay so the next sign-in is
      * prefilled; the tokens themselves are gone.
      */
-    fun clear() {
+    override fun clear() {
         prefs.edit()
             .remove(KEY_ACCESS_TOKEN)
             .remove(KEY_REFRESH_TOKEN)
@@ -81,6 +110,9 @@ class TokenStore(context: Context) : TokenSource {
 
     private companion object {
         const val FILE_NAME = "fin_secure_tokens"
+        const val KEY_MODE = "profile_mode"
+        const val KEY_LOCAL_PROFILE_ID = "local_profile_id"
+        const val KEY_BASE_CURRENCY = "base_currency"
         const val KEY_BASE_URL = "base_url"
         const val KEY_EMAIL = "email"
         const val KEY_ACCESS_TOKEN = "access_token"

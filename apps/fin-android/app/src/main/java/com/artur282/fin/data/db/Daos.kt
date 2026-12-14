@@ -15,6 +15,13 @@ interface AccountDao {
     @Query("SELECT * FROM accounts WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE, id")
     fun observeActive(): Flow<List<AccountEntity>>
 
+    /** Local balances order (S4): created_at, id. */
+    @Query("SELECT * FROM accounts WHERE deletedAt IS NULL ORDER BY createdAt, id")
+    suspend fun listActive(): List<AccountEntity>
+
+    @Query("SELECT COUNT(*) FROM accounts")
+    suspend fun count(): Int
+
     @Query("SELECT * FROM accounts WHERE id = :id")
     suspend fun get(id: String): AccountEntity?
 
@@ -38,6 +45,16 @@ interface AccountDao {
 interface CategoryDao {
     @Query("SELECT * FROM categories WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE, id")
     fun observeActive(): Flow<List<CategoryEntity>>
+
+    @Query("SELECT * FROM categories WHERE deletedAt IS NULL ORDER BY name COLLATE NOCASE, id")
+    suspend fun listActive(): List<CategoryEntity>
+
+    /** Tombstones included: the report names a category the transaction still points at. */
+    @Query("SELECT * FROM categories")
+    suspend fun listAll(): List<CategoryEntity>
+
+    @Query("SELECT COUNT(*) FROM categories")
+    suspend fun count(): Int
 
     @Query("SELECT * FROM categories WHERE id = :id")
     suspend fun get(id: String): CategoryEntity?
@@ -66,6 +83,12 @@ interface TransactionDao {
     )
     fun observeActive(): Flow<List<TransactionEntity>>
 
+    @Query("SELECT * FROM transactions WHERE deletedAt IS NULL")
+    suspend fun listActive(): List<TransactionEntity>
+
+    @Query("SELECT COUNT(*) FROM transactions")
+    suspend fun count(): Int
+
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun get(id: String): TransactionEntity?
 
@@ -90,6 +113,12 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions WHERE deletedAt IS NULL ORDER BY nextRenewal, id")
     fun observeActive(): Flow<List<SubscriptionEntity>>
 
+    @Query("SELECT * FROM subscriptions WHERE deletedAt IS NULL ORDER BY nextRenewal, id")
+    suspend fun listActive(): List<SubscriptionEntity>
+
+    @Query("SELECT COUNT(*) FROM subscriptions")
+    suspend fun count(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(row: SubscriptionEntity)
 
@@ -111,6 +140,12 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets WHERE deletedAt IS NULL ORDER BY period, id")
     fun observeActive(): Flow<List<BudgetEntity>>
 
+    @Query("SELECT * FROM budgets WHERE deletedAt IS NULL ORDER BY createdAt, id")
+    suspend fun listActive(): List<BudgetEntity>
+
+    @Query("SELECT COUNT(*) FROM budgets")
+    suspend fun count(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(row: BudgetEntity)
 
@@ -131,6 +166,9 @@ interface BudgetDao {
 interface GoalDao {
     @Query("SELECT * FROM goals WHERE deletedAt IS NULL ORDER BY targetDate, id")
     fun observeActive(): Flow<List<GoalEntity>>
+
+    @Query("SELECT COUNT(*) FROM goals")
+    suspend fun count(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(row: GoalEntity)

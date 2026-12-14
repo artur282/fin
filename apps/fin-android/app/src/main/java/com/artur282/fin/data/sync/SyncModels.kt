@@ -7,6 +7,8 @@ import com.artur282.fin.data.api.PullResponseDto
 import com.artur282.fin.data.api.PushResponseDto
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 /** The sync endpoints, narrow enough to fake in JVM tests. */
 interface SyncApi {
@@ -48,6 +50,17 @@ interface SyncStore {
 
     suspend fun markSyncCompleted(at: String)
 }
+
+/** The wire shape of one queued write; every push path sends this. */
+fun PendingMutation.toDto(): MutationDto = MutationDto(
+    mutationId = mutationId,
+    clientId = clientId,
+    entity = entity,
+    entityId = entityId,
+    op = op,
+    baseVersion = baseVersion,
+    payload = Json.parseToJsonElement(payloadJson).jsonObject,
+)
 
 /** Serialises sync runs and local writes so a pull cannot interleave an edit. */
 class SyncGate {

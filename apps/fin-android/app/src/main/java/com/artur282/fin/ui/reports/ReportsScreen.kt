@@ -29,6 +29,7 @@ import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.excludedTransactionsLabel
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
@@ -165,7 +166,10 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
                 )
                 if (report.excludedTransactions > 0) {
                     Spacer(Modifier.height(8.dp))
-                    SenalLabel("${report.excludedTransactions} transfers excluded", color = Muted)
+                    SenalLabel(
+                        excludedTransactionsLabel(report.excludedTransactions),
+                        color = Muted,
+                    )
                 }
             }
             Spacer(Modifier.height(16.dp))

@@ -9,6 +9,13 @@ import kotlinx.serialization.json.JsonObject
 // fields to the API does not break the app.
 
 @Serializable
+data class RegisterRequestDto(
+    val email: String,
+    val password: String,
+    @SerialName("base_currency") val baseCurrency: String = "EUR",
+)
+
+@Serializable
 data class LoginRequestDto(
     val email: String,
     val password: String,
@@ -59,9 +66,33 @@ data class CategoryTotalDto(
 )
 
 @Serializable
+data class CounterpartyTotalDto(
+    val counterparty: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+)
+
+@Serializable
 data class SubscriptionSummaryDto(
     val count: Int = 0,
     @SerialName("monthly_minor") val monthlyMinor: Long = 0,
+)
+
+/** One row of GET /v1/budgets/status, also embedded in the monthly report. */
+@Serializable
+data class BudgetStatusDto(
+    @SerialName("budget_id") val budgetId: String,
+    @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("category_name") val categoryName: String? = null,
+    val currency: String,
+    val period: String,
+    @SerialName("window_start") val windowStart: String,
+    @SerialName("window_end") val windowEnd: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("spent_minor") val spentMinor: Long,
+    @SerialName("remaining_minor") val remainingMinor: Long,
+    val percent: Int,
+    /** over, warning or ok. */
+    val alert: String,
 )
 
 @Serializable
@@ -72,7 +103,10 @@ data class MonthlyReportDto(
     @SerialName("expenses_minor") val expensesMinor: Long,
     @SerialName("net_minor") val netMinor: Long,
     @SerialName("top_categories") val topCategories: List<CategoryTotalDto> = emptyList(),
+    @SerialName("top_counterparties")
+    val topCounterparties: List<CounterpartyTotalDto> = emptyList(),
     val subscriptions: SubscriptionSummaryDto = SubscriptionSummaryDto(),
+    @SerialName("budget_variance") val budgetVariance: List<BudgetStatusDto> = emptyList(),
     @SerialName("excluded_transactions") val excludedTransactions: Int = 0,
     val note: String = "",
 )

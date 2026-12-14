@@ -32,6 +32,7 @@ import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.excludedTransactionsLabel
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
@@ -146,7 +147,7 @@ fun HomeScreen(
                 )
                 if (report.excludedTransactions > 0) {
                     Spacer(Modifier.height(4.dp))
-                    SenalEmptyState("${report.excludedTransactions} transfers excluded")
+                    SenalEmptyState(excludedTransactionsLabel(report.excludedTransactions))
                 }
             }
         }
@@ -156,7 +157,7 @@ fun HomeScreen(
             SenalSectionTitle("Accounts")
             Spacer(Modifier.height(8.dp))
             if (state.balances.isEmpty()) {
-                SenalEmptyState("Accounts appear here once the API has them")
+                SenalEmptyState("No accounts yet")
             } else {
                 state.balances.forEachIndexed { index, balance ->
                     if (index > 0) SenalDivider()

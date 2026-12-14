@@ -1,0 +1,49 @@
+package com.artur282.fin.testing
+
+import com.artur282.fin.data.auth.LocalProfile
+import com.artur282.fin.data.auth.ProfileStore
+
+/**
+ * In-memory [ProfileStore]. The real one wraps EncryptedSharedPreferences,
+ * which needs the Android Keystore and cannot run on the JVM.
+ */
+class FakeProfileStore(
+    var session: Boolean = false,
+    var local: LocalProfile? = null,
+    var currency: String = LocalProfile.DEFAULT_BASE_CURRENCY,
+) : ProfileStore {
+
+    var clearCalls = 0
+    val savedLogins = mutableListOf<List<String>>()
+    val savedLocalProfiles = mutableListOf<LocalProfile>()
+
+    override fun hasSession(): Boolean = session
+
+    override fun localProfile(): LocalProfile? = local
+
+    override fun saveLocalProfile(profile: LocalProfile) {
+        local = profile
+        savedLocalProfiles += profile
+    }
+
+    override fun clearLocalProfile() {
+        local = null
+    }
+
+    override fun baseCurrency(): String = currency
+
+    override fun saveLogin(
+        baseUrl: String,
+        email: String,
+        accessToken: String,
+        refreshToken: String,
+    ) {
+        session = true
+        savedLogins += listOf(baseUrl, email, accessToken, refreshToken)
+    }
+
+    override fun clear() {
+        session = false
+        clearCalls += 1
+    }
+}

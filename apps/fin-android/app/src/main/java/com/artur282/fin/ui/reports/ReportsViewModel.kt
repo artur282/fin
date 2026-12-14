@@ -5,9 +5,9 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.ApiException
-import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.api.MonthlyReportDto
 import com.artur282.fin.ui.describeFailure
 import kotlinx.coroutines.CancellationException
@@ -25,8 +25,9 @@ data class ReportsUiState(
     val requestId: String? = null,
 )
 
+/** Reports reads through a [LedgerReader]: the API in server mode, Room in local mode. */
 class ReportsViewModel(
-    private val api: FinApiClient,
+    private val ledger: LedgerReader,
     private val session: SessionRepository,
 ) : ViewModel() {
 
@@ -40,7 +41,7 @@ class ReportsViewModel(
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, requestId = null) }
             try {
-                val report = api.monthlyReport()
+                val report = ledger.monthlyReport()
                 _state.update { it.copy(loading = false, report = report, error = null, requestId = null) }
             } catch (e: CancellationException) {
                 throw e
@@ -60,9 +61,9 @@ class ReportsViewModel(
     }
 
     companion object {
-        fun factory(api: FinApiClient, session: SessionRepository): ViewModelProvider.Factory =
+        fun factory(ledger: LedgerReader, session: SessionRepository): ViewModelProvider.Factory =
             viewModelFactory {
-                initializer { ReportsViewModel(api, session) }
+                initializer { ReportsViewModel(ledger, session) }
             }
     }
 }

@@ -55,12 +55,13 @@ import com.artur282.fin.ui.theme.Warning
 @Composable
 fun MovesScreen(
     viewModel: MovesViewModel,
-    syncStatus: SyncStatusViewModel,
+    /** Null in local mode: there is no server, so the sync surface is hidden. */
+    syncStatus: SyncStatusViewModel?,
     onOpenMove: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val sync by syncStatus.state.collectAsStateWithLifecycle()
+    val sync = syncStatus?.state?.collectAsStateWithLifecycle()?.value
     var showConflicts by rememberSaveable { mutableStateOf(false) }
 
     Column(
@@ -72,33 +73,35 @@ fun MovesScreen(
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
             title = "Moves",
-            subtitle = "Offline ledger",
-            onRefresh = syncStatus::syncNow,
-            refreshing = sync.busy,
+            subtitle = if (syncStatus == null) "Local ledger" else "Offline ledger",
+            onRefresh = syncStatus?.let { status -> { status.syncNow() } },
+            refreshing = sync?.busy == true,
         )
         Spacer(Modifier.height(16.dp))
 
-        SyncCard(sync) { syncStatus.syncNow() }
-        Spacer(Modifier.height(12.dp))
+        if (syncStatus != null && sync != null) {
+            SyncCard(sync) { syncStatus.syncNow() }
+            Spacer(Modifier.height(12.dp))
 
-        if (sync.conflicts.isNotEmpty()) {
-            ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
-            Spacer(Modifier.height(12.dp))
-        }
+            if (sync.conflicts.isNotEmpty()) {
+                ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
+                Spacer(Modifier.height(12.dp))
+            }
 
-        sync.error?.let { message ->
-            SenalErrorCard(
-                message = message,
-                onRetry = {
-                    syncStatus.clearMessage()
-                    syncStatus.syncNow()
-                },
-            )
-            Spacer(Modifier.height(12.dp))
-        }
-        sync.message?.let { message ->
-            NoticeCard(message) { syncStatus.clearMessage() }
-            Spacer(Modifier.height(12.dp))
+            sync.error?.let { message ->
+                SenalErrorCard(
+                    message = message,
+                    onRetry = {
+                        syncStatus.clearMessage()
+                        syncStatus.syncNow()
+                    },
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            sync.message?.let { message ->
+                NoticeCard(message) { syncStatus.clearMessage() }
+                Spacer(Modifier.height(12.dp))
+            }
         }
         state.error?.let { message ->
             NoticeCard(message, error = true) { viewModel.clearNotice() }
@@ -125,7 +128,7 @@ fun MovesScreen(
             } else {
                 state.items.forEachIndexed { index, item ->
                     if (index > 0) SenalDivider()
-                    MoveRow(item) { onOpenMove(item.id) }
+                    MoveRow(item, showPending = syncStatus != null) { onOpenMove(item.id) }
                 }
             }
         }
@@ -162,9 +165,9 @@ fun MovesScreen(
         )
     }
 
-    if (showConflicts) {
+    if (showConflicts && syncStatus != null) {
         ConflictDialog(
-            conflicts = sync.conflicts,
+            conflicts = sync?.conflicts.orEmpty(),
             onUseServer = syncStatus::useServer,
             onRetry = syncStatus::retry,
             onDismiss = { showConflicts = false },
@@ -242,7 +245,7 @@ private fun ConflictBanner(count: Int, onReview: () -> Unit) {
 }
 
 @Composable
-private fun MoveRow(item: MoveItem, onClick: () -> Unit) {
+private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -268,7 +271,7 @@ private fun MoveRow(item: MoveItem, onClick: () -> Unit) {
                     Spacer(Modifier.height(4.dp))
                     SenalLabel("Conflict · resolve before editing", color = Signal)
                 }
-                item.pending -> {
+                item.pending && showPending -> {
                     Spacer(Modifier.height(4.dp))
                     SenalLabel("Pending sync", color = Warning)
                 }

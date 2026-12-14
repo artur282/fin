@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -19,10 +21,13 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artur282.fin.AppContainer
+import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionState
 import com.artur282.fin.ui.accounts.AccountDetailScreen
 import com.artur282.fin.ui.accounts.AccountDetailViewModel
 import com.artur282.fin.ui.components.SenalBottomBar
+import com.artur282.fin.ui.connect.ConnectScreen
+import com.artur282.fin.ui.connect.ConnectViewModel
 import com.artur282.fin.ui.home.HomeScreen
 import com.artur282.fin.ui.home.HomeViewModel
 import com.artur282.fin.ui.login.LoginScreen
@@ -35,37 +40,68 @@ import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.SettingsScreen
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
+import com.artur282.fin.ui.welcome.WelcomeScreen
+import com.artur282.fin.ui.welcome.WelcomeViewModel
 
 @Composable
 fun FinRoot(container: AppContainer) {
-    val sessionState by container.session.state.collectAsStateWithLifecycle()
-    when (val current = sessionState) {
-        SessionState.SignedIn -> MainShell(container)
+    when (val current = container.session.state.collectAsStateWithLifecycle().value) {
+        SessionState.SignedIn -> key(MODE_SERVER) { MainShell(container, local = false) }
+        SessionState.Local -> {
+            // Repairs a first run that was killed between the profile and the seed.
+            LaunchedEffect(Unit) { runCatching { container.localProfiles.ensureSeeded() } }
+            key(MODE_LOCAL) { MainShell(container, local = true) }
+        }
         is SessionState.SignedOut -> {
-            val loginViewModel: LoginViewModel = viewModel(
-                factory = LoginViewModel.factory(
-                    api = container.api,
-                    tokenStore = container.tokenStore,
-                    session = container.session,
-                    onSignedIn = container::onSignedIn,
-                ),
-            )
-            LoginScreen(viewModel = loginViewModel, expired = current.expired)
+            var showLogin by rememberSaveable { mutableStateOf(false) }
+            if (showLogin) {
+                val loginViewModel: LoginViewModel = viewModel(
+                    factory = LoginViewModel.factory(
+                        api = container.api,
+                        tokenStore = container.tokenStore,
+                        session = container.session,
+                        onSignedIn = container::onSignedIn,
+                    ),
+                )
+                LoginScreen(
+                    viewModel = loginViewModel,
+                    expired = current.expired,
+                    onBack = { showLogin = false },
+                )
+            } else {
+                val welcomeViewModel: WelcomeViewModel = viewModel(
+                    factory = WelcomeViewModel.factory(
+                        profiles = container.localProfiles,
+                        session = container.session,
+                    ),
+                )
+                WelcomeScreen(
+                    viewModel = welcomeViewModel,
+                    onConnectServer = { showLogin = true },
+                )
+            }
         }
     }
 }
 
 @Composable
-private fun MainShell(container: AppContainer) {
+private fun MainShell(container: AppContainer, local: Boolean) {
     var selectedTab by rememberSaveable { mutableStateOf(FinTab.HOME) }
     var detail by rememberSaveable(stateSaver = DetailTargetSaver) {
         mutableStateOf<DetailTarget?>(null)
     }
+    var showConnect by rememberSaveable { mutableStateOf(false) }
     val email = remember { container.tokenStore.email() }
     val baseUrl = remember { container.tokenStore.baseUrl() }
-    val syncStatus: SyncStatusViewModel = viewModel(
-        factory = SyncStatusViewModel.factory(container.localStore, container.syncEngine),
-    )
+    val localProfile = remember(local) {
+        if (local) container.tokenStore.localProfile() else null
+    }
+    // Local mode has nothing to sync and must never call the API.
+    val syncStatus: SyncStatusViewModel? = if (local) {
+        null
+    } else {
+        viewModel(factory = SyncStatusViewModel.factory(container.localStore, container.syncEngine))
+    }
     // Hoisted so the Moves list and the move detail share one instance, its
     // form/delete state and its notices.
     val movesViewModel: MovesViewModel = viewModel(
@@ -74,6 +110,7 @@ private fun MainShell(container: AppContainer) {
             store = container.localStore,
         ),
     )
+    val ledger: LedgerReader = if (local) container.localLedger else container.api
 
     BackHandler(enabled = detail != null) { detail = null }
 
@@ -115,7 +152,8 @@ private fun MainShell(container: AppContainer) {
                 null -> when (selectedTab) {
                     FinTab.HOME -> {
                         val homeViewModel: HomeViewModel = viewModel(
-                            factory = HomeViewModel.factory(container.api, container.session),
+                            key = if (local) "home-local" else "home-server",
+                            factory = HomeViewModel.factory(ledger, container.session),
                         )
                         HomeScreen(
                             viewModel = homeViewModel,
@@ -131,20 +169,50 @@ private fun MainShell(container: AppContainer) {
 
                     FinTab.REPORTS -> {
                         val reportsViewModel: ReportsViewModel = viewModel(
-                            factory = ReportsViewModel.factory(container.api, container.session),
+                            key = if (local) "reports-local" else "reports-server",
+                            factory = ReportsViewModel.factory(ledger, container.session),
                         )
                         ReportsScreen(reportsViewModel)
                     }
 
-                    FinTab.SETTINGS -> SettingsScreen(
-                        email = email,
-                        baseUrl = baseUrl,
-                        onSignOut = { container.session.signOut() },
-                        syncStatus = syncStatus,
-                        updates = container.updateManager,
-                    )
+                    FinTab.SETTINGS -> if (showConnect) {
+                        val connectViewModel: ConnectViewModel = viewModel(
+                            factory = ConnectViewModel.factory(
+                                repository = container.connectRepository,
+                                defaultBaseUrl = baseUrl,
+                            ),
+                        )
+                        ConnectScreen(
+                            viewModel = connectViewModel,
+                            onBack = { showConnect = false },
+                        )
+                    } else {
+                        SettingsScreen(
+                            email = email,
+                            baseUrl = baseUrl,
+                            onSignOut = {
+                                if (local) {
+                                    container.session.signOutLocal()
+                                } else {
+                                    container.session.signOut()
+                                }
+                            },
+                            syncStatus = syncStatus,
+                            updates = container.updateManager,
+                            localProfile = localProfile,
+                            onChangeBaseCurrency = { raw ->
+                                runCatching {
+                                    container.localProfiles.changeBaseCurrency(raw)
+                                }.exceptionOrNull()?.message
+                            },
+                            onConnectServer = { showConnect = true },
+                        )
+                    }
                 }
             }
         }
     }
 }
+
+private const val MODE_LOCAL = "local"
+private const val MODE_SERVER = "server"

@@ -2,12 +2,18 @@ package com.artur282.fin
 
 import android.app.Application
 import android.content.Context
+import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.MovesRepository
 import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.auth.TokenStore
 import com.artur282.fin.data.db.FinDatabase
 import com.artur282.fin.data.db.LocalStore
+import com.artur282.fin.data.local.ApiConnectGateway
+import com.artur282.fin.data.local.ConnectRepository
+import com.artur282.fin.data.local.LocalLedgerRepository
+import com.artur282.fin.data.local.LocalProfileRepository
+import com.artur282.fin.data.local.LocalSeedRepository
 import com.artur282.fin.data.sync.SyncEngine
 import com.artur282.fin.data.sync.SyncGate
 import com.artur282.fin.data.sync.SyncScheduler
@@ -33,14 +39,34 @@ class AppContainer(context: Context) {
     val syncScheduler: SyncScheduler = SyncScheduler(appContext)
     val updateManager: UpdateManager = UpdateManager(appContext)
 
+    // Local mode (S1-S6): a profile with no tokens, a seed and Room-backed reads.
+    private val localSeed: LocalSeedRepository = LocalSeedRepository(localStore)
+    val localProfiles: LocalProfileRepository = LocalProfileRepository(tokenStore, localSeed)
+    val localLedger: LedgerReader = LocalLedgerRepository(
+        store = localStore,
+        baseCurrency = { tokenStore.baseCurrency() },
+    )
+
     val session: SessionRepository = SessionRepository(
-        tokenStore = tokenStore,
+        profiles = tokenStore,
         api = api,
         // Single user per device: a different sign-in must not see the previous
         // ledger, and unsent rows after an explicit sign-out are stale.
         onSessionEnded = {
             syncGate.run { localStore.clearAll() }
             syncScheduler.cancelAll()
+        },
+    )
+
+    /** S10: the upload succeeded, so background sync starts with the new tokens. */
+    val connectRepository: ConnectRepository = ConnectRepository(
+        gateway = ApiConnectGateway(tokenStore, api),
+        store = localStore,
+        gate = syncGate,
+        profiles = tokenStore,
+        onConnected = {
+            session.onSignedIn()
+            syncScheduler.onSignedIn()
         },
     )
 

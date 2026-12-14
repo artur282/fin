@@ -2,11 +2,14 @@
 
 Android client for Fin: Kotlin + Jetpack Compose with the Señal design system,
 an on-device Room ledger and WorkManager sync against the FastAPI service. It
-signs in against the API, keeps tokens encrypted on the device, mirrors the six
-synced entities locally and lets you create, edit and delete moves offline.
+works with no server: first run offers **Use on this device** (a local profile
+with a seeded ledger) and **Connect to a server** (the existing API session).
+Tokens stay encrypted on the device, the six synced entities are mirrored
+locally and moves can be created, edited and deleted offline.
 
-This is milestone #16: Room + WorkManager + an offline outbox. Account and
-category editing is still server-side only; see [Limits](#limits).
+A local profile can connect to an empty server account later; the local outbox
+is uploaded before the first bootstrap. Account and category editing beyond the
+seeded rows is still server-side only; see [Limits](#limits).
 
 ## Requirements
 
@@ -61,16 +64,24 @@ platform default policy.
 
 ## What works
 
-- **Login** — `POST /v1/auth/login` with email and password. Server errors are read
-  from the API envelope (`error.code`, `error.message`, `error.request_id`) and
-  shown on screen; validation errors never leave the device.
+- **Local profile** — first run creates a token-free profile stored in
+  `EncryptedSharedPreferences`, seeds one `Cash` account and seven categories in
+  one Room transaction with matching outbox creates, and never calls the API.
+  Home, Reports, Moves, account detail and Settings read Room.
+- **Login / connect** — `POST /v1/auth/login` (or register when the server has no
+  user) with email and password. Server errors are read from the API envelope
+  (`error.code`, `error.message`, `error.request_id`) and shown on screen;
+  validation errors never leave the device. Connecting a local profile to an
+  empty server pushes the outbox first, marks the mirror complete and then
+  pulls; a push conflict stops before the bootstrap and keeps the local data.
 - **Token storage** — access and refresh tokens live only in
   `EncryptedSharedPreferences` (AES-256-SIV keys, AES-256-GCM values, key from the
   Android Keystore). Tokens are never logged, never rendered and never put in UI
   state.
-- **Dashboard (Home)** — `GET /v1/accounts/balances` and
-  `GET /v1/reports/monthly` with `Authorization: Bearer`. Shows the total per
-  currency, income/expenses/net for the current month and the account list.
+- **Dashboard (Home)** — in server mode, `GET /v1/accounts/balances` and
+  `GET /v1/reports/monthly` with `Authorization: Bearer`; in local mode, the same
+  shapes computed from Room with the server's rules. Shows the total per currency,
+  income/expenses/net for the current month and the account list.
 - **401 refresh** — on `401` with `code == "unauthorized"` the client calls
   `POST /v1/auth/refresh` once with the stored refresh token (serialised by a
   mutex; the server rotates the token) and replays the request. If the refresh
@@ -101,32 +112,37 @@ platform default policy.
   removes the mutation; `Retry` rebases `base_version` to the server version,
   keeps the local payload and re-enqueues. Nothing is merged automatically, and an
   unresolved update/delete keeps both the local row and its outbox entry.
-- **Settings** — email, API URL, sync status, manual sync and sign-out. Sign-out
-  revokes the device through `POST /v1/auth/logout` when reachable, clears the
-  tokens and drops the local ledger so the next account starts fresh.
+- **Settings** — local profile card (profile id, base currency, connect to a
+  server) or server card (email, API URL, sync status, manual sync and sign-out).
+  A server sign-out revokes the device through `POST /v1/auth/logout` when
+  reachable, clears the tokens and drops the local ledger; a local sign-out only
+  forgets the profile and keeps the Room ledger.
 
 ## Limits
 
 - **Room is not encrypted.** Tokens stay in `EncryptedSharedPreferences`; the
   ledger relies on the device sandbox (assumption A2 of the milestone). Clearing
   the app data removes `fin.db` with the outbox.
-- **Single user per install.** Signing out clears the local ledger; a sign-in
-  bootstraps again. There is no multi-account switching.
+- **Single user per install.** A server sign-out clears the local ledger; a
+  local sign-out keeps it. There is no multi-account switching.
 - **Read-only mirrors.** Only transactions are editable on the device; accounts,
   categories, subscriptions, budgets and goals are synced but not edited here.
+  A local profile starts with one seeded `Cash` account and seven categories;
+  creating more accounts on Android is a follow-up.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
   retry), not merged field by field.
 - **Background timing is the OS's.** WorkManager starts the 6-hour job when the
   device and the system allow it; there is no foreground service.
-- Home and Reports still read the API directly; they report an unreachable API
-  instead of falling back to the Room mirror. Moves is the offline surface.
+- In local mode, Home and Reports read Room; in server mode they read the API
+  and report an unreachable API instead of falling back to the Room mirror.
 - No biometric re-authentication and no app-level PIN.
 - Runtime install is not exercised in this environment (no emulator/device); the
   debug APK and the full JVM test suite are the verification.
 - `androidx.security:security-crypto` is deprecated upstream. The store is
   isolated behind `data/auth/TokenStore.kt`; migrating it to a Keystore-backed
   DataStore is a contained follow-up.
-- No device or refresh-token management UI, no registration, no password reset.
+- No device or refresh-token management UI and no password reset. The connect
+  flow can register the first user on an empty server.
 
 ## Señal
 
@@ -159,7 +175,8 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
-push outcome, pull page) is a single Room transaction. Tokens never enter Room.
+push outcome, pull page, local seed) is a single Room transaction. Tokens and the
+local profile never enter Room.
 
 ## Layout
 
@@ -167,14 +184,17 @@ push outcome, pull page) is a single Room transaction. Tokens never enter Room.
 app/src/main/java/com/artur282/fin/
   FinApp.kt                     application + hand-rolled container
   MainActivity.kt               edge-to-edge host
-  data/SessionRepository.kt     session state, sign-out and local wipe
+  data/SessionRepository.kt     session state, local sign-out and server wipe
   data/MovesRepository.kt       offline create/edit/delete + outbox coalescing
-  data/auth/TokenStore.kt       encrypted token storage
+  data/LedgerReader.kt          read seam shared by the API and the local ledger
+  data/auth/TokenStore.kt       encrypted token and local-profile storage
+  data/auth/ProfileStore.kt     local profile contract
+  data/local/                   local profile, seed, Room ledger, connect/upload
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
   data/db/                      Room entities, DAOs, database, payload mapping
   data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
   domain/                       Money and BaseUrl (pure Kotlin, unit tested)
-  ui/                           theme, Señal primitives, one package per tab
+  ui/                           theme, Señal primitives, welcome/connect and one package per tab
 app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)

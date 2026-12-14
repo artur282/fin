@@ -133,6 +133,33 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeActive()
     fun observeTransactions(): Flow<List<TransactionEntity>> = transactions.observeActive()
 
+    // --- local-mode reads (S4-S6) ----------------------------------------
+
+    suspend fun allAccounts(): List<AccountEntity> = accounts.listActive()
+
+    suspend fun activeCategories(): List<CategoryEntity> = categories.listActive()
+
+    /** Every category row, tombstones included, for report name lookups. */
+    suspend fun allCategories(): List<CategoryEntity> = categories.listAll()
+
+    suspend fun allTransactions(): List<TransactionEntity> = transactions.listActive()
+
+    suspend fun allSubscriptions(): List<SubscriptionEntity> = subscriptions.listActive()
+
+    suspend fun allBudgets(): List<BudgetEntity> = budgets.listActive()
+
+    /**
+     * True when none of the six mirrors has a row, tombstones included. Local
+     * seeding (S3) only ever runs on an empty ledger.
+     */
+    suspend fun ledgerIsEmpty(): Boolean =
+        accounts.count() == 0 &&
+            categories.count() == 0 &&
+            transactions.count() == 0 &&
+            subscriptions.count() == 0 &&
+            budgets.count() == 0 &&
+            goals.count() == 0
+
     // --- write primitives used by MovesRepository ------------------------
 
     suspend fun <T> inTransaction(block: suspend () -> T): T = db.withTransaction { block() }
@@ -145,6 +172,10 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
 
     suspend fun upsertTransaction(row: TransactionEntity) = transactions.upsert(row)
 
+    suspend fun putAccount(row: AccountEntity) = accounts.upsert(row)
+
+    suspend fun putCategory(row: CategoryEntity) = categories.upsert(row)
+
     suspend fun deleteTransaction(id: String) = transactions.delete(id)
 
     suspend fun outboxForEntity(entityId: String): List<OutboxMutationEntity> =
@@ -155,6 +186,18 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     suspend fun deleteOutbox(mutationId: String) = outbox.delete(mutationId)
 
     suspend fun deleteOutboxForEntity(entityId: String) = outbox.deleteForEntity(entityId)
+
+    /**
+     * Marks the mirror as matching the server after a local upload (S10), so
+     * the next [com.artur282.fin.data.sync.SyncEngine] run pulls instead of
+     * replacing the rows with a bootstrap snapshot.
+     */
+    suspend fun markBootstrapComplete(seq: Long) {
+        db.withTransaction {
+            ensureState()
+            syncState.markBootstrapDone(seq)
+        }
+    }
 
     // --- conflict resolution ---------------------------------------------
 

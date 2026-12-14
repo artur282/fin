@@ -32,18 +32,21 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.data.auth.LocalProfile
 import com.artur282.fin.data.update.UpdateManager
 import com.artur282.fin.data.update.UpdatePhase
 import com.artur282.fin.data.update.UpdateUiState
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
+import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.sync.formatSyncTime
 import com.artur282.fin.ui.theme.Gray
@@ -59,13 +62,18 @@ fun SettingsScreen(
     email: String?,
     baseUrl: String,
     onSignOut: () -> Unit,
-    syncStatus: SyncStatusViewModel,
+    syncStatus: SyncStatusViewModel?,
     updates: UpdateManager,
     modifier: Modifier = Modifier,
+    localProfile: LocalProfile? = null,
+    onChangeBaseCurrency: (String) -> String? = { null },
+    onConnectServer: () -> Unit = {},
 ) {
-    val sync by syncStatus.state.collectAsStateWithLifecycle()
+    val syncState = syncStatus?.state?.collectAsStateWithLifecycle()
+    val sync = syncState?.value
     val update by updates.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showCurrencyDialog by remember { mutableStateOf(false) }
 
     // The unknown-sources grant happens in system Settings, so re-read it when
     // the user comes back instead of trusting the value captured at compose time.
@@ -88,71 +96,133 @@ fun SettingsScreen(
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(16.dp))
-        SenalPageHeader(title = "Settings", subtitle = "Account and app")
+        SenalPageHeader(
+            title = "Settings",
+            subtitle = if (localProfile != null) "Local profile and app" else "Account and app",
+        )
         Spacer(Modifier.height(16.dp))
 
-        SenalCard {
-            SenalSectionTitle("Session")
-            Spacer(Modifier.height(4.dp))
-            SenalField(label = "Email", value = email ?: "Not stored on this device")
-            SenalDivider()
-            SenalField(label = "API base URL", value = baseUrl)
-            Spacer(Modifier.height(16.dp))
-            SenalButton(
-                text = "Sign out",
-                onClick = onSignOut,
-                variant = SenalButtonVariant.Danger,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-        Spacer(Modifier.height(16.dp))
-
-        SenalCard(background = LightGray) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SenalSectionTitle("Sync")
-                SenalLabel(
-                    when {
-                        sync.busy -> "Syncing"
-                        !sync.bootstrapDone -> "First sync pending"
-                        else -> "Idle"
-                    },
+        if (localProfile != null) {
+            SenalCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SenalSectionTitle("Local profile")
+                    SenalLabel("On this device", color = Muted)
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "No server and no tokens. The ledger lives in Room on this device.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalField(label = "Profile id", value = localProfile.profileId)
+                SenalDivider()
+                SenalKeyValueRow(label = "Base currency", value = localProfile.baseCurrency)
+                Spacer(Modifier.height(12.dp))
+                SenalButton(
+                    text = "Change base currency",
+                    onClick = { showCurrencyDialog = true },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(16.dp))
+                SenalButton(
+                    text = "Connect to a server",
+                    onClick = onConnectServer,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Uploads this ledger to an empty server account. A server that " +
+                        "already has data is never overwritten.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(16.dp))
+                SenalButton(
+                    text = "Sign out",
+                    onClick = onSignOut,
+                    variant = SenalButtonVariant.Danger,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Signing out keeps the ledger on this device. Use on this device " +
+                        "opens it again.",
+                    style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )
             }
-            Spacer(Modifier.height(4.dp))
-            SenalKeyValueRow(label = "Last sync", value = formatSyncTime(sync.lastSyncAt))
-            SenalDivider()
-            SenalKeyValueRow(label = "Pending", value = sync.pendingCount.toString())
-            SenalDivider()
-            SenalKeyValueRow(
-                label = "Conflicts",
-                value = sync.conflicts.size.toString(),
-                valueColor = if (sync.conflicts.isEmpty()) Ink else Signal,
-            )
-            // The persisted error outlives the process; a fresh transient
-            // message from this session wins so it is never shown twice.
-            (sync.error ?: sync.lastError)?.let { message ->
+        } else {
+            SenalCard {
+                SenalSectionTitle("Session")
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Signal,
+                SenalField(label = "Email", value = email ?: "Not stored on this device")
+                SenalDivider()
+                SenalField(label = "API base URL", value = baseUrl)
+                Spacer(Modifier.height(16.dp))
+                SenalButton(
+                    text = "Sign out",
+                    onClick = onSignOut,
+                    variant = SenalButtonVariant.Danger,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            SenalButton(
-                text = if (sync.busy) "Syncing" else "Sync now",
-                onClick = syncStatus::syncNow,
-                enabled = !sync.busy,
-                variant = SenalButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
         }
         Spacer(Modifier.height(16.dp))
+
+        if (syncStatus != null && sync != null) {
+            SenalCard(background = LightGray) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SenalSectionTitle("Sync")
+                    SenalLabel(
+                        when {
+                            sync.busy -> "Syncing"
+                            !sync.bootstrapDone -> "First sync pending"
+                            else -> "Idle"
+                        },
+                        color = Muted,
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
+                SenalKeyValueRow(label = "Last sync", value = formatSyncTime(sync.lastSyncAt))
+                SenalDivider()
+                SenalKeyValueRow(label = "Pending", value = sync.pendingCount.toString())
+                SenalDivider()
+                SenalKeyValueRow(
+                    label = "Conflicts",
+                    value = sync.conflicts.size.toString(),
+                    valueColor = if (sync.conflicts.isEmpty()) Ink else Signal,
+                )
+                // The persisted error outlives the process; a fresh transient
+                // message from this session wins so it is never shown twice.
+                (sync.error ?: sync.lastError)?.let { message ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Signal,
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                SenalButton(
+                    text = if (sync.busy) "Syncing" else "Sync now",
+                    onClick = syncStatus::syncNow,
+                    enabled = !sync.busy,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         SenalCard(background = LightGray) {
             Row(
@@ -240,11 +310,17 @@ fun SettingsScreen(
             Spacer(Modifier.height(4.dp))
             SenalKeyValueRow(label = "App", value = "Fin Android ${update.currentVersion}")
             SenalDivider()
-            SenalKeyValueRow(label = "Tokens", value = "Encrypted prefs")
+            SenalKeyValueRow(
+                label = "Tokens",
+                value = if (localProfile != null) "None in local mode" else "Encrypted prefs",
+            )
             SenalDivider()
             SenalKeyValueRow(label = "Ledger", value = "Room · fin.db")
             SenalDivider()
-            SenalKeyValueRow(label = "Offline", value = "Outbox + background sync")
+            SenalKeyValueRow(
+                label = "Offline",
+                value = if (localProfile != null) "Room + outbox" else "Outbox + background sync",
+            )
             SenalDivider()
             SenalField(
                 label = "Design",
@@ -254,13 +330,82 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
 
         Text(
-            text = "Moves read and write the on-device ledger. Background and manual sync exchange changes with the server; unresolved conflicts stay visible until you choose a side.",
+            text = if (localProfile != null) {
+                "Everything on these screens comes from the ledger on this device. Connect a " +
+                    "server to back it up or to share it with another device."
+            } else {
+                "Moves read and write the on-device ledger. Background and manual sync exchange " +
+                    "changes with the server; unresolved conflicts stay visible until you choose " +
+                    "a side."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
         Spacer(Modifier.height(24.dp))
         SenalLabel("Archivo · SIL Open Font License", color = Gray)
         Spacer(Modifier.height(32.dp))
+    }
+
+    if (showCurrencyDialog && localProfile != null) {
+        BaseCurrencyDialog(
+            current = localProfile.baseCurrency,
+            onDismiss = { showCurrencyDialog = false },
+            onSave = { raw ->
+                val failure = onChangeBaseCurrency(raw)
+                if (failure == null) showCurrencyDialog = false
+                failure
+            },
+        )
+    }
+}
+
+@Composable
+private fun BaseCurrencyDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> String?,
+) {
+    var draft by remember(current) { mutableStateOf(current) }
+    var error by remember(current) { mutableStateOf<String?>(null) }
+
+    SenalDialog(title = "Base currency", onDismiss = onDismiss) {
+        Text(
+            text = "Local reports, budgets and balances use this currency only. There is no " +
+                "currency conversion.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+        SenalTextField(
+            value = draft,
+            onValueChange = {
+                draft = it
+                error = null
+            },
+            label = "Base currency",
+            placeholder = "EUR",
+        )
+        error?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Signal,
+            )
+        }
+        Spacer(Modifier.height(16.dp))
+        SenalButton(
+            text = "Save",
+            onClick = { error = onSave(draft) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        SenalButton(
+            text = "Cancel",
+            onClick = onDismiss,
+            variant = SenalButtonVariant.Secondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
 }
 
