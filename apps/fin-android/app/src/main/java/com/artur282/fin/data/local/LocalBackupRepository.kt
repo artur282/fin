@@ -83,9 +83,16 @@ class LocalBackupRepository(
             budgets = store.allBudgets().backupOrder({ it.createdAt }, { it.id }),
             goals = store.allGoals().backupOrder({ it.createdAt }, { it.id }),
         )
+        val document = LocalBackupFormat.encode(ledger, profile.profileId)
+        if (document.toByteArray(Charsets.UTF_8).size > LocalBackupFormat.MAX_BYTES) {
+            return BackupExport.Refused(
+                "The backup would be larger than ${LocalBackupFormat.MAX_SIZE_LABEL}; " +
+                    "remove some rows and export again",
+            )
+        }
         return BackupExport.Exported(
             fileName = LocalBackupFormat.fileName(utcDate(instant)),
-            document = LocalBackupFormat.encode(ledger, profile.profileId),
+            document = document,
             counts = ledger.counts,
         )
     }

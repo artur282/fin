@@ -95,6 +95,37 @@ class LocalBackupRepositoryTest {
     }
 
     @Test
+    fun exportRefusesADocumentOverTheRestoreLimit() = runTest {
+        seedDeviceLedger()
+        val description = "x".repeat(1024)
+        store.inTransaction {
+            repeat(12_000) { index ->
+                store.upsertTransaction(
+                    TransactionEntity(
+                        id = UUID(4, index.toLong()).toString(),
+                        accountId = deviceAccount,
+                        date = "2026-02-02",
+                        amountMinor = -1,
+                        currency = "EUR",
+                        counterparty = null,
+                        description = description,
+                        categoryId = null,
+                        notes = null,
+                        source = "android",
+                        externalId = null,
+                        version = 0,
+                        createdAt = "2026-02-02T09:00:00Z",
+                        updatedAt = "2026-02-02T09:00:00Z",
+                    ),
+                )
+            }
+        }
+
+        val result = repository.export() as BackupExport.Refused
+        assertTrue(result.message, result.message.contains("larger than 10 MiB"))
+    }
+
+    @Test
     fun exportMatchesTheEnvelopeAndTheProjection() = runTest {
         seedDeviceLedger()
 
