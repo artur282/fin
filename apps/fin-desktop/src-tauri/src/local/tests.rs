@@ -1752,3 +1752,76 @@ fn a_version_one_database_upgrades_in_place() {
     assert_eq!(store.conflict_count().expect("conflict count"), 0);
     assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
 }
+
+#[test]
+fn an_account_archive_is_queued_as_the_api_boolean() {
+    let dir = TempDir::new("archive-outbox");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_batch(&[account_create(1, ACCOUNT_ID, "Everyday")], 1)
+        .expect("seed");
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({ "archived_at": "2026-12-14T00:00:00.000Z" }),
+        })
+        .expect("archive");
+    let pending = store
+        .pending_for_entity(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the archive must be queued");
+    assert_eq!(
+        pending.payload,
+        json!({ "archived": true }),
+        "the outbox must send the API's archived flag, not the mirror column"
+    );
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({ "archived_at": null }),
+        })
+        .expect("unarchive");
+    let pending = store
+        .pending_for_entity(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the unarchive must stay queued");
+    assert_eq!(pending.payload, json!({ "archived": false }));
+}
+
+#[test]
+fn archiving_a_never_synced_account_is_rejected() {
+    let dir = TempDir::new("archive-pending-create");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({
+                "name": "Offline checking",
+                "type": "checking",
+                "currency": "EUR",
+                "opening_balance_minor": 0
+            }),
+        })
+        .expect("create");
+
+    let error = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Update,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({ "archived_at": "2026-12-14T00:00:00.000Z" }),
+        })
+        .expect_err("an unsynced create cannot be archived");
+    assert!(
+        matches!(error, StoreError::InvalidPayload(_)),
+        "unexpected error: {error:?}"
+    );
+}

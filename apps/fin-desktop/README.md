@@ -101,7 +101,7 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 56 lib tests (`cargo test --lib`).
+Covered by 58 lib tests (`cargo test --lib`).
 
 ## Command layer
 
@@ -110,7 +110,7 @@ web build: `local_status`, `local_list`, `local_conflicts`,
 `local_resolve_conflict` and `local_sync` (base URL + access token per call; the
 token is never stored or rendered). The store lives in the app data directory
 behind a mutex, and the shell still starts with typed command errors when it
-cannot open. 29 command tests. The web build ships a sync bar and a conflict page (`/conflicts`) that appear only when the Tauri bridge exists; the pages still call the HTTP API until the next slice wires them to the local commands.
+cannot open. 33 command tests. The web build ships a sync bar and a conflict page (`/conflicts`) that appear only when the Tauri bridge exists.
 
 ## Offline writes
 
@@ -119,3 +119,18 @@ queue the outbox mutation in one transaction. The optimistic version is the one
 the pending mutation will produce (a coalesced create stays at 1, later edits at
 pending base + 1), so a sync never bases itself on a speculative version; a pull
 at the same version still overwrites the local payload with the server's.
+
+## Offline-first web data layer
+
+When the web build runs inside the Tauri shell and `navigator.onLine` is false,
+the request layer in `apps/fin-web/src/lib/offline.ts` serves mirrored reads
+(accounts, categories, transactions, subscriptions, budgets, goals) and queues
+creates/updates/deletes in the outbox; a write returns the optimistically updated
+mirror row. Reports, forecast, imports, AI, devices and export stay online-only
+and fail with a named error offline. The sync bar auto-syncs on an online mount
+and when the connection returns.
+
+Limits: `local_list` caps each entity at 500 rows, so a longer transaction
+history cannot be fully paged offline; goal `progress_minor` is 0 offline; an
+account created offline must sync before it can be archived; `renewing_days`
+uses the client's UTC date, which can differ by a day at a boundary.

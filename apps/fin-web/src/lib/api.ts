@@ -53,6 +53,8 @@ import type {
   User,
 } from "./types";
 
+import { offlineActive, offlineRequest } from "./offline";
+
 const configuredBase = import.meta.env.VITE_API_URL ?? "";
 
 /** Same origin by default, so `/v1/...` goes through Caddy or the Vite proxy. */
@@ -223,6 +225,13 @@ async function send(
 }
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  // The offline gate runs before any HTTP work and only opens in the desktop
+  // shell while the browser reports no connection; otherwise this is the same
+  // request pipeline as before.
+  if (offlineActive()) {
+    return (await offlineRequest(path, options)) as T;
+  }
+
   const { retryAuth = true } = options;
   let response = await send(path, options, accessToken);
 

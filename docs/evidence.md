@@ -11,7 +11,7 @@ and its instrumented tests are part of it).
 | py-core tests | 60 passed | `make check` on 2026-12-11 |
 | API tests | 191 passed | `make check` on 2026-12-11 |
 | CLI tests | 78 passed | `make check` on 2026-12-11 |
-| Web tests | 105 passed (20 files) | `npm test -- --run` on 2026-12-14 |
+| Web tests | 126 passed (21 files) | `npm test -- --run` on 2026-12-14 |
 | Android JVM tests | 51 passed (34 existing + Semver 4, Release 5, Sha256Sums 5, ReleaseClient 3) | `make android-check` on 2026-12-12 |
 | Android instrumented tests | 2 passed (Room v1→v2 migration + sync-error persistence) | `./gradlew :app:connectedDebugAndroidTest` on lite_phone_37 |
 | CI | success, 6/6 jobs | [run 48966787089](https://github.com/artur282/fin/actions/runs/48966787089) (65e83a8; the migration commit is newer) |
@@ -62,8 +62,9 @@ SyncEngine tests, not exercised on the emulator.
 | Local store | 18 tests | SQLite six-entity mirror, outbox coalescing and pull apply; `cargo test --lib` |
 | Sync engine | 30 tests | bootstrap, push/conflict drain, pull pagination, loop guards, failure atomicity; fake `SyncApi` |
 | HTTP client | included above | `/v1/sync/*` against a std TcpListener mock; 401 and malformed bodies |
-| Commands | 29 tests | status/list/conflicts/resolve/sync + optimistic create/update/delete and coalescing; `cargo test` bin |
-| Rust tests | 102 total | 56 lib + 46 bin |
+| Commands | 33 tests | status/get/list/conflicts/resolve/sync + optimistic create/update/delete and coalescing; `cargo test` bin |
+| Rust tests | 108 total | 58 lib + 50 bin; 1 ignored network test |
+| Offline data layer | 21 new web tests | `navigator.onLine === false` + Tauri bridge: mirrored reads, queued writes, `local_get`; online path unchanged |
 | Update channel | GitHub latest release, default `artur282/fin` | AppImage only; SHA256SUMS + Ed25519 signature verified; `FIN_DESKTOP_AUTO_UPDATE=0` opt-out; network E2E test against the published release |
 
 This is a shell: it loads the existing `apps/fin-web` build (or a self-hosted
@@ -71,8 +72,9 @@ origin through `FIN_DESKTOP_WEB_URL`) in a native window and checks GitHub
 releases on startup when running as an AppImage. Updates are signature- and
 checksum-verified; the network E2E test downloads the published release and
 verifies both. The native SQLite mirror, outbox, sync engine, conflict store,
-command layer and optimistic offline writes are implemented; the conflict UI and
-the web build's offline wiring are pending for the rest of #27. The release
+command layer, optimistic offline writes, sync bar, conflict UI and the offline-first
+web data layer are implemented; the remaining limitation is the host's missing
+WebKit helper path. The release
 workflow builds, signs and verifies the AppImage on `v*` tags; the CI desktop job
 installs WebKitGTK dev packages and runs `npm run build:no-bundle`.
 

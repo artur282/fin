@@ -251,6 +251,17 @@ impl LocalState {
         Ok(self.lock()?.list_active_limited(entity, limit)?)
     }
 
+    /// Reads one mirror row by entity and id.
+    ///
+    /// The row comes back exactly as the mirror stores it, tombstones included:
+    /// the offline write path reads back the row a local write produced, and the
+    /// web layer decides what to project. An id the mirror never stored answers
+    /// `None`, not an error.
+    pub fn get(&self, entity: &str, entity_id: &str) -> Result<Option<Value>, CommandError> {
+        let entity = Entity::from_str(entity)?;
+        Ok(self.lock()?.entity_json(entity, entity_id)?)
+    }
+
     /// Reads the pending conflicts, oldest first.
     ///
     /// Every pending conflict is returned: a refused mutation is rare, and a
@@ -381,6 +392,16 @@ pub fn local_list(
     entity: String,
 ) -> Result<Vec<Value>, CommandError> {
     state.list(&entity)
+}
+
+/// `local_get`: one mirror row by entity and id, or null when it is absent.
+#[tauri::command(async)]
+pub fn local_get(
+    state: tauri::State<'_, LocalState>,
+    entity: String,
+    entity_id: String,
+) -> Result<Option<Value>, CommandError> {
+    state.get(&entity, &entity_id)
 }
 
 /// `local_conflicts`: the pending conflicts, oldest first.
@@ -671,6 +692,10 @@ mod tests {
 
         assert_eq!(state.status(), Err(CommandError::Unavailable));
         assert_eq!(state.list("account"), Err(CommandError::Unavailable));
+        assert_eq!(
+            state.get("account", ACCOUNT_ID),
+            Err(CommandError::Unavailable)
+        );
         assert_eq!(state.conflicts(), Err(CommandError::Unavailable));
         assert_eq!(
             state.resolve_conflict(ACCOUNT_ID),
@@ -1678,6 +1703,122 @@ mod tests {
             pending_account(&store, ACCOUNT_ID).payload,
             row,
             "the delete queues the tombstoned row itself"
+        );
+    }
+
+    #[test]
+    fn get_reads_one_mirror_row_as_json() {
+        let dir = TempDir::new("get");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let row = state
+            .get("account", ACCOUNT_ID)
+            .expect("the read must run")
+            .expect("the pulled row must be readable");
+        assert_eq!(row["id"], json!(ACCOUNT_ID));
+        assert_eq!(row["name"], json!("Everyday"));
+        assert_eq!(row["type"], json!("checking"));
+        assert_eq!(row["opening_balance_minor"], json!(1_000));
+        assert_eq!(row["version"], json!(1));
+        assert_eq!(row["deleted_at"], Value::Null);
+        assert_eq!(
+            serde_json::to_value(&row).expect("serialize"),
+            row,
+            "the row is already a JSON document"
+        );
+
+        // A write through the command layer is readable immediately, which is
+        // what the web view does to return the row an offline write produced.
+        let created = state
+            .create(
+                "account",
+                json!({ "name": "Draft", "type": "checking", "currency": "EUR" }),
+            )
+            .expect("create");
+        let written = state
+            .get("account", &created.entity_id)
+            .expect("the read must run")
+            .expect("the created row must be readable");
+        assert_eq!(written["name"], json!("Draft"));
+        assert_eq!(written["version"], json!(1));
+
+        // The mirror keeps tombstones, and this read reports the row as stored.
+        state.delete("account", ACCOUNT_ID).expect("delete");
+        let tombstone = state
+            .get("account", ACCOUNT_ID)
+            .expect("the read must run")
+            .expect("a tombstone stays readable");
+        assert!(
+            tombstone["deleted_at"]
+                .as_str()
+                .is_some_and(|stamp| !stamp.is_empty()),
+            "the read must return the tombstoned row: {tombstone:?}"
+        );
+        assert!(state.list("account").expect("list").len() == 1);
+    }
+
+    #[test]
+    fn an_account_archive_lands_as_archived_at() {
+        let dir = TempDir::new("write-archive");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        // The web layer sends the API's archived flag as the mirror column.
+        let archived = state
+            .update(
+                "account",
+                ACCOUNT_ID,
+                json!({ "archived_at": "2026-12-14T09:30:00.000Z" }),
+            )
+            .expect("the archive must write");
+        assert_eq!(archived.version, 2);
+        let row = state
+            .get("account", ACCOUNT_ID)
+            .expect("read")
+            .expect("the row must exist");
+        assert_eq!(row["archived_at"], json!("2026-12-14T09:30:00.000Z"));
+        assert_eq!(
+            row["name"],
+            json!("Everyday"),
+            "an archive keeps the other fields"
+        );
+
+        state
+            .update("account", ACCOUNT_ID, json!({ "archived_at": null }))
+            .expect("the restore must write");
+        let row = state
+            .get("account", ACCOUNT_ID)
+            .expect("read")
+            .expect("the row must exist");
+        assert_eq!(row["archived_at"], Value::Null);
+    }
+
+    #[test]
+    fn get_rejects_an_unknown_entity() {
+        let dir = TempDir::new("get-entity");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let error = state
+            .get("invoice", ACCOUNT_ID)
+            .expect_err("an unknown entity must be rejected");
+        assert_eq!(error, CommandError::UnknownEntity("invoice".to_string()));
+        assert!(
+            error.to_string().contains("unsupported entity"),
+            "unexpected message: {error}"
+        );
+    }
+
+    #[test]
+    fn get_answers_null_for_a_missing_id() {
+        let dir = TempDir::new("get-missing");
+        let state = LocalState::new(seeded_accounts_store(&dir));
+
+        let unknown = uuid::Uuid::now_v7().to_string();
+        assert_eq!(state.get("account", &unknown), Ok(None));
+        assert_eq!(state.get("category", ACCOUNT_ID), Ok(None));
+        assert_eq!(
+            state.get("account", "not-a-uuid"),
+            Ok(None),
+            "an id the mirror never stored is simply absent"
         );
     }
 }

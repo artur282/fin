@@ -47,7 +47,7 @@ The product rules are deliberately boring:
 - Señal design system: white paper, black ink and one signal red; Archivo, square 2 px surfaces, no shadows, a black desktop sidebar and a mobile bottom nav + drawer. Tokens live in [`design/senal/`](design/senal/).
 - Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 105 unit tests.
+- PWA install metadata (no service worker yet) and 126 unit tests.
 
 **`apps/fin-cli`** — Typer + Rich + httpx:
 
@@ -67,7 +67,7 @@ The product rules are deliberately boring:
 **`apps/fin-desktop`** — Tauri 2 shell:
 
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
-- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror, outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes (56 lib + 46 bin tests), sync bar and conflict UI are implemented; wiring each page's data layer to the local commands and the runtime helper path (`WEBKIT_EXEC_PATH`) are pending (#27).
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror, outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes (58 lib + 50 bin tests), sync bar, conflict UI and the offline-first web data layer are implemented: when the desktop app is offline, reads come from the mirror and writes queue in the outbox; online behavior is unchanged. The runtime helper path (`WEBKIT_EXEC_PATH`) remains environmental (#27).
 
 **`deploy/fin`** — optional self-hosting stack: Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. Smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); permanent VPS/public DNS/TLS/Cloudflare Tunnel are out of scope.
 
@@ -247,7 +247,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 - Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts are not built yet; desktop is a Tauri shell with GitHub-release auto-update and Android is an offline-capable first slice.
 - The 60-second demo is local and seeded; there is no hosted demo.
 - Android: offline Moves, account/move detail, Room mirror, outbox and WorkManager work and were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass. The GitHub-release updater verifies the APK checksum and opens the installer; over-install needs the same signing key, and the install flow was not exercised on a device. Home/Reports are online-only; a physical device is the only remaining verification.
-- Desktop: the Tauri 2 shell builds and wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has a native SQLite mirror/outbox/sync/conflict foundation, a Tauri command layer, offline write commands, a sync bar and a conflict UI; the pages are still online-first, the release is signed with a user-owned key, and running it needs the SDK WebKit helper path.
+- Desktop: the Tauri 2 shell builds and wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has a native SQLite mirror/outbox/sync/conflict foundation, a Tauri command layer, offline write commands, a sync bar, a conflict UI and an offline-first web data layer; the release is signed with a user-owned key, and running it needs the SDK WebKit helper path.
 - CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
 - The web app has PWA metadata but no service worker or offline cache.
 - Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.

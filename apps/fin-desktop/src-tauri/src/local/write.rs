@@ -129,7 +129,7 @@ fn create_in(
     stamp(&mut document, "created_at", now);
     stamp(&mut document, "updated_at", now);
     let document = Value::Object(document);
-    let queued = api_payload(&document);
+    let queued = outbox_payload(entity, &document);
 
     let change = local_change(entity, entity_id, MutationOp::Create, 1, document);
     apply_change(conn, &change, now)?;
@@ -159,6 +159,17 @@ fn update_in(
     let patch = object(payload)?;
     let base_version = version_of(&document)?;
     let version = optimistic_version(conn, entity, entity_id, base_version)?;
+    if entity == Entity::Account
+        && patch.contains_key("archived_at")
+        && matches!(
+            pending_meta(conn, entity, entity_id)?,
+            Some((MutationOp::Create, _))
+        )
+    {
+        return Err(StoreError::InvalidPayload(
+            "sync the new account before archiving it".to_string(),
+        ));
+    }
 
     for (key, value) in patch {
         match key.as_str() {
@@ -176,7 +187,7 @@ fn update_in(
     }
     document.insert("version".to_string(), Value::from(version));
     document.insert("updated_at".to_string(), Value::String(now.to_string()));
-    let queued = api_payload(&Value::Object(patch.clone()));
+    let queued = outbox_payload(entity, &Value::Object(patch.clone()));
 
     let change = local_change(
         entity,
@@ -317,6 +328,21 @@ fn api_payload(document: &Value) -> Value {
     if let Value::Object(map) = &mut projected {
         for key in MIRROR_KEYS {
             map.remove(key);
+        }
+    }
+    projected
+}
+
+/// The outbox projection: the API payload plus the per-entity translation of
+/// mirror columns that the REST contract spells differently. Accounts keep the
+/// archive timestamp in the mirror but the server accepts `archived`.
+fn outbox_payload(entity: Entity, document: &Value) -> Value {
+    let mut projected = api_payload(document);
+    if entity == Entity::Account {
+        if let Value::Object(map) = &mut projected {
+            if let Some(archived_at) = map.remove("archived_at") {
+                map.insert("archived".to_string(), Value::Bool(!archived_at.is_null()));
+            }
         }
     }
     projected

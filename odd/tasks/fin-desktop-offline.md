@@ -78,3 +78,17 @@ S19. Conflicts page. A `/conflicts` route lists pending conflicts (entity, entit
 S20. Quality. Vitest tests with a fake `window.__TAURI__`: bridge detection and argument shapes, sync bar states (pending, syncing, error), conflicts list/resolve, and the browser fallback (no bridge, no bar, route guard). Typecheck, test and build stay green.
 
 L6: Slice 5 (web conflict UI and sync bar) implemented: `src/lib/native.ts` bridge over `window.__TAURI__.core.invoke`, `SyncBar` (pending/conflicts, manual sync with the in-memory token) and `/conflicts` page, all bridge-gated. 25 new Vitest tests (105 total), typecheck and build green. The local write helpers are exported but no page calls them yet.
+
+### Slice 6 — offline-first data layer
+
+S21. Offline gate. The web request layer keeps today's HTTP behavior when online. Only with the native bridge and `navigator.onLine === false` does it serve mirrored reads and queue writes locally; any other path fails with a clear "offline" error naming the feature.
+
+S22. Mirrored reads. GET /v1/accounts, /v1/categories (including `kind`), /v1/transactions (filters from/to/account_id/category_id/q, limit and an opaque local cursor), /v1/subscriptions, /v1/budgets and /v1/goals return the mirror rows in the API response shapes and order, with a clear error if the mirror was never synced.
+
+S23. Queued writes. POST/PATCH/DELETE for accounts, categories, transactions, subscriptions, budgets and goals apply optimistically through the local commands and return the updated mirror row: translate API-only fields (account `archived` -> `archived_at`) and reject unsupported patches. A Rust `local_get` command returns one mirror row by entity and id.
+
+S24. Sync lifecycle. The sync bar auto-syncs once when mounted online and again when the browser comes back online (plus the manual button), so the mirror is current before the user goes offline.
+
+S25. Quality. Vitest tests cover the offline gate, each mapped read/write, cursor/filter semantics, the offline error and the auto-sync trigger; Rust tests cover `local_get`. Online behavior, typecheck, build and the existing 105 tests stay green.
+
+L7: Slice 6 (offline-first data layer) implemented: `local_get` in Rust, `offline.ts` gate on `navigator.onLine === false` + Tauri bridge, mirrored reads for the six entities with filters/cursor, queued writes, named offline errors, SyncBar auto-sync on mount and reconnect. 21 new web tests (126 total), 58 lib + 50 bin Rust tests. Fixed the archive payload: the outbox now sends the API's `archived` boolean and an unsynced create cannot be archived. Remaining: none in #27 except the environmental WebKit helper path.

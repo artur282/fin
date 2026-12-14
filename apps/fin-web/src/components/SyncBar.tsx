@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { getAccessToken } from "../lib/api";
@@ -19,6 +19,11 @@ import { Button } from "./ui";
  */
 function syncApiBase(): string {
   return import.meta.env.VITE_API_URL || window.location.origin;
+}
+
+/** False only when the browser reports no connection. */
+function isOnline(): boolean {
+  return typeof navigator === "undefined" || navigator.onLine !== false;
 }
 
 function resultLine(report: NativeSyncReport): string {
@@ -45,6 +50,8 @@ export function SyncBar() {
   const [error, setError] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [result, setResult] = useState<NativeSyncReport | null>(null);
+  // The mount sync runs once; StrictMode mounts the effect twice in development.
+  const autoSynced = useRef(false);
 
   const refresh = useCallback(async () => {
     try {
@@ -57,18 +64,7 @@ export function SyncBar() {
     }
   }, []);
 
-  useEffect(() => {
-    if (!available) {
-      return;
-    }
-    void refresh();
-  }, [available, refresh]);
-
-  if (!available) {
-    return null;
-  }
-
-  async function handleSync() {
+  const sync = useCallback(async () => {
     setSyncing(true);
     setResult(null);
     setError(null);
@@ -85,6 +81,42 @@ export function SyncBar() {
     } finally {
       setSyncing(false);
     }
+  }, [refresh]);
+
+  const autoSync = useCallback(async () => {
+    // A sync needs the in-memory token: without a session there is nothing to
+    // push, and the bar must not flash a "sign in again" error on its own.
+    if (getAccessToken() === null) {
+      return;
+    }
+    await sync();
+  }, [sync]);
+
+  useEffect(() => {
+    if (!available) {
+      return;
+    }
+    void refresh();
+    // Bring the mirror up to date before the user goes offline.
+    if (!autoSynced.current && isOnline()) {
+      autoSynced.current = true;
+      void autoSync();
+    }
+  }, [available, autoSync, refresh]);
+
+  useEffect(() => {
+    if (!available) {
+      return;
+    }
+    function handleOnline() {
+      void autoSync();
+    }
+    window.addEventListener("online", handleOnline);
+    return () => window.removeEventListener("online", handleOnline);
+  }, [available, autoSync]);
+
+  if (!available) {
+    return null;
   }
 
   return (
@@ -123,7 +155,7 @@ export function SyncBar() {
         <Button
           variant="secondary"
           className="ml-auto px-3 py-1"
-          onClick={() => void handleSync()}
+          onClick={() => void sync()}
           disabled={syncing}
         >
           {syncing ? "Syncing…" : "Sync now"}

@@ -142,6 +142,20 @@ export async function nativeList(entity: string): Promise<unknown[]> {
   return (await requireBridge()("local_list", { entity })) as unknown[];
 }
 
+/**
+ * One mirror row by entity and id, or null when the mirror never stored it.
+ * Tombstones are returned as stored, so a caller that needs a live row checks
+ * `deleted_at` itself.
+ */
+export async function nativeGet(
+  entity: string,
+  entityId: string,
+): Promise<unknown | null> {
+  return (await requireBridge()("local_get", { entity, entityId })) as
+    | unknown
+    | null;
+}
+
 /** Optimistically writes a new row and queues its create. */
 export async function nativeCreate(
   entity: string,

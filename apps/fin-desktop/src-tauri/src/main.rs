@@ -15,6 +15,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::local_status,
             commands::local_list,
+            commands::local_get,
             commands::local_conflicts,
             commands::local_resolve_conflict,
             commands::local_create,

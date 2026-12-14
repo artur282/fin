@@ -33,17 +33,38 @@ function renderBar() {
   );
 }
 
+/** The offline gate keeps auto-sync off the mount path in these cases. */
+function mountOffline(): void {
+  Object.defineProperty(window.navigator, "onLine", {
+    configurable: true,
+    get: () => false,
+  });
+}
+
+function mountOnline(): void {
+  Object.defineProperty(window.navigator, "onLine", {
+    configurable: true,
+    get: () => true,
+  });
+}
+
+function restoreConnection(): void {
+  delete (window.navigator as { onLine?: boolean }).onLine;
+}
+
 const expectedBase = import.meta.env.VITE_API_URL || window.location.origin;
 
 describe("SyncBar", () => {
   beforeEach(() => {
     setAccessToken(null);
     delete window.__TAURI__;
+    restoreConnection();
   });
 
   afterEach(() => {
     cleanup();
     delete window.__TAURI__;
+    restoreConnection();
     setAccessToken(null);
   });
 
@@ -101,6 +122,7 @@ describe("SyncBar", () => {
     });
     installBridge(invoke);
     setAccessToken("token-1");
+    mountOffline();
     renderBar();
 
     await screen.findByText("Pending 3");
@@ -132,6 +154,7 @@ describe("SyncBar", () => {
     });
     installBridge(invoke);
     setAccessToken("token-1");
+    mountOffline();
     renderBar();
 
     await screen.findByText("Pending 1");
@@ -166,5 +189,58 @@ describe("SyncBar", () => {
 
     expect(await screen.findByText("Sign in again before syncing.")).toBeTruthy();
     expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toHaveLength(0);
+  });
+
+  it("auto-syncs once when it mounts online with a session", async () => {
+    let status = { pending: 1, conflicts: 0, last_seq: 4, bootstrap_done: true };
+    const invoke = vi.fn<
+      (command: string, args?: Record<string, unknown>) => Promise<unknown>
+    >(async (command) => {
+      if (command === "local_status") {
+        return status;
+      }
+      if (command === "local_sync") {
+        status = { pending: 0, conflicts: 0, last_seq: 9, bootstrap_done: true };
+        return { bootstrapped: false, pushed: 1, pulled: 0, conflicts: 0 };
+      }
+      throw new Error("unexpected command " + command);
+    });
+    installBridge(invoke);
+    setAccessToken("token-1");
+    mountOnline();
+    renderBar();
+
+    expect(await screen.findByText("Pushed 1 · Pulled 0 · Conflicts 0")).toBeTruthy();
+    expect(await screen.findByText("Pending 0")).toBeTruthy();
+    expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toEqual([
+      ["local_sync", { baseUrl: expectedBase, accessToken: "token-1" }],
+    ]);
+  });
+
+  it("auto-syncs again when the browser comes back online", async () => {
+    const invoke = vi.fn<
+      (command: string, args?: Record<string, unknown>) => Promise<unknown>
+    >(async (command) => {
+      if (command === "local_status") {
+        return { pending: 2, conflicts: 0, last_seq: 3, bootstrap_done: true };
+      }
+      if (command === "local_sync") {
+        return { bootstrapped: false, pushed: 2, pulled: 0, conflicts: 0 };
+      }
+      throw new Error("unexpected command " + command);
+    });
+    installBridge(invoke);
+    setAccessToken("token-1");
+    mountOffline();
+    renderBar();
+
+    await screen.findByText("Pending 2");
+    expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toHaveLength(0);
+
+    mountOnline();
+    fireEvent(window, new Event("online"));
+
+    expect(await screen.findByText("Pushed 2 · Pulled 0 · Conflicts 0")).toBeTruthy();
+    expect(invoke.mock.calls.filter((call) => call[0] === "local_sync")).toHaveLength(1);
   });
 });
