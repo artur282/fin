@@ -113,6 +113,28 @@ The v0.1.1 tag was deleted before publication completed verification: the
 AppImage carried the old `tauri.conf.json` version and the signature covered the
 desktop checksum file instead of the published merge; v0.1.2 fixes both.
 
+## Release v0.1.4
+
+Tag `v0.1.4` (commit `41409c3`) on 2026-12-15; the release workflow run
+`49516753277` completed all four jobs (py-core, desktop, Android, publish) on the
+first attempt.
+
+| Asset | Size |
+|---|---|
+| `Fin_0.1.4_amd64.AppImage` | 83,683,832 B |
+| `fin-android.apk` | 19,776,859 B (versionCode 5) |
+| `py_core-0.1.4-py3-none-any.whl` | 30,621 B |
+| `py_core-0.1.4.tar.gz` | 29,249 B |
+| `SHA256SUMS` / `SHA256SUMS.sig` | 357 / 129 B |
+
+Verified after download: the Ed25519 signature over the merged `SHA256SUMS`
+passes with the committed public key, `sha256sum -c` accepts every asset,
+`apksigner` reports the stable certificate (SHA-256
+`d78ecfd5f1c4d7437f1c240b314eaf47aa518dbca4d8dc3fc44a259620bb513c`, identical
+to v0.1.3), and the ignored network test
+`the_published_release_passes_signature_and_checksum_verification` verifies
+signature and checksum through the updater code (21.7 s against v0.1.4).
+
 ## Local Compose deployment
 
 The #14 stack was smoke-tested locally with Caddy internal TLS for `localhost`;
