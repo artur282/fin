@@ -2,9 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 from py_core.errors import AppError, ErrorCode
+
+
+def utc_today() -> date:
+    """Return today's calendar date in UTC for server-side default boundaries."""
+
+    return datetime.now(UTC).date()
 
 
 def parse_month(value: str) -> date:

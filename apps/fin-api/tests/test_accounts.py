@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 
 import httpx
 
@@ -145,6 +145,92 @@ async def test_idempotency_key_replay_does_not_duplicate(client: httpx.AsyncClie
 
     listing = await client.get("/v1/accounts", headers=headers)
     assert [item["id"] for item in listing.json()] == [first.json()["id"]]
+
+
+async def test_account_opening_balance_enforces_int64_bounds(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    max_value = 9_223_372_036_854_775_807
+
+    for value in (max_value + 1, -max_value - 1):
+        response = await client.post(
+            "/v1/accounts",
+            json={
+                "name": "Out of range",
+                "type": "cash",
+                "currency": "EUR",
+                "opening_balance_minor": value,
+            },
+            headers=headers,
+        )
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "invalid_input"
+
+    high = await create_account(client, headers, name="High", opening_balance_minor=max_value)
+    low = await create_account(client, headers, name="Low", opening_balance_minor=-max_value)
+    assert high["opening_balance_minor"] == max_value
+    assert low["opening_balance_minor"] == -max_value
+
+    response = await client.patch(
+        f"/v1/accounts/{high['id']}",
+        json={"opening_balance_minor": max_value + 1},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_archived_account_can_be_created_archived(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+
+    archived = await create_account(client, headers, name="Archived", archived=True)
+    assert archived["archived_at"] is not None
+
+    restored_at = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
+    restored = await create_account(
+        client,
+        headers,
+        name="Restored",
+        archived=True,
+        archived_at="2025-01-02T03:04:05Z",
+    )
+    assert datetime.fromisoformat(restored["archived_at"]) == restored_at
+
+    timestamp_only = await create_account(
+        client,
+        headers,
+        name="Timestamp only",
+        archived_at="2024-03-04T05:06:07Z",
+    )
+    assert datetime.fromisoformat(timestamp_only["archived_at"]) == datetime(
+        2024, 3, 4, 5, 6, 7, tzinfo=UTC
+    )
+
+    active = await create_account(client, headers, name="Active", archived=False)
+    assert active["archived_at"] is None
+
+    response = await client.get("/v1/accounts", headers=headers)
+    assert response.status_code == 200, response.text
+    assert [item["id"] for item in response.json()] == [active["id"]]
+
+    response = await client.get(
+        "/v1/accounts", params={"include_archived": "true"}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert {item["id"] for item in response.json()} == {
+        archived["id"],
+        restored["id"],
+        timestamp_only["id"],
+        active["id"],
+    }
+
+    patched_at = datetime(2024, 5, 6, 7, 8, 9, tzinfo=UTC)
+    response = await client.patch(
+        f"/v1/accounts/{active['id']}",
+        json={"archived": True, "archived_at": "2024-05-06T07:08:09Z"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert datetime.fromisoformat(response.json()["archived_at"]) == patched_at
 
 
 async def test_account_balances_include_opening_balance_and_live_transactions(

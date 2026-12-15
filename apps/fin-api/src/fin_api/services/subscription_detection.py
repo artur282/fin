@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fin_api.models import Subscription, Transaction
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import SubscriptionDetectionSummary
+from fin_api.services.periods import utc_today
 
 _PROTECTED_STATUSES = frozenset({"confirmed", "ignored", "cancelled"})
 _CADENCE_BANDS: tuple[tuple[int, int, str], ...] = (
@@ -55,7 +56,7 @@ async def detect_subscriptions(
 ) -> SubscriptionDetectionSummary:
     """Scan recurring expenses and upsert detected subscriptions through mutations."""
 
-    today = date.today()
+    today = utc_today()
     # 36 months keeps three yearly occurrences inside the scan window.
     window_start = _months_ago(today, 36)
     transactions = list(

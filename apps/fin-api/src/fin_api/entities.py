@@ -182,9 +182,15 @@ async def prepare_account(
     session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Account | None
 ) -> dict[str, Any]:
     data = _reject_nulls("account", data)
+    provided_archived_at = data.pop("archived_at", None)
     if "archived" in data:
         archived = data.pop("archived")
-        data["archived_at"] = datetime.now(UTC) if archived else None
+        if archived or (current is None and provided_archived_at is not None):
+            data["archived_at"] = provided_archived_at or datetime.now(UTC)
+        else:
+            data["archived_at"] = None
+    elif provided_archived_at is not None:
+        data["archived_at"] = provided_archived_at
     new_currency = data.get("currency")
     if current is not None and new_currency is not None and new_currency != current.currency:
         count = await session.scalar(

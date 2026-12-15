@@ -11,6 +11,8 @@ import httpx
 from py_core.ids import uuid7
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+import fin_api.routes.reports as reports_route
+import fin_api.services.reports as reports_service
 from fin_api.models import Budget, Subscription
 from fin_api.services.periods import add_months, month_label
 from tests.helpers import (
@@ -777,3 +779,36 @@ async def test_reports_are_isolated_between_users(
     assert forecast_b.status_code == 200, forecast_b.text
     assert forecast_b.json()["method"] == "insufficient_history"
     assert forecast_b.json()["based_on_months"] == 0
+
+
+async def test_report_and_forecast_defaults_use_utc_today(
+    client: httpx.AsyncClient, monkeypatch
+) -> None:
+    fixed = date(2026, 2, 15)
+    monkeypatch.setattr(reports_route, "utc_today", lambda: fixed)
+    monkeypatch.setattr(reports_service, "utc_today", lambda: fixed)
+    _, headers = await _sign_up(client)
+    account = await create_account(client, headers)
+    await create_transaction(
+        client,
+        headers,
+        account["id"],
+        date="2026-02-10",
+        amount_minor=2_500,
+        currency="EUR",
+        counterparty="Employer",
+    )
+
+    response = await client.get("/v1/reports/monthly", headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["month"] == "2026-02"
+    assert body["income_minor"] == 2_500
+
+    response = await client.get("/v1/forecast", params={"months": 3}, headers=headers)
+    assert response.status_code == 200, response.text
+    assert [month["month"] for month in response.json()["months"]] == [
+        "2026-02",
+        "2026-03",
+        "2026-04",
+    ]

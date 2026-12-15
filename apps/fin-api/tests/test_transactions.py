@@ -374,3 +374,39 @@ async def test_transactions_are_isolated_per_user(client: httpx.AsyncClient) -> 
 
     response = await client.get(f"/v1/transactions/{transaction['id']}", headers=alice)
     assert response.status_code == 200
+
+
+async def test_transaction_amount_enforces_int64_bounds(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    max_value = 9_223_372_036_854_775_807
+
+    for value in (max_value + 1, -max_value - 1):
+        response = await client.post(
+            "/v1/transactions",
+            json={
+                "account_id": account["id"],
+                "date": "2026-12-01",
+                "amount_minor": value,
+                "currency": "EUR",
+            },
+            headers=headers,
+        )
+        assert response.status_code == 400, response.text
+        assert response.json()["error"]["code"] == "invalid_input"
+
+    response = await client.get("/v1/transactions", headers=headers)
+    assert response.json()["items"] == []
+
+    high = await create_transaction(client, headers, account["id"], amount_minor=max_value)
+    low = await create_transaction(client, headers, account["id"], amount_minor=-max_value)
+    assert high["amount_minor"] == max_value
+    assert low["amount_minor"] == -max_value
+
+    response = await client.patch(
+        f"/v1/transactions/{high['id']}",
+        json={"amount_minor": max_value + 1},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"

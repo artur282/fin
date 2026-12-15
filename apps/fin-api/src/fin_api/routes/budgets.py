@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -18,7 +17,7 @@ from fin_api.models import Budget
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import BudgetCreate, BudgetOut, BudgetPeriod, BudgetStatus, BudgetUpdate
 from fin_api.services.budgets import budget_status
-from fin_api.services.periods import parse_month
+from fin_api.services.periods import parse_month, utc_today
 
 router = APIRouter(tags=["budgets"])
 
@@ -58,7 +57,7 @@ async def get_budget_status(
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ) -> list[BudgetStatus]:
-    target = parse_month(month) if month is not None else date.today().replace(day=1)
+    target = parse_month(month) if month is not None else utc_today().replace(day=1)
     return await budget_status(session, principal.user_id, target, period)
 
 

@@ -8,15 +8,19 @@ import io
 from typing import Any
 
 import httpx
+import pytest
 from PIL import Image, ImageDraw
+from py_core.errors import AppError, ErrorCode
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
+from reportlab.lib.pdfencrypt import StandardEncryption
 from reportlab.platypus import Image as PDFImage
 from reportlab.platypus import PageBreak, SimpleDocTemplate, Table, TableStyle
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from fin_api.models import AIUsage
+from fin_api.schemas import MAX_IMPORT_BASE64_CHARS
 from fin_api.services.pdf_import import render_pdf_pages
 from tests.helpers import auth_headers, create_account
 
@@ -42,6 +46,26 @@ def _pdf(rows: list[list[str]]) -> bytes:
 def _blank_pdf() -> bytes:
     buffer = io.BytesIO()
     SimpleDocTemplate(buffer, pagesize=A4).build([])
+    return buffer.getvalue()
+
+
+def _encrypted_pdf() -> bytes:
+    buffer = io.BytesIO()
+    document = SimpleDocTemplate(buffer, pagesize=A4, encrypt=StandardEncryption("secret"))
+    table = Table(PDF_ROWS)
+    table.setStyle(TableStyle([("GRID", (0, 0), (-1, -1), 0.5, colors.black)]))
+    document.build([table])
+    return buffer.getvalue()
+
+
+def _many_pages_pdf(pages: int) -> bytes:
+    buffer = io.BytesIO()
+    story: list[Any] = []
+    for index in range(pages):
+        if index:
+            story.append(PageBreak())
+        story.append(Table([["Page"]]))
+    SimpleDocTemplate(buffer, pagesize=A4).build(story)
     return buffer.getvalue()
 
 
@@ -406,6 +430,138 @@ async def test_pdf_over_size_limit_is_rejected(client: httpx.AsyncClient) -> Non
     error = response.json()["error"]
     assert error["message"] == "import is too large"
     assert error["details"] == {"bytes": len(oversized), "max_bytes": 10 * 1024 * 1024}
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_corrupt_pdf_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], b"%PDF-1.4 not a pdf"),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF could not be read"
+    assert error["details"]["reason"] == "invalid_pdf"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_encrypted_pdf_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _encrypted_pdf()),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "encrypted PDF is not supported"
+    assert error["details"]["reason"] == "encrypted_pdf"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_header_only_pdf_table_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    header = ["Date", "Amount", "Payee", "Description"]
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _pdf([header])),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF table has no data rows"
+    assert error["details"]["header"] == header
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_pdf_over_page_cap_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _many_pages_pdf(51)),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF has too many pages"
+    assert error["details"] == {"pages": 51, "max_pages": 50}
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_pdf_over_row_cap_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    rows = [["Header", "Value"]] + [["1", "2"] for _ in range(1000)]
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _pdf(rows)),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF table has too many rows"
+    assert error["details"]["max_rows"] == 1000
+    assert error["details"]["rows"] > 1000
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_pdf_over_cell_cap_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    rows = [["H"] * 101 for _ in range(101)]
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _pdf(rows)),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF table has too many cells"
+    assert error["details"]["max_cells"] == 10000
+    assert error["details"]["cells"] > 10000
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+def test_render_pdf_pages_wraps_corrupt_pdf_as_invalid_input() -> None:
+    with pytest.raises(AppError) as excinfo:
+        render_pdf_pages(b"%PDF-1.4 not a pdf")
+    assert excinfo.value.code is ErrorCode.INVALID_INPUT
+    assert excinfo.value.message == "PDF could not be read"
+
+
+async def test_pdf_base64_over_schema_cap_is_rejected(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    body = {
+        "account_id": account["id"],
+        "filename": "statement.pdf",
+        "content_base64": "A" * (MAX_IMPORT_BASE64_CHARS + 1),
+        "mapping": _mapping(),
+    }
+
+    response = await client.post("/v1/imports/preview-pdf", json=body, headers=headers)
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "request validation failed"
     assert (await client.get("/v1/imports", headers=headers)).json() == []
 
 

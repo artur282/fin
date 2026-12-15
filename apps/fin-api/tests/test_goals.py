@@ -188,3 +188,32 @@ async def test_goals_are_isolated_per_user(client: httpx.AsyncClient) -> None:
     assert response.status_code == 200
     assert response.json()["name"] == "Alice vacation"
     assert response.json()["version"] == 1
+
+
+async def test_goal_target_enforces_int64_bounds(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    max_value = 9_223_372_036_854_775_807
+
+    response = await client.post(
+        "/v1/goals",
+        json={
+            "name": "Huge",
+            "target_minor": max_value + 1,
+            "currency": "EUR",
+            "target_date": "2027-06-01",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+
+    goal = await create_goal(client, headers, target_minor=max_value)
+    assert goal["target_minor"] == max_value
+
+    response = await client.patch(
+        f"/v1/goals/{goal['id']}",
+        json={"target_minor": max_value + 1},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"

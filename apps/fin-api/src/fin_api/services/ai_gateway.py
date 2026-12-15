@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, date, datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -37,6 +37,7 @@ from fin_api.schemas import (
 from fin_api.services.ai_usage import enforce_cost_caps, record_usage
 from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
+from fin_api.services.periods import utc_today
 from fin_api.services.reports import forecast, monthly_report
 
 _ANSWER_SCHEMA: dict[str, Any] = {
@@ -227,7 +228,7 @@ async def build_context(
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], list[Transaction]]:
     """Build a bounded, real-data context. No SQL is ever delegated to a model."""
 
-    today = date.today()
+    today = utc_today()
     month = today.replace(day=1)
     accounts = list(
         await session.scalars(

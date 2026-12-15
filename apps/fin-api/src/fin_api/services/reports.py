@@ -28,7 +28,7 @@ from fin_api.services.fx import (
     applied_rates_payload,
     load_fx_resolver,
 )
-from fin_api.services.periods import add_months, month_bounds, month_label
+from fin_api.services.periods import add_months, month_bounds, month_label, utc_today
 
 _ACTIVE_SUBSCRIPTION_STATUSES = ("detected", "confirmed")
 _CADENCE_MONTHS = {"monthly": 1, "quarterly": 3, "yearly": 12}
@@ -230,7 +230,7 @@ async def monthly_report(
 async def forecast(
     session: AsyncSession, user_id: UUID, months: int, currency: str
 ) -> ForecastResponse:
-    current = date.today().replace(day=1)
+    current = utc_today().replace(day=1)
     resolver = await load_fx_resolver(session, user_id)
     tracker = ConversionTracker()
     considered: list[tuple[int, int]] = []

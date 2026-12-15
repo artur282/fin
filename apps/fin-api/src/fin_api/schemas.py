@@ -49,6 +49,10 @@ def normalize_currency(value: str) -> str:
 
 _MAX_INT64 = 9_223_372_036_854_775_807
 
+MAX_IMPORT_CONTENT_BYTES = 10 * 1024 * 1024
+MAX_IMPORT_CONTENT_CHARS = MAX_IMPORT_CONTENT_BYTES
+MAX_IMPORT_BASE64_CHARS = 4 * ((MAX_IMPORT_CONTENT_BYTES + 2) // 3)
+
 
 class APIModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -147,7 +151,9 @@ class AccountCreate(APIModel):
     type: AccountType
     currency: str
     institution: str | None = Field(default=None, max_length=120)
-    opening_balance_minor: int = 0
+    opening_balance_minor: int = Field(default=0, ge=-_MAX_INT64, le=_MAX_INT64)
+    archived: bool = False
+    archived_at: datetime | None = None
 
     _normalize_currency = field_validator("currency")(normalize_currency)
 
@@ -157,8 +163,9 @@ class AccountUpdate(APIModel):
     type: AccountType | None = None
     currency: str | None = None
     institution: str | None = Field(default=None, max_length=120)
-    opening_balance_minor: int | None = None
+    opening_balance_minor: int | None = Field(default=None, ge=-_MAX_INT64, le=_MAX_INT64)
     archived: bool | None = None
+    archived_at: datetime | None = None
 
     @field_validator("currency")
     @classmethod
@@ -220,7 +227,7 @@ class CategoryOut(BaseModel):
 class TransactionCreate(APIModel):
     account_id: UUID
     date: DateOnly
-    amount_minor: int
+    amount_minor: int = Field(ge=-_MAX_INT64, le=_MAX_INT64)
     currency: str
     counterparty: str | None = Field(default=None, max_length=160)
     description: str | None = None
@@ -242,7 +249,7 @@ class TransactionCreate(APIModel):
 class TransactionUpdate(APIModel):
     account_id: UUID | None = None
     date: DateOnly | None = None
-    amount_minor: int | None = None
+    amount_minor: int | None = Field(default=None, ge=-_MAX_INT64, le=_MAX_INT64)
     currency: str | None = None
     counterparty: str | None = Field(default=None, max_length=160)
     description: str | None = None
@@ -295,7 +302,7 @@ class BulkCategorizeRequest(APIModel):
 
 class SubscriptionCreate(APIModel):
     merchant: str = Field(min_length=1, max_length=160)
-    amount_minor: int = Field(gt=0)
+    amount_minor: int = Field(gt=0, le=_MAX_INT64)
     currency: str
     cadence: SubscriptionCadence = "monthly"
     next_renewal: DateOnly
@@ -307,7 +314,7 @@ class SubscriptionCreate(APIModel):
 
 class SubscriptionUpdate(APIModel):
     merchant: str | None = Field(default=None, min_length=1, max_length=160)
-    amount_minor: int | None = Field(default=None, gt=0)
+    amount_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
     currency: str | None = None
     cadence: SubscriptionCadence | None = None
     next_renewal: DateOnly | None = None
@@ -346,7 +353,7 @@ class SubscriptionDetectionSummary(BaseModel):
 class BudgetCreate(APIModel):
     category_id: UUID | None = None
     period: BudgetPeriod = "month"
-    amount_minor: int = Field(gt=0)
+    amount_minor: int = Field(gt=0, le=_MAX_INT64)
     currency: str
     rollover: bool = False
 
@@ -356,7 +363,7 @@ class BudgetCreate(APIModel):
 class BudgetUpdate(APIModel):
     category_id: UUID | None = None
     period: BudgetPeriod | None = None
-    amount_minor: int | None = Field(default=None, gt=0)
+    amount_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
     currency: str | None = None
     rollover: bool | None = None
 
@@ -401,7 +408,7 @@ class BudgetStatus(BaseModel):
 
 class GoalCreate(APIModel):
     name: str = Field(min_length=1, max_length=120)
-    target_minor: int = Field(gt=0)
+    target_minor: int = Field(gt=0, le=_MAX_INT64)
     currency: str
     target_date: DateOnly
     account_id: UUID | None = None
@@ -411,7 +418,7 @@ class GoalCreate(APIModel):
 
 class GoalUpdate(APIModel):
     name: str | None = Field(default=None, min_length=1, max_length=120)
-    target_minor: int | None = Field(default=None, gt=0)
+    target_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
     currency: str | None = None
     target_date: DateOnly | None = None
     account_id: UUID | None = None
@@ -510,14 +517,14 @@ class ImportMapping(APIModel):
 class ImportPreviewRequest(APIModel):
     account_id: UUID
     filename: str = Field(min_length=1, max_length=255)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=MAX_IMPORT_CONTENT_CHARS)
     mapping: ImportMapping
 
 
 class ImportPreviewPdfRequest(APIModel):
     account_id: UUID
     filename: str = Field(min_length=1, max_length=255)
-    content_base64: str = Field(min_length=1)
+    content_base64: str = Field(min_length=1, max_length=MAX_IMPORT_BASE64_CHARS)
     mapping: ImportMapping
 
 

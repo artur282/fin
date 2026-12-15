@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -325,3 +325,29 @@ async def test_create_collision_with_another_users_id_leaks_nothing(
     assert conflict["reason"] == "entity_exists"
     assert conflict["server_payload"] is None
     assert "Secret account" not in response.text
+
+
+async def test_push_creates_archived_account_preserving_timestamp(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    entity_id = uuid4()
+    payload = {
+        **account_data(name="Restored archived"),
+        "archived": True,
+        "archived_at": "2025-01-02T03:04:05Z",
+    }
+
+    result = await push(client, headers, [make_mutation(entity_id=entity_id, payload=payload)])
+    assert result["conflicts"] == []
+    assert result["applied"][0]["version"] == 1
+
+    snapshot = await client.get("/v1/sync/bootstrap", headers=headers)
+    assert snapshot.status_code == 200, snapshot.text
+    accounts = snapshot.json()["accounts"]
+    assert len(accounts) == 1
+    expected = datetime(2025, 1, 2, 3, 4, 5, tzinfo=UTC)
+    assert datetime.fromisoformat(accounts[0]["archived_at"]) == expected
+
+    changes = await pull(client, headers)
+    assert datetime.fromisoformat(changes["changes"][0]["payload"]["archived_at"]) == expected

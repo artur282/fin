@@ -53,8 +53,17 @@ async def _load_account(session: AsyncSession, principal: Principal, account_id:
     return account
 
 
-async def _load_import(session: AsyncSession, principal: Principal, import_id: UUID) -> Import:
-    record = await session.get(Import, import_id)
+async def _load_import(
+    session: AsyncSession, principal: Principal, import_id: UUID, *, for_update: bool = False
+) -> Import:
+    if for_update:
+        record = await session.scalar(
+            select(Import)
+            .where(Import.id == import_id, Import.user_id == principal.user_id)
+            .with_for_update()
+        )
+    else:
+        record = await session.get(Import, import_id)
     if record is None or record.user_id != principal.user_id:
         raise AppError(
             ErrorCode.NOT_FOUND,
@@ -280,7 +289,7 @@ async def commit_import(
     principal: Principal = Depends(get_principal),
     session: AsyncSession = Depends(get_session),
 ) -> ImportCommitResponse:
-    record = await _load_import(session, principal, import_id)
+    record = await _load_import(session, principal, import_id, for_update=True)
     if record.status == "committed":
         return ImportCommitResponse(
             import_id=record.id,
@@ -331,7 +340,7 @@ async def commit_import(
 
     record.status = "committed"
     record.committed_at = datetime.now(UTC)
-    record.rows_ok = created
+    record.rows_ok = created + skipped
     record.rows_error = errors
     await session.commit()
     return ImportCommitResponse(

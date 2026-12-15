@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from typing import Any
 from uuid import uuid4
@@ -10,7 +11,7 @@ import httpx
 import pytest
 from py_core.errors import AppError, ErrorCode
 
-from fin_api.schemas import ImportMapping
+from fin_api.schemas import MAX_IMPORT_CONTENT_CHARS, ImportMapping
 from fin_api.services.csv_import import parse_amount, parse_csv
 from tests.helpers import auth_headers, create_account, create_transaction
 
@@ -255,6 +256,15 @@ async def test_duplicate_external_id_in_file_is_skipped(client: httpx.AsyncClien
     committed = await _commit(client, headers, preview["import_id"])
     assert (committed["created"], committed["skipped"], committed["errors"]) == (2, 1, 0)
 
+    replayed = await _commit(client, headers, preview["import_id"])
+    assert replayed == {
+        "import_id": preview["import_id"],
+        "created": 0,
+        "skipped": 3,
+        "errors": 0,
+        "status": "committed",
+    }
+
     response = await client.get("/v1/transactions", headers=headers)
     external_ids = sorted(item["external_id"] for item in response.json()["items"])
     assert external_ids == ["R1", "R2"]
@@ -426,6 +436,87 @@ async def test_overlong_fields_are_row_errors(client: httpx.AsyncClient) -> None
     assert "counterparty" in preview["rows"][0]["error"]
     assert "external_id" in preview["rows"][1]["error"]
     assert preview["rows"][2]["error"] is None
+
+
+async def test_malformed_csv_quoting_is_typed_invalid_input(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    malformed_cases = (
+        'Date,Amount\n"2026-12-01,-1.00\n',
+        'Date,Amount\n2026-12-01,"-1.00"x\n',
+    )
+
+    for content in malformed_cases:
+        response = await client.post(
+            "/v1/imports/preview",
+            json=_preview_body(account["id"], content, _minimal_mapping()),
+            headers=headers,
+        )
+        assert response.status_code == 400, response.text
+        error = response.json()["error"]
+        assert error["code"] == "invalid_input"
+        assert error["message"] == "CSV is malformed"
+        assert error["details"]["reason"] == "malformed_csv"
+
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_oversized_csv_field_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    content = "Date,Amount\n2026-12-01," + ("1" * 200_000) + "\n"
+
+    response = await client.post(
+        "/v1/imports/preview",
+        json=_preview_body(account["id"], content, _minimal_mapping()),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "CSV field is too large"
+    assert error["details"]["reason"] == "field_too_large"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_csv_content_over_schema_cap_is_rejected(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    content = "x" * (MAX_IMPORT_CONTENT_CHARS + 1)
+
+    response = await client.post(
+        "/v1/imports/preview",
+        json=_preview_body(account["id"], content, _minimal_mapping()),
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "request validation failed"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_concurrent_commits_create_rows_once_and_replay(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    content = "Date,Amount\n2026-12-01,-1.00\n2026-12-02,-2.00\n"
+    preview = await _preview(client, headers, account["id"], content, _minimal_mapping())
+
+    responses = await asyncio.gather(
+        client.post(f"/v1/imports/{preview['import_id']}/commit", headers=headers),
+        client.post(f"/v1/imports/{preview['import_id']}/commit", headers=headers),
+    )
+    assert [response.status_code for response in responses] == [200, 200]
+    bodies = [response.json() for response in responses]
+    assert sorted((body["created"], body["skipped"], body["errors"]) for body in bodies) == [
+        (0, 2, 0),
+        (2, 0, 0),
+    ]
+
+    response = await client.get("/v1/transactions", headers=headers)
+    assert len(response.json()["items"]) == 2
 
 
 async def test_out_of_range_amount_is_a_row_error(client: httpx.AsyncClient) -> None:

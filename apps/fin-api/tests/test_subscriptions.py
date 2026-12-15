@@ -7,6 +7,8 @@ from uuid import uuid4
 
 import httpx
 
+import fin_api.routes.subscriptions as subscriptions_route
+import fin_api.services.subscription_detection as subscription_detection
 from tests.helpers import auth_headers, create_account, create_transaction
 
 
@@ -496,3 +498,103 @@ async def test_detection_appends_sync_changes(client: httpx.AsyncClient) -> None
     response = await client.get("/v1/sync/bootstrap", headers=headers)
     assert response.status_code == 200, response.text
     assert [item["merchant"] for item in response.json()["subscriptions"]] == ["Netflix"]
+
+
+async def test_subscription_amount_enforces_int64_bounds(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    max_value = 9_223_372_036_854_775_807
+    payload = {
+        "merchant": "Huge",
+        "amount_minor": max_value + 1,
+        "currency": "EUR",
+        "cadence": "monthly",
+        "next_renewal": "2026-12-20",
+        "status": "detected",
+        "confidence": 100,
+    }
+    response = await client.post(
+        "/v1/sync/push",
+        json={
+            "mutations": [
+                {
+                    "mutation_id": str(uuid4()),
+                    "entity": "subscription",
+                    "entity_id": str(uuid4()),
+                    "op": "create",
+                    "base_version": 0,
+                    "payload": payload,
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["applied"] == []
+    assert response.json()["conflicts"]
+
+    account = await create_account(client, headers)
+    await _create_recurring(client, headers, account["id"], "Netflix")
+    await _detect(client, headers)
+    subscription = (await _list(client, headers))[0]
+    response = await client.patch(
+        f"/v1/subscriptions/{subscription['id']}",
+        json={"amount_minor": max_value + 1},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_renewing_days_filter_defaults_to_utc_today(
+    client: httpx.AsyncClient, monkeypatch
+) -> None:
+    monkeypatch.setattr(subscriptions_route, "utc_today", lambda: date(2026, 6, 15))
+    headers = await auth_headers(client)
+    response = await client.post(
+        "/v1/sync/push",
+        json={
+            "mutations": [
+                {
+                    "mutation_id": str(uuid4()),
+                    "entity": "subscription",
+                    "entity_id": str(uuid4()),
+                    "op": "create",
+                    "base_version": 0,
+                    "payload": {
+                        "merchant": "Streaming",
+                        "amount_minor": 999,
+                        "currency": "EUR",
+                        "cadence": "monthly",
+                        "next_renewal": "2026-06-19",
+                        "status": "detected",
+                        "confidence": 100,
+                    },
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert [item["merchant"] for item in await _list(client, headers, renewing_days=3)] == []
+    assert [item["merchant"] for item in await _list(client, headers, renewing_days=4)] == [
+        "Streaming"
+    ]
+
+
+async def test_detection_uses_utc_today_window(client: httpx.AsyncClient, monkeypatch) -> None:
+    monkeypatch.setattr(subscription_detection, "utc_today", lambda: date(2020, 6, 15))
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    for day in ("2017-07-17", "2017-08-16", "2017-09-15"):
+        await create_transaction(
+            client,
+            headers,
+            account["id"],
+            date=day,
+            amount_minor=-1000,
+            counterparty="Old Gym",
+        )
+
+    assert await _detect(client, headers) == {"detected": 1, "updated": 0, "skipped": 0}
+    subscriptions = await _list(client, headers)
+    assert [item["next_renewal"] for item in subscriptions] == ["2017-10-15"]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
@@ -21,6 +21,7 @@ from fin_api.schemas import (
     SubscriptionStatus,
     SubscriptionUpdate,
 )
+from fin_api.services.periods import utc_today
 from fin_api.services.subscription_detection import detect_subscriptions
 
 router = APIRouter(tags=["subscriptions"])
@@ -56,7 +57,7 @@ async def list_subscriptions(
     if status_filter is not None:
         statement = statement.where(Subscription.status == status_filter)
     if renewing_days is not None:
-        threshold = date.today() + timedelta(days=renewing_days)
+        threshold = utc_today() + timedelta(days=renewing_days)
         statement = statement.where(Subscription.next_renewal <= threshold)
     rows = await session.scalars(
         statement.order_by(Subscription.next_renewal.asc(), Subscription.id.asc())

@@ -19,15 +19,14 @@ from fin_api.services.fx import (
 from fin_api.services.periods import period_bounds
 
 
-async def category_subtree(session: AsyncSession, user_id: UUID, category_id: UUID) -> set[UUID]:
-    rows = await session.execute(
-        select(Category.id, Category.parent_id).where(
-            Category.user_id == user_id, Category.deleted_at.is_(None)
-        )
-    )
+def _children_map(rows: list[tuple[UUID, UUID | None]]) -> dict[UUID | None, list[UUID]]:
     children: dict[UUID | None, list[UUID]] = {}
-    for child_id, parent_id in rows.all():
+    for child_id, parent_id in rows:
         children.setdefault(parent_id, []).append(child_id)
+    return children
+
+
+def _subtree_from_children(category_id: UUID, children: dict[UUID | None, list[UUID]]) -> set[UUID]:
     result = {category_id}
     stack = [category_id]
     while stack:
@@ -39,6 +38,17 @@ async def category_subtree(session: AsyncSession, user_id: UUID, category_id: UU
     return result
 
 
+async def category_subtree(session: AsyncSession, user_id: UUID, category_id: UUID) -> set[UUID]:
+    rows = (
+        await session.execute(
+            select(Category.id, Category.parent_id).where(
+                Category.user_id == user_id, Category.deleted_at.is_(None)
+            )
+        )
+    ).all()
+    return _subtree_from_children(category_id, _children_map([(row[0], row[1]) for row in rows]))
+
+
 async def budget_status(
     session: AsyncSession, user_id: UUID, month: date, period: str | None = None
 ) -> list[BudgetStatus]:
@@ -47,14 +57,13 @@ async def budget_status(
         statement = statement.where(Budget.period == period)
     budgets = (await session.scalars(statement.order_by(Budget.created_at.asc()))).all()
 
-    categories = {
-        row.id: row
-        for row in (
-            await session.scalars(
-                select(Category).where(Category.user_id == user_id, Category.deleted_at.is_(None))
-            )
-        ).all()
-    }
+    category_rows = (
+        await session.scalars(
+            select(Category).where(Category.user_id == user_id, Category.deleted_at.is_(None))
+        )
+    ).all()
+    categories = {row.id: row for row in category_rows}
+    children = _children_map([(row.id, row.parent_id) for row in category_rows])
     resolver = await load_fx_resolver(session, user_id)
 
     statuses: list[BudgetStatus] = []
@@ -62,7 +71,7 @@ async def budget_status(
         start, end = period_bounds(budget.period, month)
         subtree: set[UUID] | None = None
         if budget.category_id is not None:
-            subtree = await category_subtree(session, user_id, budget.category_id)
+            subtree = _subtree_from_children(budget.category_id, children)
         spent = await _native_spent(session, user_id, budget, start, end, subtree)
         tracker = ConversionTracker()
         spent += await _converted_spent(

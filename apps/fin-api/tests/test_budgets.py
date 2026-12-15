@@ -7,7 +7,9 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+from sqlalchemy import event
 
+import fin_api.routes.budgets as budgets_route
 from tests.helpers import auth_headers, create_account, create_category, create_transaction
 
 
@@ -357,3 +359,85 @@ async def test_budgets_are_isolated_per_user(client: httpx.AsyncClient) -> None:
     assert [item["id"] for item in response.json()] == [budget["id"]]
     assert response.json()[0]["amount_minor"] == 10000
     assert response.json()[0]["version"] == 1
+
+
+async def test_budget_amount_enforces_int64_bounds(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    max_value = 9_223_372_036_854_775_807
+
+    response = await client.post(
+        "/v1/budgets",
+        json={"period": "month", "amount_minor": max_value + 1, "currency": "EUR"},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+
+    budget = await create_budget(client, headers, amount_minor=max_value)
+    assert budget["amount_minor"] == max_value
+
+    response = await client.patch(
+        f"/v1/budgets/{budget['id']}",
+        json={"amount_minor": max_value + 1},
+        headers=headers,
+    )
+    assert response.status_code == 400, response.text
+    assert response.json()["error"]["code"] == "invalid_input"
+
+
+async def test_status_counts_grandchild_subtree_and_loads_categories_once(
+    client: httpx.AsyncClient, db
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    parent = await create_category(client, headers, name="Food")
+    child = await create_category(client, headers, name="Groceries", parent_id=parent["id"])
+    grandchild = await create_category(client, headers, name="Fruit", parent_id=child["id"])
+    other = await create_category(client, headers, name="Rent")
+    parent_budget = await create_budget(
+        client, headers, category_id=parent["id"], amount_minor=10000
+    )
+    child_budget = await create_budget(client, headers, category_id=child["id"], amount_minor=5000)
+    other_budget = await create_budget(client, headers, category_id=other["id"], amount_minor=20000)
+    await create_transaction(
+        client,
+        headers,
+        account["id"],
+        date="2026-12-05",
+        amount_minor=-2000,
+        category_id=grandchild["id"],
+    )
+
+    category_queries: list[str] = []
+
+    def _capture(conn, cursor, statement, parameters, context, executemany) -> None:
+        if "FROM categories" in statement:
+            category_queries.append(statement)
+
+    event.listen(db.sync_engine, "before_cursor_execute", _capture)
+    try:
+        statuses = await budget_statuses(client, headers, month="2026-12")
+    finally:
+        event.remove(db.sync_engine, "before_cursor_execute", _capture)
+
+    by_id = {item["budget_id"]: item for item in statuses}
+    assert by_id[parent_budget["id"]]["spent_minor"] == 2000
+    assert by_id[child_budget["id"]]["spent_minor"] == 2000
+    assert by_id[other_budget["id"]]["spent_minor"] == 0
+    assert by_id[parent_budget["id"]]["category_name"] == "Food"
+    assert by_id[child_budget["id"]]["category_name"] == "Groceries"
+    assert len(category_queries) == 1, category_queries
+
+
+async def test_status_default_month_uses_utc_today(client: httpx.AsyncClient, monkeypatch) -> None:
+    monkeypatch.setattr(budgets_route, "utc_today", lambda: date(2026, 2, 15))
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await create_budget(client, headers, amount_minor=1000, currency="EUR")
+    await create_transaction(client, headers, account["id"], date="2026-02-10", amount_minor=-600)
+
+    statuses = await budget_statuses(client, headers)
+    assert statuses[0]["window_start"] == "2026-02-01"
+    assert statuses[0]["window_end"] == "2026-03-01"
+    assert statuses[0]["spent_minor"] == 600
+    assert statuses[0]["alert"] == "ok"

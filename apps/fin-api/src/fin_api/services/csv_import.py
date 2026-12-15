@@ -14,12 +14,13 @@ from dataclasses import dataclass
 from datetime import date as DateOnly
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from typing import Any
 
 from py_core.errors import AppError, ErrorCode
 
-from fin_api.schemas import ImportMapping
+from fin_api.schemas import MAX_IMPORT_CONTENT_BYTES, ImportMapping
 
-MAX_CONTENT_BYTES = 10 * 1024 * 1024
+MAX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES
 MAX_DATA_ROWS = 5000
 
 
@@ -109,6 +110,20 @@ def parse_amount(raw: str) -> int:
     return -minor if negative else minor
 
 
+def _csv_error(exc: csv.Error, row_index: int | None = None) -> AppError:
+    message = str(exc)
+    if "field larger than field limit" in message:
+        return AppError(
+            ErrorCode.INVALID_INPUT,
+            "CSV field is too large",
+            details={"reason": "field_too_large", "error": message},
+        )
+    details: dict[str, Any] = {"reason": "malformed_csv", "error": message}
+    if row_index is not None:
+        details["row_index"] = row_index
+    return AppError(ErrorCode.INVALID_INPUT, "CSV is malformed", details=details)
+
+
 def parse_csv(content: str, mapping: ImportMapping, account_currency: str) -> list[ParsedRow]:
     """Parse every data row, keeping row-level errors instead of raising."""
 
@@ -121,8 +136,14 @@ def parse_csv(content: str, mapping: ImportMapping, account_currency: str) -> li
         )
 
     text = content[1:] if content.startswith("\ufeff") else content
-    reader: csv.DictReader[str] = csv.DictReader(io.StringIO(text), delimiter=mapping.delimiter)
-    header = set(reader.fieldnames or [])
+    reader: csv.DictReader[str] = csv.DictReader(
+        io.StringIO(text), delimiter=mapping.delimiter, strict=True
+    )
+    try:
+        fieldnames = reader.fieldnames or []
+    except csv.Error as exc:
+        raise _csv_error(exc) from exc
+    header = set(fieldnames)
     missing = [column for column in mapped_columns(mapping) if column not in header]
     if missing:
         raise AppError(
@@ -132,14 +153,17 @@ def parse_csv(content: str, mapping: ImportMapping, account_currency: str) -> li
         )
 
     rows: list[ParsedRow] = []
-    for index, raw in enumerate(reader, start=1):
-        if index > MAX_DATA_ROWS:
-            raise AppError(
-                ErrorCode.INVALID_INPUT,
-                "import is too large",
-                details={"rows": index, "max_rows": MAX_DATA_ROWS},
-            )
-        rows.append(_parse_row(index, raw, mapping, account_currency))
+    try:
+        for index, raw in enumerate(reader, start=1):
+            if index > MAX_DATA_ROWS:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "import is too large",
+                    details={"rows": index, "max_rows": MAX_DATA_ROWS},
+                )
+            rows.append(_parse_row(index, raw, mapping, account_currency))
+    except csv.Error as exc:
+        raise _csv_error(exc, len(rows) + 1) from exc
     return rows
 
 

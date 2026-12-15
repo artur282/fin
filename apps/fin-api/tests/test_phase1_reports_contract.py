@@ -576,7 +576,8 @@ async def test_s6_import_preview_commit_and_idempotency(client: httpx.AsyncClien
         "status": "committed",
     }
     again = await client.post(f"/v1/imports/{body['import_id']}/commit", headers=headers)
-    assert again.json()["created"] == 0 and again.json()["skipped"] == 2
+    assert again.json()["created"] == 0 and again.json()["skipped"] == 3
+    assert again.json()["errors"] == 2
     missing = await client.post(
         "/v1/imports/preview",
         headers=headers,

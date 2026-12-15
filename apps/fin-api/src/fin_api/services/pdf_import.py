@@ -19,6 +19,9 @@ from fin_api.services.csv_import import mapped_columns
 from fin_api.services.ocr import MAX_IMAGE_BYTES, ReceiptPayload
 
 MAX_OCR_PAGES = 10
+MAX_PDF_PAGES = 50
+MAX_PDF_TABLE_ROWS = 1000
+MAX_PDF_TABLE_CELLS = 10_000
 OCR_RENDER_WIDTH = 1200
 _OCR_JPEG_QUALITIES = (85, 70, 50)
 _MAX_RENDER_DOWNSCALES = 4
@@ -28,30 +31,88 @@ def _normalized_rows(table: list[list[str | None]]) -> list[list[str]]:
     return [["" if cell is None else str(cell).strip() for cell in row] for row in table]
 
 
+def _pdf_read_error(exc: Exception) -> AppError:
+    message = str(exc)
+    if "PDFPasswordIncorrect" in message or "encrypted" in message.lower():
+        return AppError(
+            ErrorCode.INVALID_INPUT,
+            "encrypted PDF is not supported",
+            details={"reason": "encrypted_pdf"},
+        )
+    return AppError(
+        ErrorCode.INVALID_INPUT,
+        "PDF could not be read",
+        details={"reason": "invalid_pdf"},
+    )
+
+
 def extract_text_pdf_csv(raw: bytes, mapping: ImportMapping) -> tuple[str | None, int]:
     """Return the canonical CSV for the first matching table, or None when no table exists."""
 
     wanted = mapped_columns(mapping)
     first_header: list[str] | None = None
+    header_only_header: list[str] | None = None
     pages = 0
-    with pdfplumber.open(io.BytesIO(raw)) as pdf:
-        pages = len(pdf.pages)
-        for page in pdf.pages:
-            for table in page.extract_tables():
-                rows = _normalized_rows(table)
-                if len(rows) < 2:
-                    continue
-                header = rows[0]
-                if first_header is None:
-                    first_header = header
-                if all(column in header for column in wanted):
-                    buffer = io.StringIO()
-                    writer = csv.writer(buffer, delimiter=mapping.delimiter, lineterminator="\n")
-                    writer.writerows(rows)
-                    return buffer.getvalue(), pages
+    total_rows = 0
+    total_cells = 0
+    try:
+        with pdfplumber.open(io.BytesIO(raw)) as pdf:
+            pages = len(pdf.pages)
+            if pages > MAX_PDF_PAGES:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "PDF has too many pages",
+                    details={"pages": pages, "max_pages": MAX_PDF_PAGES},
+                )
+            for page in pdf.pages:
+                for table in page.extract_tables():
+                    total_rows += len(table)
+                    total_cells += sum(len(row) for row in table)
+                    if total_rows > MAX_PDF_TABLE_ROWS:
+                        raise AppError(
+                            ErrorCode.INVALID_INPUT,
+                            "PDF table has too many rows",
+                            details={"rows": total_rows, "max_rows": MAX_PDF_TABLE_ROWS},
+                        )
+                    if total_cells > MAX_PDF_TABLE_CELLS:
+                        raise AppError(
+                            ErrorCode.INVALID_INPUT,
+                            "PDF table has too many cells",
+                            details={"cells": total_cells, "max_cells": MAX_PDF_TABLE_CELLS},
+                        )
+                    rows = _normalized_rows(table)
+                    if not rows:
+                        continue
+                    header = rows[0]
+                    if first_header is None:
+                        first_header = header
+                    if len(rows) < 2:
+                        if (
+                            all(column in header for column in wanted)
+                            and header_only_header is None
+                        ):
+                            header_only_header = header
+                        continue
+                    if all(column in header for column in wanted):
+                        buffer = io.StringIO()
+                        writer = csv.writer(
+                            buffer, delimiter=mapping.delimiter, lineterminator="\n"
+                        )
+                        writer.writerows(rows)
+                        return buffer.getvalue(), pages
+    except AppError:
+        raise
+    except Exception as exc:
+        raise _pdf_read_error(exc) from exc
 
     if first_header is None:
         return None, pages
+    if header_only_header is not None:
+        raise AppError(
+            ErrorCode.INVALID_INPUT,
+            "PDF table has no data rows",
+            details={"header": header_only_header},
+        )
     missing = [column for column in wanted if column not in first_header]
     raise AppError(
         ErrorCode.INVALID_INPUT,
@@ -97,10 +158,15 @@ def render_pdf_pages(raw: bytes, *, max_pages: int = MAX_OCR_PAGES) -> list[byte
     """Render at most max_pages pages to bounded JPEG images without storing them."""
 
     images: list[bytes] = []
-    with pdfplumber.open(io.BytesIO(raw)) as pdf:
-        for page in pdf.pages[: max(0, max_pages)]:
-            rendered = page.to_image(width=OCR_RENDER_WIDTH).original.convert("RGB")
-            images.append(_encode_bounded(rendered))
+    try:
+        with pdfplumber.open(io.BytesIO(raw)) as pdf:
+            for page in pdf.pages[: max(0, max_pages)]:
+                rendered = page.to_image(width=OCR_RENDER_WIDTH).original.convert("RGB")
+                images.append(_encode_bounded(rendered))
+    except AppError:
+        raise
+    except Exception as exc:
+        raise _pdf_read_error(exc) from exc
     return images
 
 
