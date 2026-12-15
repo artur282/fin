@@ -82,6 +82,18 @@ compatible:
   export/restore; server profiles keep the server export. Database encryption at rest
   remains separate follow-up work (#53).
 
+## Amendment (2026-12-15): database encryption is separate from backups
+
+Local Room/SQLite ledgers are now SQLCipher-encrypted at rest
+([ADR 0010](0010-database-encryption-at-rest.md)). The backup format, v2 envelope and
+10 MiB cap are unchanged, and a backup never contains the database encryption key:
+restoring an exported backup on a fresh or cleared install does not need the old database
+key, while opening a copied raw `fin.db` requires its desktop key source or the Android
+Keystore-wrapped key. On Android, losing the Keystore-wrapped key makes the existing
+encrypted database unreadable; clear app data or install fresh, then restore the backup.
+Export a backup before changing devices or clearing app data. This supersedes the earlier
+note that database encryption remained follow-up #53.
+
 Related: [ADR 0007](0007-local-first-clients.md), issue #42, issue #46,
 [`docs/local-first.md`](../local-first.md),
 [`odd/tasks/local-backup-restore.md`](../../odd/tasks/local-backup-restore.md).

@@ -15,7 +15,7 @@ Branch: main. Delivery: feature commits on main. Test runner: cargo test/clippy,
 |---|---|---|---|---|
 | T1 | S1 desktop | delegated | done | SQLCipher rusqlite bundled-sqlcipher, key custody env/keyring/0600 file, plaintext migration, typed wrong-key; cargo 139 lib + 72 bin (+1 ignored), clippy green |
 | T2 | S2 Android | delegated | done (device test pending) | sqlcipher-android 4.21.0, Keystore-wrapped passphrase, Room SupportOpenHelperFactory, plaintext export migration; android-check + androidTest compile green; instrumented test not executed |
-| T3 | S3/S4 verification+docs | inline | pending | |
+| T3 | S3/S4 verification+docs | inline | done | full gates green; README/ROADMAP/docs/local-first/deploy + ADR 0010/amendments updated |
 
 ## Log
 
@@ -27,3 +27,5 @@ L3 (scope decisions): desktop key order env override -> OS keyring -> per-DB 060
 
 L4 (desktop, 2026-12-15): LocalStore::open keeps its signature; key order FIN_DESKTOP_DB_KEY -> keyring fin-desktop/database-key -> <db>.key 0600; keyring/file reconciliation typed; plaintext->encrypted migration via ATTACH/sqlcipher_export with keyed integrity check and atomic replace; wrong/missing key typed and files preserved; backups/sync/migrations through encrypted connection. Tests: 13 encryption tests, full cargo 139 lib + 72 bin (+1 ignored), clippy green.
 L5 (Android, 2026-12-15): net.zetetic:sqlcipher-android 4.21.0, DatabaseKeyStore wrapping random 32-byte hex passphrase in EncryptedSharedPreferences, DatabaseEncryption loads native lib, detects plaintext header, migrates via raw ATTACH/sqlcipher_export/DETACH preserving user_version, verifies cipher_integrity_check, removes sidecars and atomically replaces; FinDatabase uses SupportOpenHelperFactory. JVM key/header tests + instrumented migration test compiled; make android-check and compileDebugAndroidTestKotlin green. Device execution pending.
+
+L6 (final verification/docs, 2026-12-15): full gates green: make check (80 py-core, 307 API, 116 CLI, 295 web), make android-check, compileDebugAndroidTestKotlin, desktop cargo 139 lib + 72 bin (+1 ignored) and clippy -D warnings; alembic single head f4a7c2e9b1d6. Docs: README, ROADMAP, docs/local-first.md, docs/deploy-local.md, ADR 0010 + amendments 0005/0007/0008/0009, docs/ai.md, docs/plans/README.md, docs/reviewer-guide.md. Android instrumented migration test compiled but device execution remains pending; server PostgreSQL volumes/dumps remain unencrypted.

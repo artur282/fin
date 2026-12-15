@@ -177,5 +177,6 @@ secrets.
   error and the core remains usable.
 - OCR requires a vision-capable provider; `mock` is for tests and demos, and
   scanned-PDF OCR only covers the first 10 rendered pages within the PDF caps.
-- Database volumes and dumps are not encrypted at rest; at-rest encryption is
-  tracked as follow-up issue #53.
+- Server database volumes and dumps are not encrypted at rest; protect the host and
+  backup storage. Local Android and desktop ledgers are SQLCipher-encrypted at rest
+  ([ADR 0010](decisions/0010-database-encryption-at-rest.md)).

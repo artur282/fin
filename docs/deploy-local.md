@@ -126,6 +126,24 @@ uv run fin-api rotate-master-key
 The command prints only counts and rolls back on failure; see
 [`docs/ai.md`](ai.md) for details.
 
+## Desktop local database key
+
+The desktop app encrypts its local SQLite ledger with SQLCipher (ADR 0010). This is a
+client-side key, not an API variable:
+
+- Normal custody is the OS keyring entry `fin-desktop` / `database-key`, falling back
+  to the per-database `<db>.key` file (32 random bytes as 64 hex characters, `0600` on
+  Unix).
+- `FIN_DESKTOP_DB_KEY` (64 hex characters) is an explicit override for tests and
+  operations; it wins over the keyring and key file and does not write either.
+- If you copy a live encrypted `fin.db` by hand, copy its `<db>.key` file with it (or
+  reuse the matching keyring entry or `FIN_DESKTOP_DB_KEY`). Backups exported by the app
+  are JSON documents encrypted separately with an optional passphrase and do not include
+  or need the database key.
+- Losing every key source makes the encrypted desktop ledger unrecoverable; a
+  keyring/key-file mismatch returns the typed `KeySourceConflict` and is never resolved by
+  deleting data.
+
 ## Not tested
 
 - A permanent VPS, public DNS, public TLS or a Cloudflare Tunnel. A borrowed

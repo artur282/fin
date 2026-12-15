@@ -37,6 +37,8 @@ Android and the desktop app show two choices:
   [Backup and restore](#backup-and-restore).
 - Settings for the local profile, base currency, FX rates, connecting a server and backup
   passphrases.
+- The local ledger is encrypted at rest with SQLCipher on both Android and desktop; see
+  [Database encryption at rest](#database-encryption-at-rest).
 
 ## What needs a server
 
@@ -74,6 +76,81 @@ keyring entry. If the keyring is unavailable the command returns a typed error; 
 still succeeds as a memory-only session with an explicit notice, and nothing is written to
 a plaintext file or SQLite. A server profile whose session cannot be restored renders the
 device copy with a server-session-expired notice.
+
+## Database encryption at rest
+
+Both local ledgers are always encrypted with SQLCipher; neither app opens or creates the
+ledger as plaintext (ADR 0010).
+
+### Desktop
+
+`fin.db` is opened with `rusqlite` `bundled-sqlcipher` (system OpenSSL), keyed before any
+schema or PRAGMA runs. Key custody order:
+
+1. `FIN_DESKTOP_DB_KEY` — explicit override of 64 hex characters. It wins and does not
+   write the OS keyring or a key file.
+2. OS keyring entry `fin-desktop` / `database-key` when the keyring is available.
+3. Per-database `<db>.key` file (for example `fin.db.key`) with 32 random bytes as 64
+   hex characters, written atomically with mode `0600` on Unix.
+
+If the keyring and key file both exist they must hold the same key; a mismatch is the
+typed `KeySourceConflict` and neither source is modified. An available keyring with no
+entry adopts an existing key file instead of generating a new one, and a keyring write
+failure falls back to the key file. A missing key for an existing encrypted ledger is
+`MissingDatabaseKey`, a wrong key or unrecognized file is `WrongDatabaseKey`, and an
+invalid override or key file is `InvalidDatabaseKey`. None of these falls back to
+plaintext or deletes the data.
+
+An existing plaintext `fin.db` migrates on first open: a temporary encrypted copy is
+built with `ATTACH ... KEY` and `sqlcipher_export`, opened with the key and checked with
+`PRAGMA integrity_check`, and only then replaces the original atomically after the stale
+`-wal`/`-shm` sidecars are removed. A failure cleans temporary files and leaves the
+original untouched.
+
+### Android
+
+`fin.db` is opened with `net.zetetic:sqlcipher-android` `4.21.0` through Room's
+`SupportOpenHelperFactory`. `libsqlcipher.so` ships in the APK. A random 32-byte
+passphrase is generated once and stored only inside `EncryptedSharedPreferences`
+(`fin_secure_db_key`) as 64 lowercase hex characters, encrypted by keys from the Android
+Keystore. Key generation/persistence failures are typed (`DatabaseKeyException`) and
+there is no plaintext fallback.
+
+A plaintext `fin.db` migrates in place before Room opens: the raw SQLCipher database runs
+`ATTACH`/`sqlcipher_export`/`DETACH` into a temporary encrypted file, preserves
+`user_version`, verifies the copy with `PRAGMA cipher_integrity_check`, removes stale
+`-wal`/`-shm` sidecars and atomically replaces the original. Failures clean only the
+temporary file and preserve the original with a typed error; a wrong key is reported as
+a wrong-key error.
+
+### Key loss and recovery
+
+There is no recovery key or UI key reset. On desktop, losing all key sources (keyring
+entry, `<db>.key` file and any `FIN_DESKTOP_DB_KEY` override) makes the encrypted ledger
+unrecoverable. On Android, losing the Keystore-wrapped key (cleared app data, Keystore
+reset or invalidation, a device restore without the key) or an encrypted database with no
+stored key makes `fin.db` unreadable and no new key is generated over it.
+
+The recovery path is an earlier exported backup: restore it on a fresh or cleared
+install, or clear app data to start a new local ledger. Export a backup before
+uninstalling, clearing app data or changing devices. Backups are encrypted separately
+only when exported with a passphrase (v2) and never contain the database key, so
+restoring a backup does not need the old key. Copying a live encrypted desktop `fin.db`
+by hand does need its key file (or the matching keyring entry/`FIN_DESKTOP_DB_KEY`).
+
+### Tradeoffs and pending verification
+
+- The desktop `<db>.key` fallback is weaker custody than the OS keyring: the key sits on
+  the same disk and is readable by any process running as the same user or a copy of the
+  data directory. `FIN_DESKTOP_DB_KEY` is visible in the process environment while set.
+- Android has no user passphrase or biometric gate; anyone with an unlocked device and
+  the app's Keystore access can read the ledger.
+- SQLCipher adds native dependencies (`bundled-sqlcipher` with system OpenSSL on desktop,
+  `libsqlcipher.so` in the APK, increasing APK size).
+- The Android instrumented plaintext-to-encrypted migration test compiles but has not run
+  on a device or emulator; physical-device verification remains pending (issue #16).
+- Server PostgreSQL volumes and dumps remain unencrypted at rest; protect the host and
+  backup storage.
 
 ## Backup and restore
 
@@ -119,6 +196,10 @@ returns a typed needs-passphrase error; an unused passphrase is ignored when imp
 v1 file. The passphrase is never stored on the device or in the backup and cannot be
 recovered: losing it makes the encrypted backup unrecoverable.
 
+Backups are encrypted separately from the database at rest and never include the
+database encryption key; the backup passphrase and the database key are independent (see
+[Database encryption at rest](#database-encryption-at-rest)).
+
 Both formats are capped at 10 MiB on the input file, the plaintext document and the
 encrypted output. Restore validates the whole document before writing, replaces the ledger
 atomically, adopts the backup base currency and keeps the device profile id. It clears the
@@ -150,9 +231,15 @@ native local mode. The service worker only lets the installed app shell load off
 ## Limitations in this slice
 
 - One profile per install; multi-profile and multi-user sharing are out of scope.
-- Room and SQLite are not encrypted at rest yet (SQLCipher/at-rest database encryption is
-  tracked as follow-up issue #53). Encrypted backups are optional; plaintext v1 remains the
-  default.
+- Local databases are SQLCipher-encrypted at rest, but there is no recovery key: losing
+  every desktop key source or the Android Keystore-wrapped key makes the existing ledger
+  unreadable (see [Database encryption at rest](#database-encryption-at-rest)). Encrypted
+  backups are optional; plaintext v1 remains the default, and backups never include the
+  database key.
+- The desktop `<db>.key` fallback is weaker custody than the OS keyring (same-disk key
+  material), Android has no user passphrase or biometric gate, SQLCipher adds native
+  dependencies and APK size (`libsqlcipher.so`), and the Android plaintext-to-encrypted
+  migration instrumented test compiles but has not run on a device or emulator yet.
 - Desktop server credentials live in the OS keyring; if it is unavailable, login falls
   back to a memory-only session with a notice. Credentials are never stored in plaintext
   files or SQLite.
@@ -170,6 +257,11 @@ native local mode. The service worker only lets the installed app shell load off
 ## Data safety
 
 A local profile is a real ledger. Use **Settings → Backup → Export backup** before
-uninstalling, clearing app data or replacing the local data with a server copy. With a
-passphrase the backup is encrypted; without one it is plaintext, so protect it. Deleting
-the app data without a backup loses the local ledger.
+uninstalling, clearing app data, changing devices or replacing the local data with a
+server copy. With a passphrase the backup is encrypted; without one it is plaintext, so
+protect it. Deleting the app data without a backup loses the local ledger, and on
+Android it also removes the Keystore-wrapped database key; an existing encrypted
+`fin.db` cannot be decrypted after key loss, so restore a backup on a fresh or cleared
+install instead. On desktop, copying a live encrypted `fin.db` by hand requires copying
+its `<db>.key` file too (or reusing the matching keyring entry or `FIN_DESKTOP_DB_KEY`);
+backups exported by the app do not need the database key.

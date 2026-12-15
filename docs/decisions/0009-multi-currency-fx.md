@@ -55,8 +55,9 @@ shared consistently by the API and the offline clients.
   results only where the new rate is the latest effective rate on or before a row's date.
 - Stored rates are user data: they sync, export and restore like the other financial
   entities and need the same local backup discipline.
-- Database encryption at rest remains separate follow-up work (#53); FX rates do not change
-  that boundary.
+- Database encryption at rest is implemented for the local Android and desktop ledgers in
+  [ADR 0010](0010-database-encryption-at-rest.md); FX rates do not change that boundary.
+  Server PostgreSQL volumes/dumps remain unencrypted at rest.
 - ADR 0003's single-currency rule is superseded for conversion behavior while its v1
   default and exclusion semantics remain the compatibility baseline.
 

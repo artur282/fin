@@ -82,5 +82,6 @@ grounding rules above:
   cost caps.
 
 The pending-rotation consequence above is resolved for provider secrets; embeddings and
-provider billing remain out of scope. Database volumes and dumps still stay unencrypted
-at rest until the follow-up in issue #53.
+provider billing remain out of scope. Server database volumes and dumps still stay
+unencrypted at rest; local Android and desktop ledgers are SQLCipher-encrypted separately
+([ADR 0010](0010-database-encryption-at-rest.md)).

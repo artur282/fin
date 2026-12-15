@@ -109,6 +109,17 @@ rules above:
   empty server account. Desktop server profiles with no restored keyring session fall
   back to the device copy with a notice.
 
+## Amendment (2026-12-15): database encryption at rest
+
+Local databases are no longer plaintext: the desktop native SQLite ledger and the Android
+Room ledger are always opened with SQLCipher, with key custody, in-place plaintext
+migration, typed failures, no plaintext fallback and key-loss recovery documented in
+[ADR 0010](0010-database-encryption-at-rest.md). This supersedes the earlier consequences
+that local databases were not encrypted at rest and removes database encryption from the
+remaining limits; local mode stays single-profile, upload still requires an empty server
+account, and Android physical-device execution of the instrumented migration test remains
+pending. Server PostgreSQL volumes/dumps remain unencrypted at rest.
+
 ## Alternatives considered
 
 - **Embed the API in the clients:** impossible on Android with the PostgreSQL-backed

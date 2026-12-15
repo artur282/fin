@@ -7,9 +7,10 @@ goals, monthly reports, cashflow forecast and manual FX conversion, CSV/PDF impo
 scanned-PDF OCR, an optional AI gateway with cost caps, usage ledger, master-key rotation
 and receipt OCR, plus local backup/encryption and import hardening. Android and the Tauri 2
 desktop shell work with no server through a local profile (account CRUD on Android, FX
-mirrors/conversion, encrypted backup option and keyring-backed desktop credentials); the
-server is optional sync. The web PWA ships an app-shell service worker (offline data in a
-browser still requires the desktop native local mode). The Compose stack is an optional
+mirrors/conversion, encrypted backup option, SQLCipher-encrypted local databases and
+keyring-backed desktop credentials); the server is optional sync. The web PWA ships an
+app-shell service worker (offline data in a browser still requires the desktop native
+local mode). The Compose stack is an optional
 self-hosting path, smoke-tested locally and on a borrowed test host; permanent VPS
 deployment is out of scope. Remaining limits are listed in [Next](#next) and
 [Later](#later) and in the root README.
@@ -47,17 +48,18 @@ deployment is out of scope. Remaining limits are listed in [Next](#next) and
 - [x] Receipt OCR and scanned-PDF fallback: `POST /v1/ai/ocr` with strict 5 MiB image/magic-byte/EXIF-strip handling, vision provider gating, structured receipt output, usage kind `ocr`, web `/receipts` confirmation flow, CLI `fin ocr` and bounded scanned-PDF OCR through imports (issue #50; ADR 0005 amendment).
 - [x] Auth hardening: in-memory single-process auth rate limiting, pluggable Console/SMTP mailer, single-use SHA-256 reset/verify tokens, forgot/reset/verify/resend endpoints, opt-in email verification default false, `DELETE /v1/me` cookie clearing and web recovery pages (issue #51).
 - [x] Hardening and backups: strict CSV parsing and field limits, typed PDF errors/caps, import commit locking and replay accounting, 10 MiB schema content limits, int64 money bounds, archived-account create payloads, UTC date defaults, budget category cache, desktop backup snapshot/validation parity, Android restore ordering/UTF-8/cap and web centralized file-size/revoke/download notices (issue #52).
+- [x] Local database encryption at rest: desktop SQLite and Android Room ledgers always open with SQLCipher (`bundled-sqlcipher` on desktop with `FIN_DESKTOP_DB_KEY`/keyring/0600 key-file custody; `sqlcipher-android` 4.21.0 on Android with a Keystore-wrapped passphrase), in-place plaintext migration (`ATTACH`/`sqlcipher_export` with keyed integrity checks and atomic replacement), typed failures, no plaintext fallback and separate v2 backups (issue #53 closed; ADR 0010). Android physical-device execution of the instrumented migration test remains pending; server PostgreSQL volumes/dumps remain unencrypted at rest.
 
 ## Next
 
-- [ ] At-rest database encryption: local Room/SQLite (SQLCipher) and encrypted server data storage/dumps — follow-up issue #53.
-- [ ] Android physical-device verification and signed release (issue #16).
+- [ ] Android physical-device verification and signed release (issue #16), including running the SQLCipher plaintext→encrypted migration instrumented test on a device/emulator and verifying the signed release.
 - [ ] Signed desktop packages, including a signed `.deb` package (the AppImage release is signed; `.deb` is not built).
 
 ## Later
 
 - [ ] Embeddings and semantic retrieval for the optional AI assistant (not in v1).
 - [ ] Automatic FX rate ingestion/provider beyond manual per-user rates (evaluate later; manual rates and missing-rate exclusion ship now).
+- [ ] Encrypted server PostgreSQL volumes/dumps (local Android and desktop ledgers use SQLCipher; server storage still relies on host and backup-storage protection).
 
 ## Out of scope for v1
 
