@@ -205,12 +205,31 @@ class LocalBackupFormatTest {
     }
 
     @Test
+    fun invalidUtf8BytesAreRejectedAsATypedInvalidBackup() {
+        val text = document().toString()
+        val marker = "Cash"
+        val markerAt = text.indexOf(marker)
+        assertTrue(markerAt >= 0)
+        val bytes = text.toByteArray(Charsets.UTF_8)
+        val offset = text.substring(0, markerAt).toByteArray(Charsets.UTF_8).size
+        bytes[offset] = 0xFF.toByte()
+
+        val parsed = LocalBackupFormat.parse(bytes)
+
+        assertTrue("expected Invalid, got $parsed", parsed is BackupInspection.Invalid)
+        assertEquals(
+            "The file is not valid UTF-8",
+            (parsed as BackupInspection.Invalid).message,
+        )
+    }
+
+    @Test
     fun aDocumentOverTenMebibytesIsRejectedBeforeParsing() {
         val oversized = ByteArray(LocalBackupFormat.MAX_BYTES + 1) { ' '.code.toByte() }
 
         val message = invalidMessage(oversized)
 
-        assertTrue(message, message.contains("10 MiB"))
+        assertTrue(message, message.contains(LocalBackupFormat.MAX_SIZE_LABEL))
     }
 
     @Test
@@ -221,7 +240,7 @@ class LocalBackupFormatTest {
         val parsed = LocalBackupFormat.parse(ByteArrayInputStream(valid + padding))
 
         val message = (parsed as BackupInspection.Invalid).message
-        assertTrue(message, message.contains("10 MiB"))
+        assertTrue(message, message.contains(LocalBackupFormat.MAX_SIZE_LABEL))
     }
 
     @Test
@@ -393,7 +412,11 @@ class LocalBackupFormatTest {
         val parsed = LocalBackupFormat.parse(oversized, "passphrase")
 
         assertTrue(parsed is BackupInspection.Invalid)
-        assertTrue((parsed as BackupInspection.Invalid).message.contains("10 MiB"))
+        assertTrue(
+            (parsed as BackupInspection.Invalid)
+                .message
+                .contains(LocalBackupFormat.MAX_SIZE_LABEL),
+        )
     }
 
     @Test

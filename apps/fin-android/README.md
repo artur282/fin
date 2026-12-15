@@ -201,7 +201,7 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   `rollover` is a JSON boolean, UUIDs are canonical lowercase and every
   timestamp is ISO-8601 UTC. A local row without a stamp borrows the export
   time so the document always satisfies its own contract.
-- **Validated first.** A file over 10 MiB, invalid JSON, a wrong `app`,
+- **Validated first.** A file over 10 MiB, invalid UTF-8, invalid JSON, a wrong `app`,
   `kind` or `schema_version`, duplicate ids, non-canonical UUIDs, bad
   currencies, dates or enums, zero transaction amounts, non-positive
   budget/subscription/goal amounts, dangling references and a broken category
@@ -214,7 +214,8 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   `base_currency` is adopted. The outbox is cleared, the cursor is reset to
   `last_seq = 0, bootstrap_done = false`, and one `create` with base version
   0 is queued per restored row, so connecting later to an empty server uploads
-  the restored ledger. The transaction payload is the server create schema only
+  the restored ledger. Categories are queued parent-first so the server accepts
+  the tree. The transaction payload is the server create schema only
   (no id, version or timestamps).
 - **Local only.** A server profile keeps the server export and sync contract;
   the card is hidden and both operations return a typed message. The

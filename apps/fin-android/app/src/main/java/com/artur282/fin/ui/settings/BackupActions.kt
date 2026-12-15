@@ -15,7 +15,7 @@ import java.io.IOException
  * confirmation so both offer the same export action.
  *
  * The picker owns the file access; the ViewModel receives an opened stream and
- * caps the read at 10 MiB before parsing.
+ * caps the read at [LocalBackupFormat.MAX_SIZE_LABEL] before parsing.
  */
 @Composable
 fun rememberBackupExportAction(

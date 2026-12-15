@@ -122,7 +122,10 @@ class LocalBackupRepositoryTest {
         }
 
         val result = repository.export() as BackupExport.Refused
-        assertTrue(result.message, result.message.contains("larger than 10 MiB"))
+        assertTrue(
+            result.message,
+            result.message.contains("larger than ${LocalBackupFormat.MAX_SIZE_LABEL}"),
+        )
     }
 
     @Test
@@ -323,6 +326,24 @@ class LocalBackupRepositoryTest {
             setOf("name", "target_minor", "currency", "target_date", "account_id"),
             payloadKeys(byEntity.getValue("goal").first()),
         )
+    }
+
+    @Test
+    fun restoreQueuesCategoriesParentBeforeChildForAChildFirstBackup() = runTest {
+        seedDeviceLedger()
+        val root = Json.parseToJsonElement(RICH_BACKUP).jsonObject
+        val childFirst = JsonObject(
+            root + mapOf("categories" to JsonArray(root.arr("categories").reversed())),
+        )
+        val ledger = readyLedger(childFirst.toString())
+        assertEquals(listOf(CATEGORY_B, CATEGORY_A), ledger.categories.map { it.id })
+
+        assertEquals(BackupRestore.Restored, repository.restore(ledger))
+
+        val queued = store.pendingMutations(100)
+            .filter { it.entity == "category" }
+            .map { it.entityId }
+        assertEquals(listOf(CATEGORY_A, CATEGORY_B), queued)
     }
 
     @Test

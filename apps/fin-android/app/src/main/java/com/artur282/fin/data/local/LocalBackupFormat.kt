@@ -94,9 +94,12 @@ object LocalBackupFormat {
     const val KIND = "fin-local-backup"
     const val SCHEMA_VERSION = 1
 
+    private const val BYTES_PER_MIB = 1024 * 1024
+
     /** The hard cap checked before any parsing (S3). */
-    const val MAX_BYTES = 10 * 1024 * 1024
-    const val MAX_SIZE_LABEL = "10 MiB"
+    const val MAX_SIZE_MIB = 10
+    const val MAX_BYTES = MAX_SIZE_MIB * BYTES_PER_MIB
+    const val MAX_SIZE_LABEL = "$MAX_SIZE_MIB MiB"
 
     const val OFFERED_MIME_TYPE = "application/json"
 

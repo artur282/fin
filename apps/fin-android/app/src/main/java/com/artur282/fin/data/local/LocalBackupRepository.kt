@@ -114,6 +114,10 @@ class LocalBackupRepository(
             ?: return BackupRestore.Refused(SERVER_PROFILE)
         val previous = profile
         return try {
+            // A child category must be queued after its parent so a later
+            // connect-to-empty-server upload satisfies the server's parent
+            // validation, matching the desktop restore (order_categories).
+            val ordered = ledger.copy(categories = ledger.categories.parentFirst())
             // Adopt the backup currency before the ledger transaction. If the
             // ledger fails, the previous profile is restored; if this write
             // fails, the ledger is never touched.
@@ -121,13 +125,13 @@ class LocalBackupRepository(
             try {
                 store.replaceLedger(
                     LedgerReplacement(
-                        accounts = ledger.accounts,
-                        categories = ledger.categories,
-                        transactions = ledger.transactions,
-                        subscriptions = ledger.subscriptions,
-                        budgets = ledger.budgets,
-                        goals = ledger.goals,
-                        outbox = ledger.toOutbox(store.clientId()),
+                        accounts = ordered.accounts,
+                        categories = ordered.categories,
+                        transactions = ordered.transactions,
+                        subscriptions = ordered.subscriptions,
+                        budgets = ordered.budgets,
+                        goals = ordered.goals,
+                        outbox = ordered.toOutbox(store.clientId()),
                     ),
                 )
             } catch (e: CancellationException) {
@@ -148,6 +152,37 @@ class LocalBackupRepository(
 
     private fun <T> List<T>.backupOrder(createdAt: (T) -> String?, id: (T) -> String): List<T> =
         sortedWith(compareBy({ createdAt(it) ?: "" }, { id(it) }))
+
+    /**
+     * Orders categories parent-first while keeping the file order otherwise.
+     * The parser already rejects missing parents and cycles, so an unplaceable
+     * row can only come from a hand-built ledger and refuses the restore.
+     */
+    private fun List<CategoryEntity>.parentFirst(): List<CategoryEntity> {
+        val remaining = toMutableList()
+        val ordered = ArrayList<CategoryEntity>(size)
+        val placed = HashSet<String>(size)
+        while (remaining.isNotEmpty()) {
+            val iterator = remaining.iterator()
+            var progressed = false
+            while (iterator.hasNext()) {
+                val row = iterator.next()
+                val parentId = row.parentId
+                if (parentId == null || parentId in placed) {
+                    iterator.remove()
+                    placed.add(row.id)
+                    ordered.add(row)
+                    progressed = true
+                }
+            }
+            if (!progressed) {
+                throw IllegalStateException(
+                    "The backup categories have a missing parent or a cycle",
+                )
+            }
+        }
+        return ordered
+    }
 
     /**
      * One create per restored row (A4): a later connect-to-empty-server upload

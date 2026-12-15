@@ -1,0 +1,29 @@
+# Hardening and backup follow-ups (issue #52)
+
+Branch: main. Delivery: feature commits on main. Test runner: make check, cargo test/clippy, make android-check.
+
+## Specs
+
+- S1. CSV import catches csv.Error and oversized fields as typed invalid_input (no 500); tests. PDF import wraps pdfplumber errors as typed invalid_input, caps pages/cells, and reports header-only tables clearly; tests.
+- S2. Fix import replay skipped count, add safety for concurrent commit/count and request body/schema length caps for import payloads; tests.
+- S3. Add int64 bounds to money inputs and AccountCreate.archived support (preserving archived timestamp where provided) so restored archived accounts upload archived across API/desktop/Android/web; tests.
+- S4. Reports/budgets: UTC date helper for "today" boundaries, remove budgets N+1 category loads without changing results, keep existing report/forecast behavior; tests.
+- S5. Backup/client follow-ups: centralize 10 MiB caps per platform, desktop export in one read transaction plus >500-row multi-page export test, desktop profile check before parse, Android topological category order on restore, export download acknowledgement + deferred URL revocation in web Settings/Connect flows; tests.
+- S6. All gates green and docs updated.
+
+## Tasks
+
+| ID | Spec | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1-S4 API | delegated | pending | |
+| T2a | S5 Android backup follow-ups | delegated | done | parent-first categories, strict UTF-8, cap constant; android-check green |
+| T2b | S5 desktop/web backup follow-ups | delegated | pending | |
+| T3 | verification/docs | inline | pending | |
+
+## Log
+
+L1 (user, verbatim): "que cosas quedan pendientes y que mejoras o funcionalidades me recomiendas agregar?" / "implementa todo eso usa varios agentes para agilizar"
+
+L2 (exploration, 2026-12-14): concrete defects listed in hardening map: csv_import.py:134-142, pdf_import.py:33-36, routes/imports.py:242-291, schemas.py:97-104, backup.rs:212-251, LocalBackupRepository.kt:145-168, SettingsPage.tsx/native.ts revoke timing, duplicated 10 MiB constants.
+
+L3 (Android follow-ups, 2026-12-14): restore queues categories parent-before-child; strict UTF-8 backup decode typed invalid; single LocalBackupFormat cap constant; tests and android-check green. Reported Android requires version while desktop optional/forces 1 (no contract change yet).

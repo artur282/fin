@@ -33,6 +33,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.auth.LocalProfile
+import com.artur282.fin.data.local.LocalBackupFormat
 import com.artur282.fin.data.local.summary
 import com.artur282.fin.data.update.UpdateManager
 import com.artur282.fin.data.update.UpdatePhase
@@ -211,7 +212,7 @@ fun SettingsScreen(
                 SenalDivider()
                 SenalKeyValueRow(label = "File", value = backup.suggestedFileName())
                 SenalDivider()
-                SenalKeyValueRow(label = "Size limit", value = "10 MiB")
+                SenalKeyValueRow(label = "Size limit", value = LocalBackupFormat.MAX_SIZE_LABEL)
                 Spacer(Modifier.height(12.dp))
                 SenalTextField(
                     value = exportPassphrase,

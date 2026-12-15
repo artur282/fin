@@ -6,6 +6,9 @@ import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
+import java.nio.ByteBuffer
+import java.nio.charset.CharacterCodingException
+import java.nio.charset.CodingErrorAction
 import java.security.GeneralSecurityException
 import java.time.LocalDate
 import java.time.OffsetDateTime
@@ -149,8 +152,17 @@ internal object LocalBackupParser {
             ?: throw Rejected("$path must be standard base64")
 
     private fun decode(bytes: ByteArray): JsonObject {
+        val text = try {
+            Charsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (e: CharacterCodingException) {
+            throw Rejected("The file is not valid UTF-8")
+        }
         val element = try {
-            Json.parseToJsonElement(bytes.toString(Charsets.UTF_8))
+            Json.parseToJsonElement(text)
         } catch (e: Exception) {
             throw Rejected("The file is not valid JSON")
         }
