@@ -1,8 +1,9 @@
 //! Behavioural tests against temporary databases.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Once;
 
 use rusqlite::Connection;
 use serde_json::{json, Value};
@@ -12,6 +13,7 @@ use super::*;
 
 mod backup;
 mod connect;
+mod encryption;
 mod http_client;
 mod profile;
 mod sync_engine;
@@ -26,6 +28,23 @@ const OTHER_FX_RATE_ID: &str = "0194f0a0-0000-7000-8000-000000000022";
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
+/// Sets a fixed database encryption key once for the whole test process so
+/// tests never touch the developer's OS keyring or random key files.
+fn ensure_test_database_key() {
+    static INIT: Once = Once::new();
+    INIT.call_once(|| {
+        std::env::set_var(
+            DB_KEY_ENV,
+            "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        );
+    });
+}
+
+/// Opens an encrypted fixture database for inspection with the test key.
+fn inspect_connection(path: &Path) -> Connection {
+    crate::encryption::test_open_encrypted(path)
+}
+
 /// A temporary directory that removes itself, and its WAL files, on drop.
 struct TempDir {
     path: PathBuf,
@@ -33,6 +52,7 @@ struct TempDir {
 
 impl TempDir {
     fn new(label: &str) -> Self {
+        ensure_test_database_key();
         let path = std::env::temp_dir().join(format!(
             "fin-local-{}-{label}-{}",
             std::process::id(),
@@ -172,7 +192,7 @@ fn opening_a_database_creates_the_versioned_mirror_schema() {
         i64::from(SCHEMA_VERSION)
     );
 
-    let conn = Connection::open(dir.db()).expect("the database must reopen for inspection");
+    let conn = inspect_connection(&dir.db());
     let tables: Vec<String> = conn
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .expect("the table query must prepare")
@@ -242,7 +262,7 @@ fn reopening_does_not_reapply_migrations_or_reset_the_cursor() {
     let store = LocalStore::open(dir.db()).expect("the second open must reuse the schema");
     assert_eq!(store.pending_count().expect("pending count"), 0);
 
-    let conn = Connection::open(dir.db()).expect("inspect");
+    let conn = inspect_connection(&dir.db());
     let migrations: i64 = conn
         .query_row("SELECT COUNT(*) FROM schema_migrations", [], |row| {
             row.get(0)
@@ -260,7 +280,7 @@ fn a_newer_schema_version_is_rejected() {
     let dir = TempDir::new("future");
     drop(LocalStore::open(dir.db()).expect("the fixture database must open"));
 
-    let conn = Connection::open(dir.db()).expect("inspect");
+    let conn = inspect_connection(&dir.db());
     conn.execute(
         "INSERT INTO schema_migrations (version, applied_at) VALUES (99, '2026-12-12T00:00:00.000Z')",
         [],
@@ -1022,7 +1042,7 @@ fn migration_two_adds_the_conflict_store_and_the_bootstrap_marker() {
     assert!(!store.bootstrap_done().expect("bootstrap marker"));
     assert_eq!(store.conflict_count().expect("conflict count"), 0);
 
-    let conn = Connection::open(dir.db()).expect("inspect");
+    let conn = inspect_connection(&dir.db());
     let columns: Vec<String> = conn
         .prepare("SELECT name FROM pragma_table_info('sync_state') ORDER BY cid")
         .expect("the column query must prepare")
@@ -1550,7 +1570,7 @@ fn conflicts_list_pending_rows_in_creation_order_and_resolve_hides_them() {
     // Stamp the rows out of creation order so the list order proves the
     // created_at sort instead of insertion order.
     {
-        let conn = Connection::open(dir.db()).expect("inspect");
+        let conn = inspect_connection(&dir.db());
         conn.execute(
             "UPDATE conflicts SET created_at = '2026-12-12T09:00:00.000Z' WHERE mutation_id = ?1",
             [&ids[0]],
@@ -1576,7 +1596,7 @@ fn conflicts_list_pending_rows_in_creation_order_and_resolve_hides_them() {
     assert_eq!(store.conflicts(10).expect("list").len(), 1);
 
     let resolved: Option<String> = {
-        let conn = Connection::open(dir.db()).expect("inspect");
+        let conn = inspect_connection(&dir.db());
         conn.query_row(
             "SELECT resolved_at FROM conflicts WHERE mutation_id = ?1",
             [&ids[0]],
@@ -2077,7 +2097,7 @@ fn migration_four_adds_fx_rates_and_rebuilds_the_entity_checks() {
     assert_eq!(conflicts[0].reason, "version_conflict");
 
     drop(store);
-    let conn = Connection::open(dir.db()).expect("inspect the upgraded database");
+    let conn = inspect_connection(&dir.db());
     let tables: i64 = conn
         .query_row(
             "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'fx_rates'",

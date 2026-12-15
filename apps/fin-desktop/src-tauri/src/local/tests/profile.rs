@@ -4,7 +4,7 @@ use serde_json::json;
 
 use crate::schema;
 
-use super::{account_payload, TempDir, ACCOUNT_ID};
+use super::{account_payload, inspect_connection, TempDir, ACCOUNT_ID};
 use crate::{
     BootstrapSnapshot, Entity, LocalStore, LocalWriteRequest, MutationOp, ProfileMode, StoreError,
     DEFAULT_BASE_CURRENCY,
@@ -413,7 +413,7 @@ fn an_existing_fx_rate_counts_as_an_existing_ledger() {
 fn an_install_upgraded_from_the_server_only_build_is_a_server_profile() {
     let dir = TempDir::new("profile-upgrade");
     {
-        let conn = rusqlite::Connection::open(dir.db()).expect("the fixture must open");
+        let conn = inspect_connection(&dir.db());
         conn.execute_batch(
             "CREATE TABLE schema_migrations (
                 version INTEGER PRIMARY KEY NOT NULL,

@@ -131,7 +131,49 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 105 lib tests (`cargo test --lib`).
+Covered by 139 lib tests (`cargo test --lib`).
+
+## Local database encryption (issue #53)
+
+The native ledger is always opened with SQLCipher (`rusqlite`
+`bundled-sqlcipher` compiled against the system OpenSSL); `fin.db` never starts
+with the plaintext `SQLite format 3` header, and a new database is keyed before
+any schema or PRAGMA runs. WAL, foreign keys, sync, migrations, the outbox and
+backup export/restore keep reading and writing through the encrypted connection;
+backups remain JSON documents encrypted separately with the v2 passphrase
+envelope below.
+
+Key custody order (`src-tauri/src/local/encryption.rs`):
+1. `FIN_DESKTOP_DB_KEY` (64 hex characters) explicit override. It wins and does
+   not write the OS keyring or a key file.
+2. The OS keyring entry `fin-desktop` / `database-key` when available.
+3. The per-database `<db>.key` file (for example `fin.db.key`) holding 32 random
+   bytes as 64 hex characters, written atomically with mode 0600 on Unix.
+
+When the keyring and the key file both exist they must hold the same key; a
+mismatch returns the typed `KeySourceConflict` without modifying either source.
+An available keyring with no entry adopts an existing key file instead of
+generating a new key, and a keyring write failure falls back to the key file. A
+missing key for an existing encrypted ledger returns `MissingDatabaseKey`, a
+wrong key or unrecognized file returns `WrongDatabaseKey`, and an invalid
+override or key file returns `InvalidDatabaseKey`; no path falls back to
+plaintext and the files are preserved.
+
+An existing plaintext `fin.db` is migrated on first open: the app copies the
+plaintext database (and WAL/journal) to a hidden sibling, attaches a temporary
+SQLCipher database with the key, runs `sqlcipher_export('encrypted')`, detaches,
+verifies the encrypted copy opens with the key and passes `PRAGMA
+integrity_check`, then moves the old plaintext WAL/SHM aside and atomically
+replaces the ledger. The old sidecars are removed only after the swap succeeds;
+any failure cleans the temporary files and leaves the original plaintext ledger
+untouched.
+
+Limits: losing every key source (keyring entry, key file and env override) makes
+the encrypted ledger unrecoverable; there is no recovery code or UI key reset
+yet. The `<db>.key` fallback protects against casual inspection only because any
+process running as the same user (or a backup of the data directory) can read
+it; it is a weaker fallback than the OS keyring. The env override is visible in
+the process environment while set.
 
 ## Command layer
 
@@ -235,4 +277,7 @@ Limits: goal `progress_minor` is 0 offline; an account created offline must sync
 before it can be archived; `renewing_days` uses the client's UTC date, which can
 differ by a day at a boundary. Server pagination cursors cannot be continued
 offline. Very large local ledgers are read page by page over IPC; a Rust-side
-aggregate is a follow-up if the per-read cost matters.
+aggregate is a follow-up if the per-read cost matters. The local database is
+SQLCipher-encrypted and needs its key to open; losing the keyring entry, the
+`<db>.key` fallback and any env override makes the ledger unrecoverable (see
+Local database encryption above).

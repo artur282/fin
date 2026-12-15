@@ -93,11 +93,22 @@ mod tests {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Once;
 
     use super::*;
     use crate::commands::CommandError;
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
+
+    fn ensure_test_database_key() {
+        static INIT: Once = Once::new();
+        INIT.call_once(|| {
+            std::env::set_var(
+                fin_desktop_local::DB_KEY_ENV,
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            );
+        });
+    }
 
     /// A temporary directory that removes itself, even when a test panics.
     struct ScratchDir {
@@ -106,6 +117,7 @@ mod tests {
 
     impl ScratchDir {
         fn new(label: &str) -> Self {
+            ensure_test_database_key();
             let path = std::env::temp_dir().join(format!(
                 "fin-desktop-open-{}-{label}-{}",
                 std::process::id(),

@@ -17,6 +17,10 @@
 //!   the same id and version without resurrecting them.
 //! - Every connection runs with foreign keys enabled and the database is in WAL
 //!   mode.
+//! - The database is always opened with SQLCipher. The key comes from
+//!   `FIN_DESKTOP_DB_KEY`, the OS keyring (`fin-desktop` / `database-key`) or
+//!   the per-database `<db>.key` fallback; a legacy plaintext file is migrated
+//!   in place only after a verified encrypted copy exists.
 //! - `schema_migrations` records the applied DDL; [`SCHEMA_VERSION`] is the
 //!   version this build implements.
 //! - Auth tokens are never stored here.
@@ -28,6 +32,7 @@ mod bootstrap;
 mod conflicts;
 mod connect;
 mod credentials;
+mod encryption;
 mod http;
 mod outbox;
 mod profile;
@@ -55,6 +60,7 @@ pub use credentials::{
     StoredServerCredentials, CREDENTIALS_NOT_SAVED_NOTICE, CREDENTIALS_UNAVAILABLE_MESSAGE,
     KEYRING_SERVICE, KEYRING_USERNAME,
 };
+pub use encryption::{DB_KEYRING_SERVICE, DB_KEYRING_USERNAME, DB_KEY_ENV};
 pub use http::SyncHttpClient;
 pub use outbox::{EnqueueOutcome, NewMutation, PendingMutation};
 pub use profile::{Profile, ProfileMode, DEFAULT_BASE_CURRENCY};
@@ -210,6 +216,18 @@ pub enum StoreError {
     WrongPassphrase,
     /// Local backup is a device feature; this install is a server profile.
     NotLocalProfile,
+    /// The ledger is encrypted but no database key is available.
+    MissingDatabaseKey,
+    /// The database did not open with the resolved key.
+    WrongDatabaseKey,
+    /// An explicit key override or the key file is not a 32-byte hex key.
+    InvalidDatabaseKey(String),
+    /// The OS keyring and the key file hold different database keys.
+    KeySourceConflict,
+    /// The database key could not be read from or written to its custody store.
+    KeyStorage(String),
+    /// A filesystem operation for the database or its key failed.
+    Io(std::io::Error),
 }
 
 impl fmt::Display for StoreError {
@@ -247,6 +265,25 @@ impl fmt::Display for StoreError {
             StoreError::InvalidBackup(error) => write!(formatter, "invalid backup: {error}"),
             StoreError::WrongPassphrase => write!(formatter, "{WRONG_PASSPHRASE_MESSAGE}"),
             StoreError::NotLocalProfile => write!(formatter, "{NOT_LOCAL_PROFILE_MESSAGE}"),
+            StoreError::MissingDatabaseKey => write!(
+                formatter,
+                "the local database encryption key is missing; restore the key or its key file before opening the ledger"
+            ),
+            StoreError::WrongDatabaseKey => write!(
+                formatter,
+                "the local database did not open with the resolved encryption key"
+            ),
+            StoreError::InvalidDatabaseKey(message) => {
+                write!(formatter, "invalid local database key: {message}")
+            }
+            StoreError::KeySourceConflict => write!(
+                formatter,
+                "the OS keyring and the database key file hold different keys; resolve the conflict without deleting either source"
+            ),
+            StoreError::KeyStorage(message) => {
+                write!(formatter, "cannot access the local database key: {message}")
+            }
+            StoreError::Io(error) => write!(formatter, "io error: {error}"),
         }
     }
 }
@@ -256,6 +293,7 @@ impl std::error::Error for StoreError {
         match self {
             StoreError::Sqlite(error) => Some(error),
             StoreError::Json(error) => Some(error),
+            StoreError::Io(error) => Some(error),
             _ => None,
         }
     }
@@ -270,6 +308,12 @@ impl From<rusqlite::Error> for StoreError {
 impl From<serde_json::Error> for StoreError {
     fn from(error: serde_json::Error) -> Self {
         StoreError::Json(error)
+    }
+}
+
+impl From<std::io::Error> for StoreError {
+    fn from(error: std::io::Error) -> Self {
+        StoreError::Io(error)
     }
 }
 
@@ -291,9 +335,26 @@ impl fmt::Debug for LocalStore {
 }
 
 impl LocalStore {
-    /// Opens (creating it when needed) the database at `path` and migrates it.
+    /// Opens (creating it when needed) the encrypted database at `path` and
+    /// migrates it. The encryption key is resolved internally; the ledger is
+    /// never opened or created as plaintext.
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
-        let mut conn = Connection::open(path)?;
+        let env_override = std::env::var(DB_KEY_ENV).ok();
+        Self::open_with_keyring(
+            path.as_ref(),
+            env_override.as_deref(),
+            &encryption::OsKeyring,
+        )
+    }
+
+    /// Opens the ledger with an explicit environment override and keyring
+    /// backend, used by the deterministic key-custody tests.
+    pub(crate) fn open_with_keyring(
+        path: &Path,
+        env_override: Option<&str>,
+        keyring: &dyn encryption::KeyringBackend,
+    ) -> Result<Self> {
+        let mut conn = encryption::open_encrypted_connection(path, env_override, keyring)?;
         configure(&conn)?;
         migrate(&mut conn)?;
         Ok(Self { conn })

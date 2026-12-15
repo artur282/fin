@@ -1125,6 +1125,7 @@ mod tests {
     use std::net::TcpListener;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::Once;
     use std::thread::{self, JoinHandle};
     use std::time::{Duration, Instant};
 
@@ -1147,6 +1148,16 @@ mod tests {
 
     static NEXT: AtomicU64 = AtomicU64::new(0);
 
+    fn ensure_test_database_key() {
+        static INIT: Once = Once::new();
+        INIT.call_once(|| {
+            std::env::set_var(
+                fin_desktop_local::DB_KEY_ENV,
+                "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+            );
+        });
+    }
+
     /// A temporary directory that removes itself, and its WAL files, on drop.
     struct TempDir {
         path: PathBuf,
@@ -1154,6 +1165,7 @@ mod tests {
 
     impl TempDir {
         fn new(label: &str) -> Self {
+            ensure_test_database_key();
             let path = std::env::temp_dir().join(format!(
                 "fin-desktop-commands-{}-{label}-{}",
                 std::process::id(),

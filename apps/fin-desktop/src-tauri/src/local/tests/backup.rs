@@ -3,8 +3,8 @@
 use serde_json::{json, Value};
 
 use super::{
-    account_payload, fx_rate_entity, TempDir, ACCOUNT_ID, CATEGORY_ID, CHILD_CATEGORY_ID,
-    FX_RATE_ID, TRANSACTION_ID,
+    account_payload, fx_rate_entity, inspect_connection, TempDir, ACCOUNT_ID, CATEGORY_ID,
+    CHILD_CATEGORY_ID, FX_RATE_ID, TRANSACTION_ID,
 };
 use crate::{
     decrypt_backup_envelope, encrypt_backup_envelope, Entity, LocalStore, LocalWriteRequest,
@@ -379,7 +379,7 @@ fn the_export_normalizes_version_and_orders_each_array_by_created_at_then_id() {
     // older must be enough to put it first in the export, which proves the
     // order is (created_at, id) and not the insertion order.
     {
-        let conn = rusqlite::Connection::open(dir.db()).expect("the fixture must open");
+        let conn = inspect_connection(&dir.db());
         conn.execute(
             "UPDATE categories SET created_at = '2026-11-01T00:00:00.000Z'
              WHERE id = ?1",
@@ -1863,7 +1863,7 @@ fn fx_rates_export_with_deterministic_order_and_round_trip() {
     }
     drop(source_store);
     {
-        let conn = rusqlite::Connection::open(source.db()).expect("the fixture must open");
+        let conn = inspect_connection(&source.db());
         conn.execute(
             "UPDATE fx_rates SET created_at = '2026-12-09T00:00:00.000Z',
                     updated_at = '2026-12-09T00:00:00.000Z'
