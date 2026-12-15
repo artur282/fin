@@ -190,6 +190,36 @@ interface GoalDao {
 }
 
 @Dao
+interface FxRateDao {
+    @Query("SELECT * FROM fx_rates WHERE deletedAt IS NULL ORDER BY createdAt, id")
+    fun observeActive(): Flow<List<FxRateEntity>>
+
+    @Query("SELECT * FROM fx_rates WHERE deletedAt IS NULL ORDER BY createdAt, id")
+    suspend fun listActive(): List<FxRateEntity>
+
+    @Query("SELECT COUNT(*) FROM fx_rates")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM fx_rates WHERE id = :id")
+    suspend fun get(id: String): FxRateEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: FxRateEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<FxRateEntity>)
+
+    @Query("UPDATE fx_rates SET version = :version WHERE id = :id")
+    suspend fun setVersion(id: String, version: Int)
+
+    @Query("DELETE FROM fx_rates WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM fx_rates")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface OutboxDao {
     @Query(
         "SELECT * FROM outbox_mutations WHERE state = 'pending' " +
@@ -211,6 +241,9 @@ interface OutboxDao {
 
     @Query("SELECT * FROM outbox_mutations WHERE entity = 'account' ORDER BY createdAt ASC")
     fun observeForAccounts(): Flow<List<OutboxMutationEntity>>
+
+    @Query("SELECT * FROM outbox_mutations WHERE entity = 'fx_rate' ORDER BY createdAt ASC")
+    fun observeForFxRates(): Flow<List<OutboxMutationEntity>>
 
     @Query("SELECT * FROM outbox_mutations WHERE state = 'conflict' ORDER BY createdAt ASC")
     fun observeConflicts(): Flow<List<OutboxMutationEntity>>

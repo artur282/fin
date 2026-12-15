@@ -3,6 +3,7 @@ package com.artur282.fin.data.local
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.BudgetEntity
 import com.artur282.fin.data.db.CategoryEntity
+import com.artur282.fin.data.db.FxRateEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
@@ -22,9 +23,10 @@ data class BackupCounts(
     val subscriptions: Int = 0,
     val budgets: Int = 0,
     val goals: Int = 0,
+    val fxRates: Int = 0,
 ) {
     val total: Int
-        get() = accounts + categories + transactions + subscriptions + budgets + goals
+        get() = accounts + categories + transactions + subscriptions + budgets + goals + fxRates
 }
 
 /** English copy shared by the restore preview, the notice and the tests. */
@@ -35,6 +37,7 @@ fun BackupCounts.summary(): String = listOf(
     subscriptions to "subscription",
     budgets to "budget",
     goals to "goal",
+    fxRates to "fx rate",
 ).joinToString(", ") { (count, noun) ->
     if (count == 1) "$count $noun" else "$count ${noun}s"
 }
@@ -55,6 +58,7 @@ data class BackupLedger(
     val subscriptions: List<SubscriptionEntity> = emptyList(),
     val budgets: List<BudgetEntity> = emptyList(),
     val goals: List<GoalEntity> = emptyList(),
+    val fxRates: List<FxRateEntity> = emptyList(),
     /** True when the document was decrypted from a v2 envelope (S1). */
     val encrypted: Boolean = false,
 ) {
@@ -66,6 +70,7 @@ data class BackupLedger(
             subscriptions = subscriptions.size,
             budgets = budgets.size,
             goals = goals.size,
+            fxRates = fxRates.size,
         )
 }
 
@@ -84,9 +89,9 @@ sealed interface BackupInspection {
  * The v1 local-backup envelope (ADR 0008), shared by Android and desktop.
  *
  * The file is plaintext JSON with the server's `*Out` projection in
- * snake_case, the profile base currency and the six financial entities. It
+ * snake_case, the profile base currency and the seven synced entities. It
  * carries no tokens, no tombstones and no `user` object, so it restores on
- * either client.
+ * either client. Older backups without `fx_rates` restore with no FX rates.
  */
 object LocalBackupFormat {
 
@@ -160,6 +165,7 @@ object LocalBackupFormat {
         put("subscriptions", JsonArray(ledger.subscriptions.map { it.toBackupJson(stamp) }))
         put("budgets", JsonArray(ledger.budgets.map { it.toBackupJson(stamp) }))
         put("goals", JsonArray(ledger.goals.map { it.toBackupJson(stamp) }))
+        put("fx_rates", JsonArray(ledger.fxRates.map { it.toBackupJson(stamp) }))
     }.toString()
 
     /** Android rows may hold 0; the file and every restore use at least 1. */
@@ -245,6 +251,17 @@ private fun GoalEntity.toBackupJson(stamp: String) = buildJsonObject {
     put("currency", currency)
     put("target_date", targetDate)
     put("account_id", accountId)
+    put("version", LocalBackupFormat.portableVersion(version))
+    put("created_at", createdAt ?: stamp)
+    put("updated_at", updatedAt ?: createdAt ?: stamp)
+}
+
+private fun FxRateEntity.toBackupJson(stamp: String) = buildJsonObject {
+    put("id", id)
+    put("from_currency", fromCurrency)
+    put("to_currency", toCurrency)
+    put("rate_date", rateDate)
+    put("rate_micros", rateMicros)
     put("version", LocalBackupFormat.portableVersion(version))
     put("created_at", createdAt ?: stamp)
     put("updated_at", updatedAt ?: createdAt ?: stamp)

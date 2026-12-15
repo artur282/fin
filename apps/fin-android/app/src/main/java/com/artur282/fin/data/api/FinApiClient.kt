@@ -117,8 +117,12 @@ class FinApiClient(
     override suspend fun accountBalances(): List<AccountBalanceDto> =
         authorizedGet("/v1/accounts/balances").body()
 
-    override suspend fun monthlyReport(month: String?): MonthlyReportDto {
-        val query = if (month.isNullOrBlank()) "" else "?month=$month"
+    override suspend fun monthlyReport(month: String?, currency: String?): MonthlyReportDto {
+        val params = buildList {
+            if (!month.isNullOrBlank()) add("month=$month")
+            if (!currency.isNullOrBlank()) add("currency=$currency")
+        }
+        val query = if (params.isEmpty()) "" else "?" + params.joinToString("&")
         return authorizedGet("/v1/reports/monthly$query").body()
     }
 

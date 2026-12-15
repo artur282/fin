@@ -6,6 +6,7 @@ import com.artur282.fin.data.api.BootstrapDto
 import com.artur282.fin.data.api.BudgetDto
 import com.artur282.fin.data.api.CategoryDto
 import com.artur282.fin.data.api.ChangeDto
+import com.artur282.fin.data.api.FxRateDto
 import com.artur282.fin.data.api.GoalDto
 import com.artur282.fin.data.api.PushResponseDto
 import com.artur282.fin.data.api.SubscriptionDto
@@ -19,7 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import java.util.UUID
 
 /**
- * The Room implementation of local storage: the six sync mirrors, the outbox
+ * The Room implementation of local storage: the seven sync mirrors, the outbox
  * and the cursor. Every mutation of more than one row runs in one Room
  * transaction, so a crash cannot leave a half-applied page or batch.
  */
@@ -31,6 +32,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     private val subscriptions = db.subscriptionDao()
     private val budgets = db.budgetDao()
     private val goals = db.goalDao()
+    private val fxRates = db.fxRateDao()
     private val outbox = db.outboxDao()
     private val syncState = db.syncStateDao()
 
@@ -52,6 +54,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             subscriptions.deleteAll()
             budgets.deleteAll()
             goals.deleteAll()
+            fxRates.deleteAll()
 
             accounts.upsertAll(snapshot.accounts.map { it.toEntity() })
             categories.upsertAll(snapshot.categories.map { it.toEntity() })
@@ -59,6 +62,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             subscriptions.upsertAll(snapshot.subscriptions.map { it.toEntity() })
             budgets.upsertAll(snapshot.budgets.map { it.toEntity() })
             goals.upsertAll(snapshot.goals.map { it.toEntity() })
+            fxRates.upsertAll(snapshot.fxRates.map { it.toEntity() })
             syncState.markBootstrapDone(snapshot.lastSeq)
         }
     }
@@ -129,8 +133,10 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     fun observeTransactionOutbox(): Flow<List<OutboxMutationEntity>> =
         outbox.observeForTransactions()
     fun observeAccountOutbox(): Flow<List<OutboxMutationEntity>> = outbox.observeForAccounts()
+    fun observeFxRateOutbox(): Flow<List<OutboxMutationEntity>> = outbox.observeForFxRates()
 
     fun observeAccounts(): Flow<List<AccountEntity>> = accounts.observeActive()
+    fun observeFxRates(): Flow<List<FxRateEntity>> = fxRates.observeActive()
     fun observeCategories(): Flow<List<CategoryEntity>> = categories.observeActive()
     fun observeTransactions(): Flow<List<TransactionEntity>> = transactions.observeActive()
 
@@ -151,8 +157,10 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
 
     suspend fun allGoals(): List<GoalEntity> = goals.listActive()
 
+    suspend fun allFxRates(): List<FxRateEntity> = fxRates.listActive()
+
     /**
-     * True when none of the six mirrors has a row, tombstones included. Local
+     * True when none of the seven mirrors has a row, tombstones included. Local
      * seeding (S3) only ever runs on an empty ledger.
      */
     suspend fun ledgerIsEmpty(): Boolean =
@@ -161,12 +169,13 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             transactions.count() == 0 &&
             subscriptions.count() == 0 &&
             budgets.count() == 0 &&
-            goals.count() == 0
+            goals.count() == 0 &&
+            fxRates.count() == 0
 
     // --- backup restore (S4) ---------------------------------------------
 
     /**
-     * Replaces all six mirrors, the outbox and the cursor in one transaction.
+     * Replaces all seven mirrors, the outbox and the cursor in one transaction.
      *
      * The caller validated the document; the identity guard stays here because
      * an upsert of a repeated id would silently REPLACE a row and lose one
@@ -179,6 +188,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
 
             // Children first: the tables carry no foreign keys today, but a
             // later constraint must not block the destructive delete.
+            fxRates.deleteAll()
             goals.deleteAll()
             budgets.deleteAll()
             subscriptions.deleteAll()
@@ -216,6 +226,10 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
                 claim(seen, row.id)
                 goals.upsert(row)
             }
+            replacement.fxRates.forEach { row ->
+                claim(seen, row.id)
+                fxRates.upsert(row)
+            }
             outbox.upsertAll(replacement.outbox)
         }
     }
@@ -239,6 +253,12 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     suspend fun putAccount(row: AccountEntity) = accounts.upsert(row)
 
     suspend fun putCategory(row: CategoryEntity) = categories.upsert(row)
+
+    suspend fun fxRate(id: String): FxRateEntity? = fxRates.get(id)
+
+    suspend fun upsertFxRate(row: FxRateEntity) = fxRates.upsert(row)
+
+    suspend fun deleteFxRate(id: String) = fxRates.delete(id)
 
     suspend fun deleteTransaction(id: String) = transactions.delete(id)
 
@@ -323,6 +343,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             subscriptions.deleteAll()
             budgets.deleteAll()
             goals.deleteAll()
+            fxRates.deleteAll()
             syncState.deleteAll()
         }
     }
@@ -346,6 +367,7 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             "subscription" -> subscriptions.setVersion(id, version)
             "budget" -> budgets.setVersion(id, version)
             "goal" -> goals.setVersion(id, version)
+            "fx_rate" -> fxRates.setVersion(id, version)
             else -> error("unknown entity: $entity")
         }
     }
@@ -358,13 +380,14 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             "subscription" -> subscriptions.delete(id)
             "budget" -> budgets.delete(id)
             "goal" -> goals.delete(id)
+            "fx_rate" -> fxRates.delete(id)
             else -> error("unknown entity: $entity")
         }
     }
 }
 
 /**
- * Everything a backup restore writes, in one transaction: the six mirrors plus
+ * Everything a backup restore writes, in one transaction: the seven mirrors plus
  * the creates that upload them to a later empty server.
  */
 class LedgerReplacement(
@@ -375,6 +398,7 @@ class LedgerReplacement(
     val budgets: List<BudgetEntity>,
     val goals: List<GoalEntity>,
     val outbox: List<OutboxMutationEntity>,
+    val fxRates: List<FxRateEntity> = emptyList(),
 )
 
 private fun AccountDto.toEntity() = AccountEntity(
@@ -456,6 +480,18 @@ private fun GoalDto.toEntity() = GoalEntity(
     currency = currency,
     targetDate = targetDate,
     accountId = accountId,
+    version = version,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+    deletedAt = deletedAt,
+)
+
+private fun FxRateDto.toEntity() = FxRateEntity(
+    id = id,
+    fromCurrency = fromCurrency,
+    toCurrency = toCurrency,
+    rateDate = rateDate,
+    rateMicros = rateMicros,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,

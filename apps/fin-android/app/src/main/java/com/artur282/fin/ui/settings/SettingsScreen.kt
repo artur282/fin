@@ -68,6 +68,7 @@ fun SettingsScreen(
     syncStatus: SyncStatusViewModel?,
     updates: UpdateManager,
     backup: BackupViewModel? = null,
+    fxRates: FxRatesViewModel? = null,
     modifier: Modifier = Modifier,
     localProfile: LocalProfile? = null,
     onChangeBaseCurrency: (String) -> String? = { null },
@@ -187,6 +188,11 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
+
+        if (fxRates != null) {
+            FxRatesCard(fxRates)
+            Spacer(Modifier.height(16.dp))
+        }
 
         if (localProfile != null && backup != null) {
             SenalCard {
@@ -509,8 +515,8 @@ private fun BaseCurrencyDialog(
 
     SenalDialog(title = "Base currency", onDismiss = onDismiss) {
         Text(
-            text = "Local reports, budgets and balances use this currency only. There is no " +
-                "currency conversion.",
+            text = "Local reports and budgets use this currency. Accounts keep their own " +
+                "currency; add FX rates below to convert foreign rows into it.",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

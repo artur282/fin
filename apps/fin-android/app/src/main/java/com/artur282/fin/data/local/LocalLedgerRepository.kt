@@ -2,6 +2,7 @@ package com.artur282.fin.data.local
 
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.api.AccountBalanceDto
+import com.artur282.fin.data.api.AppliedFxRateDto
 import com.artur282.fin.data.api.BudgetStatusDto
 import com.artur282.fin.data.api.CategoryTotalDto
 import com.artur282.fin.data.api.CounterpartyTotalDto
@@ -10,16 +11,22 @@ import com.artur282.fin.data.api.SubscriptionSummaryDto
 import com.artur282.fin.data.auth.LocalProfile
 import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.LocalStore
+import com.artur282.fin.data.db.TransactionEntity
+import com.artur282.fin.domain.ConversionTracker
+import com.artur282.fin.domain.FxResolver
+import com.artur282.fin.domain.RateQuote
+import com.artur282.fin.domain.ResolvedRate
 import java.time.LocalDate
 import java.util.Locale
 
 /**
- * Room-backed reads for local mode (S4, S5, S6).
+ * Room-backed reads for local mode (S4, S5, S6, S4 FX parity).
  *
- * The formulas, currency filter, labels and error messages are copies of
- * apps/fin-api/src/fin_api/services/reports.py, budgets.py and periods.py. No
- * FX conversion: only the base currency counts and the rest is reported as
- * excluded, exactly like v1 on the server.
+ * The formulas, currency resolution, labels and error messages mirror
+ * apps/fin-api/src/fin_api/services/reports.py, budgets.py, periods.py and
+ * fx.py. Foreign-currency rows convert with the latest rate on or before each
+ * transaction date (direct pair then reciprocal), integer-only; rows with no
+ * resolvable rate stay excluded exactly like the server.
  */
 class LocalLedgerRepository(
     private val store: LocalStore,
@@ -45,45 +52,143 @@ class LocalLedgerRepository(
             }
     }
 
-    override suspend fun monthlyReport(month: String?): MonthlyReportDto = report(month)
+    override suspend fun monthlyReport(month: String?, currency: String?): MonthlyReportDto =
+        report(month, currency)
 
-    /** Local GET /v1/reports/monthly. [month] is YYYY-MM; null means this month. */
-    suspend fun report(month: String? = null): MonthlyReportDto {
+    /**
+     * Local GET /v1/reports/monthly. [month] is YYYY-MM; null means this month.
+     * [currency] null means the profile base currency.
+     */
+    suspend fun report(month: String? = null, currency: String? = null): MonthlyReportDto {
         val monthStart = resolveMonth(month)
-        val currency = baseCurrency().trim().uppercase(Locale.ROOT)
+        val target = resolveCurrency(currency)
         val start = monthStart.toString()
         val end = LocalPeriods.addMonths(monthStart, 1).toString()
 
         val categories = store.allCategories().associate { it.id to it.name }
+        val resolver = resolver()
+        val tracker = ConversionTracker()
         val inMonth = store.allTransactions().filter { it.date >= start && it.date < end }
-        val inCurrency = inMonth.filter { it.currency == currency }
-        val expenses = inCurrency.filter { it.amountMinor < 0 }
+        val nativeRows = inMonth.filter { it.currency == target }
+        val nativeExpenses = nativeRows.filter { it.amountMinor < 0 }
 
-        val income = inCurrency.filter { it.amountMinor > 0 }.sumOf { it.amountMinor }
-        val spent = expenses.sumOf { -it.amountMinor }
-        val excluded = inMonth.count { it.currency != currency }
-        val subscriptions = store.allSubscriptions().filter {
-            it.currency == currency && it.status in ACTIVE_SUBSCRIPTION_STATUSES
+        var income = nativeRows.filter { it.amountMinor > 0 }.sumOf { it.amountMinor }
+        var expenses = nativeExpenses.sumOf { -it.amountMinor }
+
+        val categoryTotals = LinkedHashMap<CategoryKey, Long>()
+        nativeExpenses.forEach { row ->
+            val name = row.categoryId?.let { categories[it] } ?: UNCATEGORIZED
+            val key = CategoryKey(row.categoryId, name)
+            categoryTotals[key] = (categoryTotals[key] ?: 0L) + (-row.amountMinor)
+        }
+        val counterpartyTotals = LinkedHashMap<String, Long>()
+        nativeExpenses.forEach { row ->
+            val label = row.counterparty?.takeIf { it.isNotEmpty() } ?: UNKNOWN
+            counterpartyTotals[label] = (counterpartyTotals[label] ?: 0L) + (-row.amountMinor)
+        }
+
+        val foreignRows = inMonth.filter { it.currency != target }
+        for (row in foreignRows) {
+            val converted = resolver.convert(
+                row.amountMinor,
+                row.currency,
+                target,
+                LocalDate.parse(row.date),
+            )
+            if (converted == null) {
+                tracker.recordExcluded()
+                continue
+            }
+            val (amount, rate) = converted
+            tracker.recordConversion(rate)
+            if (amount > 0) {
+                income += amount
+                continue
+            }
+            if (amount < 0) {
+                expenses += -amount
+                val name = row.categoryId?.let { categories[it] } ?: UNCATEGORIZED
+                val key = CategoryKey(row.categoryId, name)
+                categoryTotals[key] = (categoryTotals[key] ?: 0L) + (-amount)
+                val label = row.counterparty?.takeIf { it.isNotEmpty() } ?: UNKNOWN
+                counterpartyTotals[label] = (counterpartyTotals[label] ?: 0L) + (-amount)
+            }
+        }
+
+        val topCategories = categoryTotals.entries
+            .map { (key, amount) ->
+                CategoryTotalDto(
+                    categoryId = key.categoryId,
+                    name = key.name,
+                    amountMinor = amount,
+                )
+            }
+            .sortedWith(
+                compareByDescending<CategoryTotalDto> { it.amountMinor }.thenBy { it.name },
+            )
+            .take(TOP_LIMIT)
+
+        val topCounterparties = counterpartyTotals.entries
+            .map { (label, amount) ->
+                CounterpartyTotalDto(counterparty = label, amountMinor = amount)
+            }
+            .sortedWith(
+                compareByDescending<CounterpartyTotalDto> { it.amountMinor }
+                    .thenBy { it.counterparty },
+            )
+            .take(TOP_LIMIT)
+
+        val activeSubscriptions = store.allSubscriptions().filter {
+            it.status in ACTIVE_SUBSCRIPTION_STATUSES
+        }
+        var subscriptionCount = 0
+        var subscriptionMonthly = 0L
+        for (subscription in activeSubscriptions) {
+            var amount = subscription.amountMinor
+            if (subscription.currency != target) {
+                val converted = resolver.convert(
+                    subscription.amountMinor,
+                    subscription.currency,
+                    target,
+                    monthStart,
+                )
+                if (converted == null) continue
+                amount = converted.first
+                // A subscription conversion contributes its rate, not a
+                // converted transaction count, like reports.py.
+                tracker.recordRate(converted.second)
+            }
+            subscriptionCount += 1
+            subscriptionMonthly += normalizedMonthlyMinor(amount, subscription.cadence)
+        }
+
+        val appliedRates = tracker.appliedRates().map { it.toDto() }
+        val note = if (tracker.converted > 0 || appliedRates.isNotEmpty()) {
+            "Converted ${tracker.converted} transactions to $target using FX rates; " +
+                "${tracker.excluded} transactions in other currencies are excluded because " +
+                "no FX rate applies."
+        } else {
+            "Only $target transactions are included; ${tracker.excluded} transactions in " +
+                "other currencies are excluded because v1 has no FX conversion."
         }
 
         return MonthlyReportDto(
             month = LocalPeriods.monthLabel(monthStart),
-            currency = currency,
+            currency = target,
             incomeMinor = income,
-            expensesMinor = spent,
-            netMinor = income - spent,
-            topCategories = topCategories(expenses, categories),
-            topCounterparties = topCounterparties(expenses),
+            expensesMinor = expenses,
+            netMinor = income - expenses,
+            topCategories = topCategories,
+            topCounterparties = topCounterparties,
             subscriptions = SubscriptionSummaryDto(
-                count = subscriptions.size,
-                monthlyMinor = subscriptions.sumOf {
-                    normalizedMonthlyMinor(it.amountMinor, it.cadence)
-                },
+                count = subscriptionCount,
+                monthlyMinor = subscriptionMonthly,
             ),
-            budgetVariance = budgetStatusFor(monthStart).filter { it.currency == currency },
-            excludedTransactions = excluded,
-            note = "Only $currency transactions are included; $excluded transactions in other " +
-                "currencies are excluded because v1 has no FX conversion.",
+            budgetVariance = budgetStatusFor(monthStart).filter { it.currency == target },
+            excludedTransactions = tracker.excluded,
+            note = note,
+            convertedTransactions = tracker.converted,
+            appliedRates = appliedRates,
         )
     }
 
@@ -99,6 +204,7 @@ class LocalLedgerRepository(
         val byId = categories.associateBy { it.id }
         val children = categories.groupBy { it.parentId }
         val expenses = store.allTransactions().filter { it.amountMinor < 0 }
+        val resolver = resolver()
 
         return store.allBudgets()
             .filter { period == null || it.period == period }
@@ -107,14 +213,33 @@ class LocalLedgerRepository(
                 val windowStart = start.toString()
                 val windowEnd = end.toString()
                 val subtree = budget.categoryId?.let { collectSubtree(it, children) }
-                val spent = expenses.asSequence()
-                    .filter { it.currency == budget.currency }
+                val inWindow = expenses.asSequence()
                     .filter { it.date >= windowStart && it.date < windowEnd }
                     .filter { row ->
                         val categoryId = row.categoryId
                         subtree == null || (categoryId != null && subtree.contains(categoryId))
                     }
+                    .toList()
+                var spent = inWindow
+                    .filter { it.currency == budget.currency }
                     .sumOf { -it.amountMinor }
+                val tracker = ConversionTracker()
+                for (row in inWindow) {
+                    if (row.currency == budget.currency) continue
+                    val converted = resolver.convert(
+                        row.amountMinor,
+                        row.currency,
+                        budget.currency,
+                        LocalDate.parse(row.date),
+                    )
+                    if (converted == null) {
+                        tracker.recordExcluded()
+                        continue
+                    }
+                    val (amount, rate) = converted
+                    tracker.recordConversion(rate)
+                    spent += -amount
+                }
                 val remaining = budget.amountMinor - spent
                 val percent = if (budget.amountMinor != 0L) {
                     Math.floorDiv(spent * 100, budget.amountMinor).toInt()
@@ -138,42 +263,12 @@ class LocalLedgerRepository(
                         percent >= WARNING_PERCENT -> ALERT_WARNING
                         else -> ALERT_OK
                     },
+                    convertedTransactions = tracker.converted,
+                    excludedTransactions = tracker.excluded,
+                    appliedRates = tracker.appliedRates().map { it.toDto() },
                 )
             }
     }
-
-    private fun topCategories(
-        expenses: List<com.artur282.fin.data.db.TransactionEntity>,
-        categories: Map<String, String>,
-    ): List<CategoryTotalDto> = expenses
-        .groupBy { it.categoryId }
-        .map { (categoryId, rows) ->
-            CategoryTotalDto(
-                categoryId = categoryId,
-                name = categoryId?.let { categories[it] } ?: UNCATEGORIZED,
-                amountMinor = rows.sumOf { -it.amountMinor },
-            )
-        }
-        .sortedWith(
-            compareByDescending<CategoryTotalDto> { it.amountMinor }.thenBy { it.name },
-        )
-        .take(TOP_LIMIT)
-
-    private fun topCounterparties(
-        expenses: List<com.artur282.fin.data.db.TransactionEntity>,
-    ): List<CounterpartyTotalDto> = expenses
-        .groupBy { it.counterparty?.takeIf { name -> name.isNotEmpty() } ?: UNKNOWN }
-        .map { (counterparty, rows) ->
-            CounterpartyTotalDto(
-                counterparty = counterparty,
-                amountMinor = rows.sumOf { -it.amountMinor },
-            )
-        }
-        .sortedWith(
-            compareByDescending<CounterpartyTotalDto> { it.amountMinor }
-                .thenBy { it.counterparty },
-        )
-        .take(TOP_LIMIT)
 
     /** The budget category plus every active descendant, like category_subtree. */
     private fun collectSubtree(
@@ -194,6 +289,28 @@ class LocalLedgerRepository(
     private fun resolveMonth(month: String?): LocalDate =
         if (month.isNullOrBlank()) today().withDayOfMonth(1) else LocalPeriods.parseMonth(month)
 
+    private fun resolveCurrency(currency: String?): String {
+        val raw = currency ?: baseCurrency()
+        val normalized = raw.trim().uppercase(Locale.ROOT)
+        if (normalized.length != 3 || !normalized.all { it in 'A'..'Z' }) {
+            throw IllegalArgumentException(INVALID_CURRENCY)
+        }
+        return normalized
+    }
+
+    private suspend fun resolver(): FxResolver = FxResolver(
+        store.allFxRates().map { row ->
+            RateQuote(
+                fromCurrency = row.fromCurrency,
+                toCurrency = row.toCurrency,
+                rateDate = LocalDate.parse(row.rateDate),
+                rateMicros = row.rateMicros,
+            )
+        },
+    )
+
+    private data class CategoryKey(val categoryId: String?, val name: String)
+
     private companion object {
         const val TOP_LIMIT = 5
         const val WARNING_PERCENT = 80
@@ -202,9 +319,18 @@ class LocalLedgerRepository(
         const val ALERT_OVER = "over"
         const val ALERT_WARNING = "warning"
         const val ALERT_OK = "ok"
+        const val INVALID_CURRENCY = "currency must be a three-letter ISO-4217 code"
         val ACTIVE_SUBSCRIPTION_STATUSES = setOf("detected", "confirmed")
     }
 }
+
+private fun ResolvedRate.toDto() = AppliedFxRateDto(
+    fromCurrency = fromCurrency,
+    toCurrency = toCurrency,
+    rateDate = rateDate.toString(),
+    rateMicros = rateMicros,
+    reciprocal = reciprocal,
+)
 
 /**
  * Monthly normalization copied from reports.py: weekly *52//12, quarterly //3,

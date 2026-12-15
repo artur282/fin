@@ -71,6 +71,33 @@ class FinApiClientTest {
         assertEquals("req-9", failure.requestId)
     }
 
+    @Test
+    fun monthlyReportSendsTheRequestedCurrencyAndParsesConversionMetadata() = runTest {
+        val queries = mutableListOf<String?>()
+        val engine = MockEngine { request ->
+            queries += request.url.encodedQuery
+            respondJson(
+                """
+                {"month":"2026-05","currency":"USD","income_minor":0,"expenses_minor":0,
+                 "net_minor":0,"converted_transactions":2,
+                 "applied_rates":[{"from_currency":"USD","to_currency":"EUR",
+                 "rate_date":"2026-05-01","rate_micros":800000,"reciprocal":false}]}
+                """.trimIndent(),
+            )
+        }
+        val client = FinApiClient(FakeTokens(), engine)
+
+        val report = client.monthlyReport("2026-05", "USD")
+        client.monthlyReport("2026-05", null)
+
+        assertEquals("month=2026-05&currency=USD", queries[0])
+        assertEquals("month=2026-05", queries[1])
+        assertEquals(2, report.convertedTransactions)
+        assertEquals(800_000L, report.appliedRates.single().rateMicros)
+        assertEquals("USD", report.appliedRates.single().fromCurrency)
+        assertEquals(false, report.appliedRates.single().reciprocal)
+    }
+
     private fun MockRequestHandleScope.respondJson(
         content: String,
         status: HttpStatusCode = HttpStatusCode.OK,

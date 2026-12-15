@@ -10,6 +10,7 @@ import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.MonthlyReportDto
 import com.artur282.fin.ui.describeFailure
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -23,6 +24,8 @@ data class ReportsUiState(
     val report: MonthlyReportDto? = null,
     val error: String? = null,
     val requestId: String? = null,
+    /** Draft currency input; blank means the profile base currency. */
+    val currencyInput: String = "",
 )
 
 /** Reports reads through a [LedgerReader]: the API in server mode, Room in local mode. */
@@ -35,14 +38,41 @@ class ReportsViewModel(
     val state: StateFlow<ReportsUiState> = _state.asStateFlow()
 
     private var loadJob: Job? = null
+    private var requestedCurrency: String? = null
 
     fun load() {
-        if (loadJob?.isActive == true) return
+        requestLoad(force = false)
+    }
+
+    fun onCurrencyChange(value: String) {
+        _state.update { it.copy(currencyInput = value, error = null, requestId = null) }
+    }
+
+    /** Applies the draft currency: blank is base, otherwise a 3-letter code. */
+    fun applyCurrency() {
+        val raw = _state.value.currencyInput.trim()
+        val currency = if (raw.isEmpty()) null else raw.uppercase(Locale.ROOT)
+        if (currency != null && !CURRENCY.matches(currency)) {
+            _state.update { it.copy(error = INVALID_CURRENCY, requestId = null) }
+            return
+        }
+        requestedCurrency = currency
+        if (currency != null) {
+            _state.update { it.copy(currencyInput = currency, error = null, requestId = null) }
+        }
+        requestLoad(force = true)
+    }
+
+    private fun requestLoad(force: Boolean) {
+        if (!force && loadJob?.isActive == true) return
+        if (force) loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _state.update { it.copy(loading = true, error = null, requestId = null) }
             try {
-                val report = ledger.monthlyReport()
-                _state.update { it.copy(loading = false, report = report, error = null, requestId = null) }
+                val report = ledger.monthlyReport(currency = requestedCurrency)
+                _state.update {
+                    it.copy(loading = false, report = report, error = null, requestId = null)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -61,6 +91,9 @@ class ReportsViewModel(
     }
 
     companion object {
+        const val INVALID_CURRENCY = "Currency must be a three-letter ISO-4217 code"
+        private val CURRENCY = Regex("[A-Z]{3}")
+
         fun factory(ledger: LedgerReader, session: SessionRepository): ViewModelProvider.Factory =
             viewModelFactory {
                 initializer { ReportsViewModel(ledger, session) }

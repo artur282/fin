@@ -4,8 +4,8 @@ Android client for Fin: Kotlin + Jetpack Compose with the Señal design system,
 an on-device Room ledger and WorkManager sync against the FastAPI service. It
 works with no server: first run offers **Use on this device** (a local profile
 with a seeded ledger) and **Connect to a server** (the existing API session).
-Tokens stay encrypted on the device, the six synced entities are mirrored
-locally and moves can be created, edited and deleted offline.
+Tokens stay encrypted on the device, the seven synced entities (including FX
+rates) are mirrored locally and moves can be created, edited and deleted offline.
 
 A local profile can connect to an empty server account later; the local outbox
 is uploaded before the first bootstrap. It can also export its ledger to a
@@ -90,7 +90,11 @@ platform default policy.
   mutex; the server rotates the token) and replays the request. If the refresh
   fails the tokens are cleared and the login screen reports an expired session.
 - **Reports** — the monthly report: income, expenses, net, top categories,
-  subscriptions and the API note.
+  subscriptions, the API note, a currency selector (blank uses the base currency)
+  and FX conversion metadata (converted/excluded counts and applied rates). In
+  local mode foreign rows convert with the latest rate on or before each
+  transaction date, direct pair then reciprocal, using integer-only half-away
+  rounding like the API.
 - **Accounts** — Home lists active balances with **New account**, **All
   accounts** and **Archived** entries. The accounts list filters All / Active /
   Archived and opens the account detail, which has **Edit account** and
@@ -129,9 +133,12 @@ platform default policy.
   unresolved update/delete keeps both the local row and its outbox entry.
 - **Settings** — local profile card (profile id, base currency, connect to a
   server) or server card (email, API URL, sync status, manual sync and sign-out).
-  A server sign-out revokes the device through `POST /v1/auth/logout` when
-  reachable, clears the tokens and drops the local ledger; a local sign-out only
-  forgets the profile and keeps the Room ledger.
+  Both profiles get an **FX rates** card listing the Room mirror with add/delete:
+  the form parses an exact decimal (up to 6 places) into integer micros and
+  validates the date, currency pair and duplicate pair/date. Writes queue outbox
+  mutations for sync. A server sign-out revokes the device through
+  `POST /v1/auth/logout` when reachable, clears the tokens and drops the local
+  ledger; a local sign-out only forgets the profile and keeps the Room ledger.
 - **Backup** — a local profile gets a **Backup** card with optional export and
   restore passphrase fields, **Export backup** (system `CreateDocument` picker,
   `fin-backup-YYYY-MM-DD.json`) and **Restore backup** (`OpenDocument` picker,
@@ -154,9 +161,14 @@ same document.
   "app_version": "0.1.3",
   "profile": { "profile_id": "<uuid>", "base_currency": "EUR" },
   "accounts": [], "categories": [], "transactions": [],
-  "subscriptions": [], "budgets": [], "goals": []
+  "subscriptions": [], "budgets": [], "goals": [], "fx_rates": []
 }
 ```
+
+`fx_rates` is optional when restoring: older backups without the key restore
+with no FX rates; when present it is validated (currencies, distinct pair,
+positive micros, date, duplicate pair/date) and restore queues one create per
+rate in the outbox.
 
 With a passphrase, export writes the portable v2 encrypted envelope instead:
 
@@ -207,7 +219,7 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   budget/subscription/goal amounts, dangling references and a broken category
   tree are rejected before anything is written. Every message names the path
   and row (`accounts[2].currency`).
-- **Atomic replace.** One Room transaction deletes the six mirrors, the outbox
+- **Atomic replace.** One Room transaction deletes the seven mirrors, the outbox
   (conflicts included) and the cursor, then writes the restored rows. A failure
   leaves the previous ledger, outbox, cursor, conflicts and profile unchanged.
 - **Sync after restore.** The device `profile_id` stays; the backup
@@ -233,8 +245,8 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   when exported with a passphrase.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
-- **Read-only mirrors.** Only transactions and accounts are editable on the
-  device; categories, subscriptions, budgets and goals are synced but not
+- **Read-only mirrors.** Only transactions, accounts and FX rates are editable on
+  the device; categories, subscriptions, budgets and goals are synced but not
   edited here. Accounts cannot be deleted on Android (archive instead), and
   changing an account currency is refused while live transactions exist.
   A local profile starts with one seeded `Cash` account and seven categories.
@@ -274,21 +286,21 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 ## Local store
 
-`fin.db` (Room schema v1, exported to `app/schemas/`) has eight tables:
+`fin.db` (Room schema v3, exported to `app/schemas/`) has nine tables; the
+v2 -> v3 migration creates `fx_rates` and keeps every existing row:
 
 | Table | Contents |
 | --- | --- |
-| `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals` | the six sync mirrors; ids/versions/soft deletes and the API payload fields |
+| `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals`, `fx_rates` | the seven sync mirrors; ids/versions/soft deletes and the API payload fields |
 | `outbox_mutations` | one pending `create`/`update`/`delete` per entity, stable `mutation_id`, `base_version`, canonical payload, conflict state |
 | `sync_state` | `last_seq`, `last_sync_at`, `bootstrap_done` and the per-install client UUID |
 
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
 push outcome, pull page, local seed, backup restore) is a single Room transaction.
-Tokens and the local profile never enter Room. Account management needs no
-schema change either: it writes the existing `accounts` and `outbox_mutations`
-tables. A backup restore needs no schema change: it reuses the existing eight
-tables.
+Tokens and the local profile never enter Room. Account and FX rate management
+write their mirror tables and `outbox_mutations`. A backup restore needs no
+schema change: it reuses the existing tables.
 
 ## Layout
 

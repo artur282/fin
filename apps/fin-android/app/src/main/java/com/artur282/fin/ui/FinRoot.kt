@@ -23,6 +23,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artur282.fin.AppContainer
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionState
+import com.artur282.fin.data.auth.LocalProfile
 import com.artur282.fin.data.local.LocalBackupRepository
 import com.artur282.fin.ui.accounts.AccountDetailScreen
 import com.artur282.fin.ui.accounts.AccountDetailViewModel
@@ -42,6 +43,7 @@ import com.artur282.fin.ui.moves.TransactionDetailScreen
 import com.artur282.fin.ui.reports.ReportsScreen
 import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.BackupViewModel
+import com.artur282.fin.ui.settings.FxRatesViewModel
 import com.artur282.fin.ui.settings.SettingsScreen
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
@@ -107,6 +109,22 @@ private fun MainShell(container: AppContainer, local: Boolean) {
     } else {
         viewModel(factory = SyncStatusViewModel.factory(container.localStore, container.syncEngine))
     }
+    val fxRatesViewModel: FxRatesViewModel = viewModel(
+        key = if (local) "fx-local" else "fx-server",
+        factory = FxRatesViewModel.factory(
+            repository = container.fxRatesRepository,
+            store = container.localStore,
+            baseCurrency = {
+                if (local) {
+                    container.tokenStore.localProfile()?.baseCurrency
+                        ?: LocalProfile.DEFAULT_BASE_CURRENCY
+                } else {
+                    container.tokenStore.baseCurrency()
+                }
+            },
+            onWritten = { syncStatus?.syncNow() },
+        ),
+    )
     // S6: the Backup card exists only for a local profile.
     val backup: BackupViewModel? = if (local) {
         viewModel(
@@ -243,6 +261,7 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                             syncStatus = syncStatus,
                             updates = container.updateManager,
                             backup = backup,
+                            fxRates = fxRatesViewModel,
                             localProfile = localProfile,
                             onChangeBaseCurrency = { raw ->
                                 runCatching {

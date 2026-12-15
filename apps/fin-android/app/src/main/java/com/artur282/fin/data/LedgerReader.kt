@@ -10,5 +10,5 @@ import com.artur282.fin.data.api.MonthlyReportDto
 interface LedgerReader {
     suspend fun accountBalances(): List<AccountBalanceDto>
 
-    suspend fun monthlyReport(month: String? = null): MonthlyReportDto
+    suspend fun monthlyReport(month: String? = null, currency: String? = null): MonthlyReportDto
 }

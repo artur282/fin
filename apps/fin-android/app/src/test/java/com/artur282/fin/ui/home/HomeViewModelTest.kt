@@ -92,7 +92,7 @@ class HomeViewModelTest {
             )
         }
 
-        override suspend fun monthlyReport(month: String?): MonthlyReportDto {
+        override suspend fun monthlyReport(month: String?, currency: String?): MonthlyReportDto {
             reportCalls += 1
             failure?.let { throw it }
             return MonthlyReportDto(

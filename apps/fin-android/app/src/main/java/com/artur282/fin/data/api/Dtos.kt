@@ -77,6 +77,16 @@ data class SubscriptionSummaryDto(
     @SerialName("monthly_minor") val monthlyMinor: Long = 0,
 )
 
+/** One stored FX quote applied during a conversion; reciprocal swaps direction. */
+@Serializable
+data class AppliedFxRateDto(
+    @SerialName("from_currency") val fromCurrency: String,
+    @SerialName("to_currency") val toCurrency: String,
+    @SerialName("rate_date") val rateDate: String,
+    @SerialName("rate_micros") val rateMicros: Long,
+    val reciprocal: Boolean = false,
+)
+
 /** One row of GET /v1/budgets/status, also embedded in the monthly report. */
 @Serializable
 data class BudgetStatusDto(
@@ -93,6 +103,9 @@ data class BudgetStatusDto(
     val percent: Int,
     /** over, warning or ok. */
     val alert: String,
+    @SerialName("converted_transactions") val convertedTransactions: Int = 0,
+    @SerialName("excluded_transactions") val excludedTransactions: Int = 0,
+    @SerialName("applied_rates") val appliedRates: List<AppliedFxRateDto> = emptyList(),
 )
 
 @Serializable
@@ -109,6 +122,8 @@ data class MonthlyReportDto(
     @SerialName("budget_variance") val budgetVariance: List<BudgetStatusDto> = emptyList(),
     @SerialName("excluded_transactions") val excludedTransactions: Int = 0,
     val note: String = "",
+    @SerialName("converted_transactions") val convertedTransactions: Int = 0,
+    @SerialName("applied_rates") val appliedRates: List<AppliedFxRateDto> = emptyList(),
 )
 
 @Serializable
@@ -221,6 +236,19 @@ data class GoalDto(
 )
 
 @Serializable
+data class FxRateDto(
+    val id: String,
+    @SerialName("from_currency") val fromCurrency: String,
+    @SerialName("to_currency") val toCurrency: String,
+    @SerialName("rate_date") val rateDate: String,
+    @SerialName("rate_micros") val rateMicros: Long,
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
 data class BootstrapDto(
     val accounts: List<AccountDto> = emptyList(),
     val categories: List<CategoryDto> = emptyList(),
@@ -228,6 +256,7 @@ data class BootstrapDto(
     val subscriptions: List<SubscriptionDto> = emptyList(),
     val budgets: List<BudgetDto> = emptyList(),
     val goals: List<GoalDto> = emptyList(),
+    @SerialName("fx_rates") val fxRates: List<FxRateDto> = emptyList(),
     @SerialName("last_seq") val lastSeq: Long = 0,
 )
 

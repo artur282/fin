@@ -3,6 +3,7 @@ package com.artur282.fin
 import android.app.Application
 import android.content.Context
 import com.artur282.fin.data.AccountsRepository
+import com.artur282.fin.data.FxRatesRepository
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.MovesRepository
 import com.artur282.fin.data.SessionRepository
@@ -38,6 +39,7 @@ class AppContainer(context: Context) {
     val syncEngine: SyncEngine = SyncEngine(api, localStore, syncGate)
     val movesRepository: MovesRepository = MovesRepository(localStore, syncGate)
     val accountsRepository: AccountsRepository = AccountsRepository(localStore, syncGate)
+    val fxRatesRepository: FxRatesRepository = FxRatesRepository(localStore, syncGate)
     val syncScheduler: SyncScheduler = SyncScheduler(appContext)
     val updateManager: UpdateManager = UpdateManager(appContext)
 

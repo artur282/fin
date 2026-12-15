@@ -8,11 +8,11 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /**
- * The on-device ledger, schema v2.
+ * The on-device ledger, schema v3.
  *
- * Six synced mirrors plus the outbox and the sync cursor. The database file is
- * `fin.db`; it is not encrypted (A2: the device sandbox is the boundary) and
- * it never stores tokens.
+ * Seven synced mirrors plus the outbox and the sync cursor. The database file
+ * is `fin.db`; it is not encrypted (A2: the device sandbox is the boundary)
+ * and it never stores tokens.
  */
 @Database(
     entities = [
@@ -22,10 +22,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SubscriptionEntity::class,
         BudgetEntity::class,
         GoalEntity::class,
+        FxRateEntity::class,
         OutboxMutationEntity::class,
         SyncStateEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -35,6 +36,7 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun subscriptionDao(): SubscriptionDao
     abstract fun budgetDao(): BudgetDao
     abstract fun goalDao(): GoalDao
+    abstract fun fxRateDao(): FxRateDao
     abstract fun outboxDao(): OutboxDao
     abstract fun syncStateDao(): SyncStateDao
 
@@ -48,9 +50,32 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        /** v2 -> v3: add the FX rate mirror; every existing table is untouched. */
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `fx_rates` (" +
+                        "`id` TEXT NOT NULL, `fromCurrency` TEXT NOT NULL, " +
+                        "`toCurrency` TEXT NOT NULL, `rateDate` TEXT NOT NULL, " +
+                        "`rateMicros` INTEGER NOT NULL, `version` INTEGER NOT NULL, " +
+                        "`createdAt` TEXT, `updatedAt` TEXT, `deletedAt` TEXT, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_fx_rates_deletedAt` " +
+                        "ON `fx_rates` (`deletedAt`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS " +
+                        "`index_fx_rates_fromCurrency_toCurrency_rateDate` " +
+                        "ON `fx_rates` (`fromCurrency`, `toCurrency`, `rateDate`)",
+                )
+            }
+        }
+
         fun build(context: Context): FinDatabase =
             Room.databaseBuilder(context.applicationContext, FinDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }

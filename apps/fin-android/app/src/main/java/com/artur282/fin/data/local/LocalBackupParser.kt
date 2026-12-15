@@ -3,6 +3,7 @@ package com.artur282.fin.data.local
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.BudgetEntity
 import com.artur282.fin.data.db.CategoryEntity
+import com.artur282.fin.data.db.FxRateEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
@@ -218,6 +219,18 @@ internal object LocalBackupParser {
             rejectTombstone(row, path)
             path to goal(row, path).also { claim(seen, it.id, path) }
         }
+        val fxRates = optionalRows(root, "fx_rates").map { (path, row) ->
+            rejectTombstone(row, path)
+            path to fxRate(row, path).also { claim(seen, it.id, path) }
+        }
+        val seenPairs = HashMap<Triple<String, String, String>, String>()
+        fxRates.forEach { (path, row) ->
+            val key = Triple(row.fromCurrency, row.toCurrency, row.rateDate)
+            val previous = seenPairs.put(key, path)
+            if (previous != null) {
+                throw Rejected("$path.from_currency repeats the pair and date used by $previous")
+            }
+        }
 
         val accountIds = accounts.map { it.second.id }.toSet()
         val categoryById = categories.associate { it.second.id to it.second }
@@ -247,6 +260,7 @@ internal object LocalBackupParser {
             subscriptions = subscriptions.map { it.second },
             budgets = budgets.map { it.second },
             goals = goals.map { it.second },
+            fxRates = fxRates.map { it.second },
             encrypted = encrypted,
         )
     }
@@ -358,6 +372,29 @@ internal object LocalBackupParser {
         )
     }
 
+    private fun fxRate(row: JsonObject, path: String): FxRateEntity {
+        val from = currency(row, path, "from_currency")
+        val to = currency(row, path, "to_currency")
+        if (from == to) {
+            throw Rejected("$path.from_currency and to_currency must differ")
+        }
+        val rateMicros = requireLong(row, path, "rate_micros")
+        if (rateMicros <= 0L) {
+            throw Rejected("$path.rate_micros must be greater than zero")
+        }
+        return FxRateEntity(
+            id = canonicalId(row, path, "id"),
+            fromCurrency = from,
+            toCurrency = to,
+            rateDate = requireDate(row, path, "rate_date"),
+            rateMicros = rateMicros,
+            version = version(row, path),
+            createdAt = requireInstant(row, path, "created_at"),
+            updatedAt = requireInstant(row, path, "updated_at"),
+            deletedAt = null,
+        )
+    }
+
     // --- reference checks -------------------------------------------------
 
     private fun claim(seen: MutableMap<String, String>, id: String, path: String) {
@@ -388,6 +425,16 @@ internal object LocalBackupParser {
 
     private fun rows(root: JsonObject, name: String): List<Pair<String, JsonObject>> {
         val element = root[name] ?: throw Rejected("$name is missing")
+        return arrayRows(name, element)
+    }
+
+    /** Older backups have no fx_rates key; a present key must still be an array. */
+    private fun optionalRows(root: JsonObject, name: String): List<Pair<String, JsonObject>> {
+        val element = root[name] ?: return emptyList()
+        return arrayRows(name, element)
+    }
+
+    private fun arrayRows(name: String, element: JsonElement): List<Pair<String, JsonObject>> {
         val array = element as? JsonArray ?: throw Rejected("$name must be an array")
         return array.mapIndexed { index, item ->
             val path = "$name[$index]"

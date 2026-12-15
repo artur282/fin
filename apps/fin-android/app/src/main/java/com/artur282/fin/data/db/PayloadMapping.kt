@@ -20,6 +20,7 @@ internal object PayloadMapping {
         "subscription" -> db.subscriptionDao().upsert(subscription(payload))
         "budget" -> db.budgetDao().upsert(budget(payload))
         "goal" -> db.goalDao().upsert(goal(payload))
+        "fx_rate" -> db.fxRateDao().upsert(fxRate(payload))
         else -> error("unknown entity: $entity")
     }
 
@@ -102,6 +103,18 @@ internal object PayloadMapping {
         currency = p.required("currency"),
         targetDate = p.required("target_date"),
         accountId = p.optional("account_id"),
+        version = p.optionalInt("version") ?: 1,
+        createdAt = p.optional("created_at"),
+        updatedAt = p.optional("updated_at"),
+        deletedAt = p.optional("deleted_at"),
+    )
+
+    fun fxRate(p: JsonObject) = FxRateEntity(
+        id = p.required("id"),
+        fromCurrency = p.required("from_currency"),
+        toCurrency = p.required("to_currency"),
+        rateDate = p.required("rate_date"),
+        rateMicros = p.requiredLong("rate_micros"),
         version = p.optionalInt("version") ?: 1,
         createdAt = p.optional("created_at"),
         updatedAt = p.optional("updated_at"),

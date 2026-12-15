@@ -1,5 +1,6 @@
 package com.artur282.fin.data.local
 
+import com.artur282.fin.data.db.FxRateEntity
 import java.io.ByteArrayInputStream
 import java.time.LocalDate
 import java.util.Base64
@@ -96,6 +97,143 @@ class LocalBackupFormatTest {
         )
 
         assertTrue(message, message.contains("accounts[0].deleted_at"))
+    }
+
+    // --- fx rates (S4) ----------------------------------------------------
+
+    @Test
+    fun aBackupWithoutFxRatesParsesAsAnEmptyList() {
+        val ledger = (parse(document()) as BackupInspection.Ready).ledger
+
+        assertTrue(ledger.fxRates.isEmpty())
+        assertEquals(BackupCounts(1, 1, 1, 1, 1, 1), ledger.counts)
+    }
+
+    @Test
+    fun aBackupWithFxRatesParsesTheRates() {
+        val ledger = (
+            parse(document(fxRates = listOf(fxRate()))) as BackupInspection.Ready
+            ).ledger
+
+        val row = ledger.fxRates.single()
+        assertEquals(FX_RATE_ONE, row.id)
+        assertEquals("USD", row.fromCurrency)
+        assertEquals("EUR", row.toCurrency)
+        assertEquals("2026-05-01", row.rateDate)
+        assertEquals(800_000L, row.rateMicros)
+        assertEquals(1, row.version)
+        assertEquals(null, row.deletedAt)
+        assertEquals(BackupCounts(1, 1, 1, 1, 1, 1, 1), ledger.counts)
+    }
+
+    @Test
+    fun anEncryptedBackupWithFxRatesRoundTrips() {
+        val encrypted = encrypt(document(fxRates = listOf(fxRate())), "passphrase")
+
+        val ledger = (LocalBackupFormat.parse(encrypted, "passphrase") as BackupInspection.Ready).ledger
+
+        assertEquals(FX_RATE_ONE, ledger.fxRates.single().id)
+        assertTrue(ledger.encrypted)
+    }
+
+    @Test
+    fun encodeWritesTheFxRatesProjection() {
+        val ledger = BackupLedger(
+            exportedAt = "2026-12-14T10:00:00Z",
+            appVersion = "0.1.3",
+            baseCurrency = "EUR",
+            fxRates = listOf(
+                FxRateEntity(
+                    id = FX_RATE_ONE,
+                    fromCurrency = "USD",
+                    toCurrency = "EUR",
+                    rateDate = "2026-05-01",
+                    rateMicros = 800_000,
+                    version = 0,
+                    createdAt = null,
+                    updatedAt = null,
+                ),
+            ),
+        )
+
+        val encoded = LocalBackupFormat.encode(ledger, PROFILE)
+        val root = Json.parseToJsonElement(encoded).jsonObject
+
+        assertEquals(
+            listOf(
+                "app",
+                "kind",
+                "schema_version",
+                "exported_at",
+                "app_version",
+                "profile",
+                "accounts",
+                "categories",
+                "transactions",
+                "subscriptions",
+                "budgets",
+                "goals",
+                "fx_rates",
+            ),
+            root.keys.toList(),
+        )
+        val row = (root.getValue("fx_rates") as JsonArray).single().jsonObject
+        assertEquals(
+            setOf(
+                "id",
+                "from_currency",
+                "to_currency",
+                "rate_date",
+                "rate_micros",
+                "version",
+                "created_at",
+                "updated_at",
+            ),
+            row.keys,
+        )
+        assertEquals("1", row.getValue("version").jsonPrimitive.content)
+        assertEquals("2026-12-14T10:00:00Z", row.getValue("created_at").jsonPrimitive.content)
+        assertEquals("2026-12-14T10:00:00Z", row.getValue("updated_at").jsonPrimitive.content)
+        assertFalse(encoded.contains("deleted_at"))
+    }
+
+    @Test
+    fun fxRateValidationNamesTheOffendingPath() {
+        val notAnArray = JsonObject(
+            document().toMutableMap().apply { put("fx_rates", JsonPrimitive("nope")) },
+        )
+        val cases = listOf(
+            "fx_rates" to notAnArray,
+            "fx_rates[0].id" to document(fxRates = listOf(fxRate(id = UPPER_CASE))),
+            "fx_rates[0].from_currency" to document(fxRates = listOf(fxRate(fromCurrency = "US"))),
+            "fx_rates[0].to_currency" to document(fxRates = listOf(fxRate(toCurrency = "eur"))),
+            "fx_rates[0].from_currency" to document(
+                fxRates = listOf(fxRate(fromCurrency = "EUR", toCurrency = "EUR")),
+            ),
+            "fx_rates[0].rate_date" to document(fxRates = listOf(fxRate(rateDate = "2026-13-01"))),
+            "fx_rates[0].rate_micros" to document(fxRates = listOf(fxRate(rateMicros = 0))),
+            "fx_rates[0].rate_micros" to document(fxRates = listOf(fxRate(rateMicros = -5))),
+            "fx_rates[0].version" to document(fxRates = listOf(fxRate(version = -1))),
+            "fx_rates[0].created_at" to document(
+                fxRates = listOf(fxRate(createdAt = "2026-05-01T00:00:00+02:00")),
+            ),
+            "fx_rates[0].deleted_at" to document(
+                fxRates = listOf(
+                    withField(fxRate(), "deleted_at", JsonPrimitive("2026-05-02T00:00:00Z")),
+                ),
+            ),
+            "fx_rates[1].id" to document(
+                fxRates = listOf(fxRate(), fxRate(id = FX_RATE_ONE)),
+            ),
+            "fx_rates[1].from_currency" to document(
+                fxRates = listOf(fxRate(), fxRate(id = FX_RATE_TWO)),
+            ),
+        )
+
+        cases.forEach { (expectedPath, doc) ->
+            val message = invalidMessage(doc)
+            assertTrue("expects $expectedPath in: $message", message.contains(expectedPath))
+        }
     }
 
     @Test
@@ -466,6 +604,7 @@ class LocalBackupFormatTest {
         subscriptions: List<JsonObject> = listOf(subscription()),
         budgets: List<JsonObject> = listOf(budget()),
         goals: List<JsonObject> = listOf(goal()),
+        fxRates: List<JsonObject>? = null,
     ): JsonObject = buildJsonObject {
         put("app", app)
         put("kind", kind)
@@ -485,6 +624,7 @@ class LocalBackupFormatTest {
         put("subscriptions", JsonArray(subscriptions))
         put("budgets", JsonArray(budgets))
         put("goals", JsonArray(goals))
+        if (fxRates != null) put("fx_rates", JsonArray(fxRates))
     }
 
     private fun account(
@@ -595,6 +735,25 @@ class LocalBackupFormatTest {
         put("updated_at", "2026-03-04T09:00:00Z")
     }
 
+    private fun fxRate(
+        id: String = FX_RATE_ONE,
+        fromCurrency: String = "USD",
+        toCurrency: String = "EUR",
+        rateDate: String = "2026-05-01",
+        rateMicros: Long = 800_000,
+        version: Int = 1,
+        createdAt: String = "2026-05-01T00:00:00Z",
+    ): JsonObject = buildJsonObject {
+        put("id", id)
+        put("from_currency", fromCurrency)
+        put("to_currency", toCurrency)
+        put("rate_date", rateDate)
+        put("rate_micros", rateMicros)
+        put("version", version)
+        put("created_at", createdAt)
+        put("updated_at", createdAt)
+    }
+
     companion object {
         const val PROFILE = "6f1c1e2a-1111-4a4a-8a8a-0000000000a1"
         const val ACCOUNT_ONE = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -604,6 +763,8 @@ class LocalBackupFormatTest {
         const val SUBSCRIPTION_ONE = "55555555-0000-4000-8000-000000000001"
         const val BUDGET_ONE = "bbbbbbbb-0000-4000-8000-000000000001"
         const val GOAL_ONE = "99999999-0000-4000-8000-000000000001"
+        const val FX_RATE_ONE = "ffffffff-0000-4000-8000-000000000001"
+        const val FX_RATE_TWO = "ffffffff-0000-4000-8000-000000000002"
         const val MISSING = "dddddddd-0000-4000-8000-00000000dead"
         const val UPPER_CASE = "AAAAAAAA-0000-4000-8000-000000000001"
     }

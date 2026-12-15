@@ -10,6 +10,7 @@ import com.artur282.fin.data.api.BootstrapDto
 import com.artur282.fin.data.api.AppliedMutationDto
 import com.artur282.fin.data.api.ChangeDto
 import com.artur282.fin.data.api.ConflictDto
+import com.artur282.fin.data.api.FxRateDto
 import com.artur282.fin.data.api.PushResponseDto
 import com.artur282.fin.data.sync.SyncGate
 import kotlinx.coroutines.flow.first
@@ -369,6 +370,168 @@ class LocalStoreTest {
         assertEquals(JsonNull, update["counterparty"])
     }
 
+    @Test
+    fun bootstrapAndPullIncludeFxRates() = runTest {
+        store.replaceFromBootstrap(
+            BootstrapDto(
+                fxRates = listOf(
+                    FxRateDto(
+                        id = "r1",
+                        fromCurrency = "USD",
+                        toCurrency = "EUR",
+                        rateDate = "2026-05-01",
+                        rateMicros = 800_000,
+                        version = 2,
+                        createdAt = "2026-05-01T00:00:00Z",
+                        updatedAt = "2026-05-01T00:00:00Z",
+                    ),
+                ),
+                lastSeq = 12,
+            ),
+        )
+
+        val bootstrapped = store.allFxRates().single()
+        assertEquals("r1", bootstrapped.id)
+        assertEquals("USD", bootstrapped.fromCurrency)
+        assertEquals("EUR", bootstrapped.toCurrency)
+        assertEquals("2026-05-01", bootstrapped.rateDate)
+        assertEquals(800_000L, bootstrapped.rateMicros)
+        assertEquals(2, bootstrapped.version)
+        assertEquals(listOf("r1"), store.observeFxRates().first().map { it.id })
+        assertEquals(12L, store.lastSeq())
+
+        store.applyPullPage(
+            listOf(
+                ChangeDto(
+                    seq = 13,
+                    entity = "fx_rate",
+                    entityId = "r1",
+                    op = "update",
+                    version = 3,
+                    payload = fxRatePayload("r1", rateMicros = 850_000, version = 3),
+                ),
+            ),
+            nextSeq = 13,
+        )
+
+        val pulled = store.fxRate("r1")
+        assertEquals(850_000L, pulled?.rateMicros)
+        assertEquals(3, pulled?.version)
+        assertEquals(13L, store.lastSeq())
+    }
+
+    @Test
+    fun pushConflictsAndRetriesHandleFxRates() = runTest {
+        store.upsertFxRate(
+            FxRateEntity(
+                id = "r1",
+                fromCurrency = "USD",
+                toCurrency = "EUR",
+                rateDate = "2026-05-01",
+                rateMicros = 800_000,
+                version = 1,
+            ),
+        )
+        store.putOutbox(
+            OutboxMutationEntity(
+                mutationId = "m1",
+                clientId = "client-1",
+                entity = "fx_rate",
+                entityId = "r1",
+                op = "update",
+                baseVersion = 1,
+                payloadJson = "{\"rate_micros\":850000}",
+                createdAt = 1,
+            ),
+        )
+        store.putOutbox(
+            OutboxMutationEntity(
+                mutationId = "m2",
+                clientId = "client-1",
+                entity = "fx_rate",
+                entityId = "r2",
+                op = "create",
+                baseVersion = 0,
+                payloadJson = "{\"from_currency\":\"USD\",\"to_currency\":\"EUR\",\"rate_date\":\"2026-05-01\",\"rate_micros\":800000}",
+                createdAt = 2,
+                state = OutboxMutationEntity.STATE_CONFLICT,
+                serverVersion = 4,
+                serverPayloadJson = fxRatePayload("r2", rateMicros = 900_000, version = 4).toString(),
+                conflictReason = "duplicate_fx_rate",
+            ),
+        )
+
+        store.applyPushResult(
+            PushResponseDto(
+                applied = listOf(AppliedMutationDto("m1", "r1", version = 2, seq = 10)),
+            ),
+        )
+        assertEquals(2, store.fxRate("r1")?.version)
+        assertTrue(store.outboxForEntity("r1").isEmpty())
+        assertEquals(1, store.observeFxRateOutbox().first().size)
+
+        store.retryConflict("m2")
+        val retried = store.outboxForEntity("r2").single()
+        assertEquals("update", retried.op)
+        assertEquals(4, retried.baseVersion)
+        assertEquals(OutboxMutationEntity.STATE_PENDING, retried.state)
+
+        store.putOutbox(
+            OutboxMutationEntity(
+                mutationId = "m3",
+                clientId = "client-1",
+                entity = "fx_rate",
+                entityId = "r2",
+                op = "update",
+                baseVersion = 4,
+                payloadJson = "{\"rate_micros\":910000}",
+                createdAt = 3,
+                state = OutboxMutationEntity.STATE_CONFLICT,
+                serverVersion = 4,
+                serverPayloadJson = fxRatePayload("r2", rateMicros = 900_000, version = 4).toString(),
+                conflictReason = "stale_base_version",
+            ),
+        )
+        store.useServer("m3")
+        val serverRow = store.fxRate("r2")
+        assertEquals(900_000L, serverRow?.rateMicros)
+        assertEquals(4, serverRow?.version)
+        assertTrue(store.observeConflicts().first().isEmpty())
+    }
+
+    @Test
+    fun useServerWithoutPayloadDropsTheLocalFxRate() = runTest {
+        store.upsertFxRate(
+            FxRateEntity(
+                id = "r1",
+                fromCurrency = "USD",
+                toCurrency = "EUR",
+                rateDate = "2026-05-01",
+                rateMicros = 800_000,
+                version = 1,
+            ),
+        )
+        store.putOutbox(
+            OutboxMutationEntity(
+                mutationId = "m1",
+                clientId = "client-1",
+                entity = "fx_rate",
+                entityId = "r1",
+                op = "create",
+                baseVersion = 0,
+                payloadJson = "{}",
+                createdAt = 1,
+                state = OutboxMutationEntity.STATE_CONFLICT,
+                conflictReason = "duplicate_fx_rate",
+            ),
+        )
+
+        store.useServer("m1")
+
+        assertNull(store.fxRate("r1"))
+        assertTrue(store.allFxRates().isEmpty())
+    }
+
     private fun tx(id: String, date: String) = TransactionEntity(
         id = id,
         accountId = "a1",
@@ -404,6 +567,22 @@ class LocalStoreTest {
         put("version", 1)
         put("created_at", "2026-01-01T00:00:00Z")
         put("updated_at", "2026-01-01T00:00:00Z")
+        put("deleted_at", JsonNull)
+    }
+
+    private fun fxRatePayload(
+        id: String,
+        rateMicros: Long = 800_000,
+        version: Int = 1,
+    ): JsonObject = buildJsonObject {
+        put("id", id)
+        put("from_currency", "USD")
+        put("to_currency", "EUR")
+        put("rate_date", "2026-05-01")
+        put("rate_micros", rateMicros)
+        put("version", version)
+        put("created_at", "2026-05-01T00:00:00Z")
+        put("updated_at", "2026-05-01T00:00:00Z")
         put("deleted_at", JsonNull)
     }
 

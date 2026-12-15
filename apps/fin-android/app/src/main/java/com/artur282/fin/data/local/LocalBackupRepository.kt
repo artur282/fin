@@ -5,6 +5,7 @@ import com.artur282.fin.data.auth.ProfileStore
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.BudgetEntity
 import com.artur282.fin.data.db.CategoryEntity
+import com.artur282.fin.data.db.FxRateEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.LedgerReplacement
 import com.artur282.fin.data.db.LocalStore
@@ -43,7 +44,7 @@ sealed interface BackupRestore {
 /**
  * Local backup and restore without a server (ADR 0008).
  *
- * Export reads the six mirrors in the server projection and normalizes the
+ * Export reads the seven mirrors in the server projection and normalizes the
  * version to at least 1. Restore trusts nothing from the file: [inspect]
  * validates the whole document first, and [restore] replaces the ledger, the
  * outbox and the cursor in one Room transaction. A failed replace leaves the
@@ -84,6 +85,7 @@ class LocalBackupRepository(
             subscriptions = store.allSubscriptions().backupOrder({ it.createdAt }, { it.id }),
             budgets = store.allBudgets().backupOrder({ it.createdAt }, { it.id }),
             goals = store.allGoals().backupOrder({ it.createdAt }, { it.id }),
+            fxRates = store.allFxRates().backupOrder({ it.createdAt }, { it.id }),
         )
         val plaintext = LocalBackupFormat.encode(ledger, profile.profileId)
         val plaintextBytes = plaintext.toByteArray(Charsets.UTF_8)
@@ -132,6 +134,7 @@ class LocalBackupRepository(
                         budgets = ordered.budgets,
                         goals = ordered.goals,
                         outbox = ordered.toOutbox(store.clientId()),
+                        fxRates = ordered.fxRates,
                     ),
                 )
             } catch (e: CancellationException) {
@@ -211,6 +214,7 @@ class LocalBackupRepository(
             subscriptions.forEach { add(create(ENTITY_SUBSCRIPTION, it.id, it.toCreatePayload())) }
             budgets.forEach { add(create(ENTITY_BUDGET, it.id, it.toCreatePayload())) }
             goals.forEach { add(create(ENTITY_GOAL, it.id, it.toCreatePayload())) }
+            fxRates.forEach { add(create(ENTITY_FX_RATE, it.id, it.toCreatePayload())) }
         }
     }
 
@@ -221,6 +225,7 @@ class LocalBackupRepository(
         const val ENTITY_SUBSCRIPTION = "subscription"
         const val ENTITY_BUDGET = "budget"
         const val ENTITY_GOAL = "goal"
+        const val ENTITY_FX_RATE = "fx_rate"
         const val OP_CREATE = "create"
 
         const val SERVER_PROFILE =
@@ -296,6 +301,15 @@ private fun GoalEntity.toCreatePayload(): String = PayloadJson.encodeToString(
     ),
 )
 
+private fun FxRateEntity.toCreatePayload(): String = PayloadJson.encodeToString(
+    BackupFxRatePayload(
+        fromCurrency = fromCurrency,
+        toCurrency = toCurrency,
+        rateDate = rateDate,
+        rateMicros = rateMicros,
+    ),
+)
+
 /** Explicit nulls and defaults so every payload is the full create schema. */
 private val PayloadJson = Json {
     explicitNulls = true
@@ -360,4 +374,12 @@ private data class BackupGoalPayload(
     val currency: String,
     @SerialName("target_date") val targetDate: String,
     @SerialName("account_id") val accountId: String? = null,
+)
+
+@Serializable
+private data class BackupFxRatePayload(
+    @SerialName("from_currency") val fromCurrency: String,
+    @SerialName("to_currency") val toCurrency: String,
+    @SerialName("rate_date") val rateDate: String,
+    @SerialName("rate_micros") val rateMicros: Long,
 )

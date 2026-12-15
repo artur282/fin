@@ -17,18 +17,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.domain.FxMicros
 import com.artur282.fin.domain.Money
+import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.excludedTransactionsLabel
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
@@ -69,6 +75,36 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.height(16.dp))
         }
+
+        SenalCard(background = LightGray) {
+            SenalSectionTitle("Report currency")
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Foreign rows convert to this currency using the latest FX rate on or " +
+                    "before each transaction date. Leave it empty for the base currency.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            SenalTextField(
+                value = state.currencyInput,
+                onValueChange = viewModel::onCurrencyChange,
+                label = "Currency (3 letters)",
+                placeholder = report?.currency ?: "Base currency",
+                enabled = !state.loading,
+                imeAction = ImeAction.Done,
+                onSubmit = viewModel::applyCurrency,
+            )
+            Spacer(Modifier.height(8.dp))
+            SenalButton(
+                text = "Load currency",
+                onClick = viewModel::applyCurrency,
+                enabled = !state.loading,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        Spacer(Modifier.height(16.dp))
 
         SenalCard {
             SenalLabel("Month")
@@ -154,6 +190,38 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
             }
         }
         Spacer(Modifier.height(16.dp))
+
+        if (report != null &&
+            (report.convertedTransactions > 0 || report.appliedRates.isNotEmpty())
+        ) {
+            SenalCard {
+                SenalSectionTitle("FX conversion")
+                Spacer(Modifier.height(8.dp))
+                SenalKeyValueRow(
+                    label = "Converted",
+                    value = "${report.convertedTransactions} transactions",
+                )
+                if (report.excludedTransactions > 0) {
+                    SenalDivider()
+                    SenalKeyValueRow(
+                        label = "Excluded",
+                        value = "${report.excludedTransactions} transactions",
+                        valueColor = Signal,
+                    )
+                }
+                report.appliedRates.forEach { rate ->
+                    SenalDivider()
+                    val direction = "${rate.fromCurrency} → ${rate.toCurrency} · ${rate.rateDate}"
+                    val quote = "1 ${rate.fromCurrency} = " +
+                        "${FxMicros.formatRateMicros(rate.rateMicros)} ${rate.toCurrency}"
+                    SenalField(
+                        label = direction,
+                        value = if (rate.reciprocal) "$quote · applied in reverse" else quote,
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         if (report != null) {
             SenalCard(background = LightGray) {

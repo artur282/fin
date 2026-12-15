@@ -220,7 +220,8 @@ class ConnectRepository(
                 transactions.isEmpty() &&
                 subscriptions.isEmpty() &&
                 budgets.isEmpty() &&
-                goals.isEmpty()
+                goals.isEmpty() &&
+                fxRates.isEmpty()
     }
 }
 

@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-// Room mirrors of the six synced entities. Every row keeps the server fields:
+// Room mirrors of the seven synced entities. Every row keeps the server fields:
 // the UUID string id, the optimistic version, deleted_at for soft deletes and
 // the payload fields the UI reads. Money is Long minor units; every date and
 // timestamp is an ISO-8601 string, so SQLite text ordering is chronological.
@@ -95,6 +95,30 @@ data class GoalEntity(
     val currency: String,
     val targetDate: String,
     val accountId: String? = null,
+    val version: Int = 1,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+/**
+ * S4: one FX quote: 1 fromCurrency = rateMicros / 1_000_000 toCurrency on
+ * rateDate. The active (user, from, to, date) pair is unique on the server;
+ * soft-deleted rows stay on disk so a pull can keep the same id and version.
+ */
+@Entity(
+    tableName = "fx_rates",
+    indices = [
+        Index("deletedAt"),
+        Index("fromCurrency", "toCurrency", "rateDate"),
+    ],
+)
+data class FxRateEntity(
+    @PrimaryKey val id: String,
+    val fromCurrency: String,
+    val toCurrency: String,
+    val rateDate: String,
+    val rateMicros: Long,
     val version: Int = 1,
     val createdAt: String? = null,
     val updatedAt: String? = null,

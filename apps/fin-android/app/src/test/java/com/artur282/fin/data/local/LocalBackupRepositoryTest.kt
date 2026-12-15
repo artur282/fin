@@ -10,6 +10,7 @@ import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.BudgetEntity
 import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.FinDatabase
+import com.artur282.fin.data.db.FxRateEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.LocalStore
 import com.artur282.fin.data.db.OutboxMutationEntity
@@ -26,7 +27,9 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,6 +152,7 @@ class LocalBackupRepositoryTest {
                 "subscriptions",
                 "budgets",
                 "goals",
+                "fx_rates",
             ),
             root.keys.toList(),
         )
@@ -201,6 +205,7 @@ class LocalBackupRepositoryTest {
         )
         assertEquals(deviceAccount, transaction.string("account_id"))
         assertTrue(root.arr("budgets").isEmpty())
+        assertTrue(root.arr("fx_rates").isEmpty())
 
         assertFalse(exported.document.contains("deleted_at"))
         assertFalse(exported.document.contains("\"user\""))
@@ -220,6 +225,40 @@ class LocalBackupRepositoryTest {
             listOf(UUID(0, 1).toString(), UUID(0, 3).toString(), UUID(0, 2).toString()),
             root.arr("accounts").map { it.string("id") },
         )
+    }
+
+    @Test
+    fun exportIncludesFxRatesOrderedByCreatedAtThenId() = runTest {
+        store.upsertFxRate(fxRate(FX_RATE_A, "2026-02-03T00:00:00Z"))
+        store.upsertFxRate(fxRate(FX_RATE_B, "2026-02-01T00:00:00Z"))
+
+        val exported = repository.export() as BackupExport.Exported
+        val root = Json.parseToJsonElement(exported.document).jsonObject
+
+        assertEquals(
+            listOf(FX_RATE_B, FX_RATE_A),
+            root.arr("fx_rates").map { it.string("id") },
+        )
+        val row = root.arr("fx_rates").first()
+        assertEquals(
+            setOf(
+                "id",
+                "from_currency",
+                "to_currency",
+                "rate_date",
+                "rate_micros",
+                "version",
+                "created_at",
+                "updated_at",
+            ),
+            row.keys,
+        )
+        assertEquals("USD", row.string("from_currency"))
+        assertEquals("EUR", row.string("to_currency"))
+        assertEquals("2026-05-01", row.string("rate_date"))
+        assertEquals("800000", row.string("rate_micros"))
+        assertEquals("1", row.string("version"))
+        assertEquals(2, exported.counts.fxRates)
     }
 
     // --- restore (S4) -----------------------------------------------------
@@ -344,6 +383,60 @@ class LocalBackupRepositoryTest {
             .filter { it.entity == "category" }
             .map { it.entityId }
         assertEquals(listOf(CATEGORY_A, CATEGORY_B), queued)
+    }
+
+    @Test
+    fun restoreReadsOptionalFxRatesAndQueuesTheirCreates() = runTest {
+        seedDeviceLedger()
+        val base = Json.parseToJsonElement(RICH_BACKUP).jsonObject
+        val withFx = JsonObject(
+            base + mapOf(
+                "fx_rates" to JsonArray(
+                    listOf(
+                        buildJsonObject {
+                            put("id", FX_RATE_A)
+                            put("from_currency", "USD")
+                            put("to_currency", "EUR")
+                            put("rate_date", "2026-05-01")
+                            put("rate_micros", 800_000)
+                            put("version", 2)
+                            put("created_at", "2026-03-05T09:00:00Z")
+                            put("updated_at", "2026-03-05T09:00:00Z")
+                        },
+                    ),
+                ),
+            ),
+        )
+
+        assertEquals(BackupRestore.Restored, repository.restore(readyLedger(withFx.toString())))
+
+        val rate = store.allFxRates().single()
+        assertEquals(FX_RATE_A, rate.id)
+        assertEquals("USD", rate.fromCurrency)
+        assertEquals("EUR", rate.toCurrency)
+        assertEquals("2026-05-01", rate.rateDate)
+        assertEquals(800_000L, rate.rateMicros)
+        assertEquals(2, rate.version)
+
+        val outbox = store.pendingMutations(100)
+        assertEquals(9, outbox.size)
+        val fxCreate = outbox.single { it.entity == "fx_rate" }
+        assertEquals(FX_RATE_A, fxCreate.entityId)
+        assertEquals("create", fxCreate.op)
+        assertEquals(0, fxCreate.baseVersion)
+        assertEquals(
+            setOf("from_currency", "to_currency", "rate_date", "rate_micros"),
+            payloadKeys(fxCreate),
+        )
+    }
+
+    @Test
+    fun restoreKeepsFxRatesEmptyWhenTheBackupOmitsThem() = runTest {
+        seedDeviceLedger()
+        assertEquals(BackupRestore.Restored, repository.restore(readyLedger(RICH_BACKUP)))
+
+        assertTrue(store.allFxRates().isEmpty())
+        assertTrue(store.pendingMutations(100).none { it.entity == "fx_rate" })
     }
 
     @Test
@@ -556,6 +649,7 @@ class LocalBackupRepositoryTest {
         subscriptions = store.allSubscriptions(),
         budgets = store.allBudgets(),
         goals = store.allGoals(),
+        fxRates = store.allFxRates(),
         pending = store.pendingMutations(100),
         conflicts = store.observeConflicts().first(),
         cursor = store.observeSyncState().first(),
@@ -569,6 +663,7 @@ class LocalBackupRepositoryTest {
         val subscriptions: List<SubscriptionEntity>,
         val budgets: List<BudgetEntity>,
         val goals: List<GoalEntity>,
+        val fxRates: List<FxRateEntity>,
         val pending: List<PendingMutation>,
         val conflicts: List<OutboxMutationEntity>,
         val cursor: SyncStateEntity?,
@@ -583,6 +678,17 @@ class LocalBackupRepositoryTest {
 
     private fun payloadKeys(mutation: PendingMutation): Set<String> =
         Json.parseToJsonElement(mutation.payloadJson).jsonObject.keys
+
+    private fun fxRate(id: String, createdAt: String) = FxRateEntity(
+        id = id,
+        fromCurrency = "USD",
+        toCurrency = "EUR",
+        rateDate = "2026-05-01",
+        rateMicros = 800_000,
+        version = 0,
+        createdAt = createdAt,
+        updatedAt = createdAt,
+    )
 
     private fun account(id: String, createdAt: String) = AccountEntity(
         id = id,
@@ -614,6 +720,8 @@ class LocalBackupRepositoryTest {
         const val SUBSCRIPTION_A = "55555555-0000-4000-8000-000000000001"
         const val BUDGET_A = "bbbbbbbb-0000-4000-8000-000000000001"
         const val GOAL_A = "99999999-0000-4000-8000-000000000001"
+        const val FX_RATE_A = "ffffffff-0000-4000-8000-000000000001"
+        const val FX_RATE_B = "ffffffff-0000-4000-8000-000000000002"
         const val DEVICE_TRANSACTION = "77777777-0000-4000-8000-0000000000ff"
 
         val RICH_BACKUP = """
