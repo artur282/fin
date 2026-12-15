@@ -181,6 +181,14 @@ export interface Budget {
   updated_at: string;
 }
 
+export interface AppliedFxRate {
+  from_currency: string;
+  to_currency: string;
+  rate_date: string;
+  rate_micros: number;
+  reciprocal: boolean;
+}
+
 export interface BudgetStatus {
   budget_id: string;
   category_id: string | null;
@@ -194,6 +202,9 @@ export interface BudgetStatus {
   remaining_minor: number;
   percent: number;
   alert: BudgetAlert;
+  converted_transactions: number;
+  excluded_transactions: number;
+  applied_rates: AppliedFxRate[];
 }
 
 export interface BudgetCreateInput {
@@ -243,6 +254,33 @@ export interface GoalPatch {
   account_id?: string | null;
 }
 
+// --- fx rates -------------------------------------------------------------
+
+export interface FxRate {
+  id: string;
+  from_currency: string;
+  to_currency: string;
+  rate_date: string;
+  rate_micros: number;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FxRateCreateInput {
+  from_currency: string;
+  to_currency: string;
+  rate_date: string;
+  rate_micros: number;
+}
+
+export interface FxRatePatch {
+  from_currency?: string;
+  to_currency?: string;
+  rate_date?: string;
+  rate_micros?: number;
+}
+
 // --- reports and forecast -------------------------------------------------
 
 export interface ReportCategoryTotal {
@@ -273,6 +311,8 @@ export interface MonthlyReport {
   budget_variance: BudgetStatus[];
   excluded_transactions: number;
   note: string;
+  converted_transactions: number;
+  applied_rates: AppliedFxRate[];
 }
 
 export interface ForecastRenewal {
@@ -297,6 +337,9 @@ export interface ForecastResponse {
   method: string;
   based_on_months: number;
   months: ForecastMonth[];
+  converted_transactions: number;
+  excluded_transactions: number;
+  applied_rates: AppliedFxRate[];
 }
 
 // --- imports --------------------------------------------------------------
@@ -476,6 +519,7 @@ export interface DataExport {
   subscriptions: Subscription[];
   budgets: Budget[];
   goals: Goal[];
+  fx_rates: FxRate[];
 }
 
 export interface DeleteAccountInput {
@@ -507,6 +551,7 @@ export interface LocalBackupDocument {
   subscriptions: Subscription[];
   budgets: Budget[];
   goals: Goal[];
+  fx_rates?: FxRate[];
 }
 
 /**

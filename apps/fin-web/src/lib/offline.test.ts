@@ -26,6 +26,7 @@ const SUB_FAR = "0194f0a0-0000-7000-8000-0000000000b2";
 const BUDGET_MONTH = "0194f0a0-0000-7000-8000-0000000000d1";
 const BUDGET_YEAR = "0194f0a0-0000-7000-8000-0000000000d2";
 const GOAL_ID = "0194f0a0-0000-7000-8000-0000000000e1";
+const FX_RATE_ID = "0194f0a0-0000-7000-8000-0000000000e2";
 const WRITTEN_ID = "0194f0a0-0000-7000-8000-0000000000f1";
 
 const MIRROR_STAMP = "2026-12-01T08:00:00.000Z";
@@ -124,6 +125,21 @@ function goalRow(overrides: Row = {}): Row {
     currency: "EUR",
     target_date: "2027-06-01",
     account_id: ACCOUNT_ID,
+    version: 1,
+    created_at: MIRROR_STAMP,
+    updated_at: MIRROR_STAMP,
+    deleted_at: null,
+    ...overrides,
+  };
+}
+
+function fxRateRow(overrides: Row = {}): Row {
+  return {
+    id: FX_RATE_ID,
+    from_currency: "USD",
+    to_currency: "EUR",
+    rate_date: "2026-12-01",
+    rate_micros: 900_000,
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -1038,16 +1054,244 @@ describe("local profile routing", () => {
           remaining_minor: 1_500,
           percent: 50,
           alert: "ok",
+          converted_transactions: 0,
+          excluded_transactions: 1,
+          applied_rates: [],
         },
       ],
       excluded_transactions: 1,
       note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because v1 has no FX conversion.",
+      converted_transactions: 0,
+      applied_rates: [],
     });
 
     const status = await api.budgetStatus("2026-12");
     expect(status).toHaveLength(1);
     expect(status[0].spent_minor).toBe(1_500);
     expect(status[0].alert).toBe("ok");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("reads FX rates from the mirror and queues create, update and delete locally", async () => {
+    const invoke = installBridge({
+      rows: {
+        fx_rate: [
+          fxRateRow({
+            id: "0194f0a0-0000-7000-8000-0000000000e3",
+            rate_date: "2026-12-02",
+            rate_micros: 950_000,
+            created_at: "2026-12-02T08:00:00.000Z",
+          }),
+          fxRateRow(),
+        ],
+      },
+      profile: { mode: "local" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.fxRates()).resolves.toEqual([
+      {
+        id: FX_RATE_ID,
+        from_currency: "USD",
+        to_currency: "EUR",
+        rate_date: "2026-12-01",
+        rate_micros: 900_000,
+        version: 1,
+        created_at: MIRROR_STAMP,
+        updated_at: MIRROR_STAMP,
+      },
+      {
+        id: "0194f0a0-0000-7000-8000-0000000000e3",
+        from_currency: "USD",
+        to_currency: "EUR",
+        rate_date: "2026-12-02",
+        rate_micros: 950_000,
+        version: 1,
+        created_at: "2026-12-02T08:00:00.000Z",
+        updated_at: MIRROR_STAMP,
+      },
+    ]);
+
+    const created = await api.createFxRate({
+      from_currency: "EUR",
+      to_currency: "GBP",
+      rate_date: "2026-12-03",
+      rate_micros: 1_250_000,
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "fx_rate",
+      payload: {
+        from_currency: "EUR",
+        to_currency: "GBP",
+        rate_date: "2026-12-03",
+        rate_micros: 1_250_000,
+      },
+    });
+    expect(created).toEqual({
+      id: WRITTEN_ID,
+      from_currency: "EUR",
+      to_currency: "GBP",
+      rate_date: "2026-12-03",
+      rate_micros: 1_250_000,
+      version: 1,
+      created_at: MIRROR_STAMP,
+      updated_at: MIRROR_STAMP,
+    });
+
+    const updated = await api.updateFxRate(FX_RATE_ID, { rate_micros: 925_000 });
+    expect(callOf(invoke, "local_update")?.[1]).toEqual({
+      entity: "fx_rate",
+      entityId: FX_RATE_ID,
+      payload: { rate_micros: 925_000 },
+    });
+    expect(updated.rate_micros).toBe(925_000);
+    expect(updated.version).toBe(2);
+
+    await expect(api.deleteFxRate(FX_RATE_ID)).resolves.toBeUndefined();
+    expect(callOf(invoke, "local_delete")?.[1]).toEqual({
+      entity: "fx_rate",
+      entityId: FX_RATE_ID,
+    });
+
+    await expect(
+      offlineRequest("/v1/fx-rates", {
+        method: "POST",
+        body: {
+          from_currency: "USD",
+          to_currency: "EUR",
+          rate_date: "2026-12-01",
+          rate_micros: 900_000,
+          extra: true,
+        },
+      }),
+    ).rejects.toThrow('The offline writer does not support the "extra" field for fx rates.');
+    await expect(offlineRequest("/v1/fx-rates?month=2026-12", {})).rejects.toThrow(
+      'The offline reader does not support the "month" filter.',
+    );
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("converts local reports and budget status with mirrored FX rates", async () => {
+    installBridge({
+      rows: {
+        fx_rate: [
+          fxRateRow(),
+          fxRateRow({
+            id: "0194f0a0-0000-7000-8000-0000000000e4",
+            from_currency: "EUR",
+            to_currency: "GBP",
+            rate_date: "2026-12-01",
+            rate_micros: 1_250_000,
+          }),
+        ],
+        category: [categoryRow(CATEGORY_FOOD, "Groceries", "expense")],
+        transaction: [
+          transactionRow({
+            id: TX_OLD,
+            date: "2026-12-02",
+            amount_minor: -1_000,
+            currency: "USD",
+            category_id: CATEGORY_FOOD,
+          }),
+          transactionRow({
+            id: TX_SAME_DAY,
+            date: "2026-12-03",
+            amount_minor: -2_000,
+            currency: "GBP",
+            category_id: CATEGORY_FOOD,
+          }),
+          transactionRow({
+            id: TX_RECENT,
+            date: "2026-12-04",
+            amount_minor: -500,
+            currency: "JPY",
+            category_id: CATEGORY_FOOD,
+          }),
+          transactionRow({
+            id: "0194f0a0-0000-7000-8000-0000000000a9",
+            date: "2026-12-05",
+            amount_minor: -1_500,
+            currency: "EUR",
+            category_id: CATEGORY_FOOD,
+          }),
+        ],
+        budget: [budgetRow({ amount_minor: 5_000, category_id: CATEGORY_FOOD })],
+      },
+      profile: { mode: "local", base_currency: "EUR" },
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    const expectedBudget = {
+      budget_id: BUDGET_MONTH,
+      category_id: CATEGORY_FOOD,
+      category_name: "Groceries",
+      currency: "EUR",
+      period: "month",
+      window_start: "2026-12-01",
+      window_end: "2027-01-01",
+      amount_minor: 5_000,
+      spent_minor: 4_000,
+      remaining_minor: 1_000,
+      percent: 80,
+      alert: "warning",
+      converted_transactions: 2,
+      excluded_transactions: 1,
+      applied_rates: [
+        {
+          from_currency: "EUR",
+          to_currency: "GBP",
+          rate_date: "2026-12-01",
+          rate_micros: 1_250_000,
+          reciprocal: true,
+        },
+        {
+          from_currency: "USD",
+          to_currency: "EUR",
+          rate_date: "2026-12-01",
+          rate_micros: 900_000,
+          reciprocal: false,
+        },
+      ],
+    };
+
+    const report = await api.monthlyReport("2026-12");
+    expect(report).toEqual({
+      month: "2026-12",
+      currency: "EUR",
+      income_minor: 0,
+      expenses_minor: 4_000,
+      net_minor: -4_000,
+      top_categories: [
+        { category_id: CATEGORY_FOOD, name: "Groceries", amount_minor: 4_000 },
+      ],
+      top_counterparties: [{ counterparty: "Mercadona", amount_minor: 4_000 }],
+      subscriptions: { count: 0, monthly_minor: 0 },
+      budget_variance: [expectedBudget],
+      excluded_transactions: 1,
+      note: "Converted 2 transactions to EUR using FX rates; 1 transactions in other currencies are excluded because no FX rate applies.",
+      converted_transactions: 2,
+      applied_rates: [
+        {
+          from_currency: "EUR",
+          to_currency: "GBP",
+          rate_date: "2026-12-01",
+          rate_micros: 1_250_000,
+          reciprocal: true,
+        },
+        {
+          from_currency: "USD",
+          to_currency: "EUR",
+          rate_date: "2026-12-01",
+          rate_micros: 900_000,
+          reciprocal: false,
+        },
+      ],
+    });
+
+    const status = await api.budgetStatus("2026-12");
+    expect(status).toEqual([expectedBudget]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

@@ -2,38 +2,49 @@
  * Local calculations for a device-only ledger.
  *
  * These functions mirror the server rules in
- * `apps/fin-api/src/fin_api/services/reports.py` and
- * `apps/fin-api/src/fin_api/services/budgets.py` exactly, over the same API
+ * `apps/fin-api/src/fin_api/services/reports.py`,
+ * `apps/fin-api/src/fin_api/services/budgets.py` and
+ * `apps/fin-api/src/fin_api/services/fx.py` exactly, over the same API
  * shapes the server serializes, so a local profile sees the numbers a server
  * profile would see for the same rows. They are pure: the caller reads the
  * native mirror and passes the rows in.
  *
- * The v1 currency rule holds here too: a report covers exactly one currency
- * and never converts, and the report counts the transactions it excluded.
+ * Foreign-currency rows convert at their own date with the latest rate on or
+ * before that date: direct pair first, then the reciprocal of the reverse
+ * pair. Every conversion uses integer micros and rounds half away from zero
+ * without floating point. Rows with no resolvable rate stay excluded and are
+ * counted, like the server.
  */
 
 import type {
   Account,
   AccountBalance,
+  AppliedFxRate,
   Budget,
   BudgetAlert,
   BudgetStatus,
   Category,
+  FxRate,
   MonthlyReport,
-  ReportCategoryTotal,
-  ReportCounterpartyTotal,
   Subscription,
   Transaction,
 } from "./types";
 
 /** The live rows the local reader projects from the native mirror. */
 export interface LocalLedgerRows {
+  fxRates: readonly FxRate[];
   accounts: readonly Account[];
   categories: readonly Category[];
   transactions: readonly Transaction[];
   subscriptions: readonly Subscription[];
   budgets: readonly Budget[];
 }
+
+/** 1 from_currency = rate_micros / RATE_SCALE to_currency. */
+export const RATE_SCALE = 1_000_000;
+
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+const MIN_SAFE = BigInt(Number.MIN_SAFE_INTEGER);
 
 /** The top lists the report keeps, exactly like the server. */
 const TOP_LIMIT = 5;
@@ -43,6 +54,186 @@ const ACTIVE_SUBSCRIPTION_STATUSES = new Set(["detected", "confirmed"]);
 const MONTH_KEY = /^(\d{4})-(\d{2})$/;
 const MIN_YEAR = 1900;
 const MAX_YEAR = 2100;
+
+/** Divide integers and round halves away from zero, without floats. */
+export function divideHalfAway(numerator: bigint, denominator: bigint): bigint {
+  if (denominator <= 0n) {
+    throw new RangeError("denominator must be positive");
+  }
+  if (numerator >= 0n) {
+    return (numerator + denominator / 2n) / denominator;
+  }
+  return -((-numerator + denominator / 2n) / denominator);
+}
+
+/**
+ * Convert minor units using an integer micros rate.
+ *
+ * Direct: amount_minor * rate_micros / RATE_SCALE.
+ * Reciprocal: amount_minor * RATE_SCALE / rate_micros.
+ * Both round half away from zero with integer arithmetic only.
+ */
+export function convertMinor(
+  amountMinor: number,
+  rateMicros: number,
+  reciprocal = false,
+): number {
+  if (!Number.isSafeInteger(amountMinor)) {
+    throw new RangeError("amount must be an integer number of minor units");
+  }
+  if (!Number.isSafeInteger(rateMicros) || rateMicros <= 0) {
+    throw new RangeError("rate_micros must be positive");
+  }
+  const amount = BigInt(amountMinor);
+  const rate = BigInt(rateMicros);
+  const result = reciprocal
+    ? divideHalfAway(amount * BigInt(RATE_SCALE), rate)
+    : divideHalfAway(amount * rate, BigInt(RATE_SCALE));
+  if (result > MAX_SAFE || result < MIN_SAFE) {
+    throw new RangeError("converted amount is too large");
+  }
+  return Number(result);
+}
+
+interface RateQuote {
+  rate_date: string;
+  rate_micros: number;
+}
+
+function pairKey(fromCurrency: string, toCurrency: string): string {
+  return `${fromCurrency}\u0000${toCurrency}`;
+}
+
+/** Resolve the latest effective rate for direct and reciprocal pairs. */
+export class LocalFxResolver {
+  private readonly quotes = new Map<string, RateQuote[]>();
+
+  constructor(rates: readonly FxRate[]) {
+    for (const rate of rates) {
+      const key = pairKey(rate.from_currency, rate.to_currency);
+      const list = this.quotes.get(key) ?? [];
+      list.push({ rate_date: rate.rate_date, rate_micros: rate.rate_micros });
+      this.quotes.set(key, list);
+    }
+    for (const list of this.quotes.values()) {
+      list.sort((left, right) => compareText(left.rate_date, right.rate_date));
+    }
+  }
+
+  /** The rate effective on onDate: direct pair first, then reciprocal. */
+  resolve(fromCurrency: string, toCurrency: string, onDate: string): AppliedFxRate | null {
+    if (fromCurrency === toCurrency) {
+      return {
+        from_currency: fromCurrency,
+        to_currency: toCurrency,
+        rate_date: onDate,
+        rate_micros: RATE_SCALE,
+        reciprocal: false,
+      };
+    }
+    const direct = this.latest(pairKey(fromCurrency, toCurrency), onDate);
+    if (direct !== null) {
+      return {
+        from_currency: fromCurrency,
+        to_currency: toCurrency,
+        rate_date: direct.rate_date,
+        rate_micros: direct.rate_micros,
+        reciprocal: false,
+      };
+    }
+    const reverse = this.latest(pairKey(toCurrency, fromCurrency), onDate);
+    if (reverse !== null) {
+      return {
+        from_currency: toCurrency,
+        to_currency: fromCurrency,
+        rate_date: reverse.rate_date,
+        rate_micros: reverse.rate_micros,
+        reciprocal: true,
+      };
+    }
+    return null;
+  }
+
+  /** Convert an amount and return the applied rate, or null when unavailable. */
+  convert(
+    amountMinor: number,
+    fromCurrency: string,
+    toCurrency: string,
+    onDate: string,
+  ): { amount_minor: number; rate: AppliedFxRate } | null {
+    const rate = this.resolve(fromCurrency, toCurrency, onDate);
+    if (rate === null) {
+      return null;
+    }
+    return {
+      amount_minor: convertMinor(amountMinor, rate.rate_micros, rate.reciprocal),
+      rate,
+    };
+  }
+
+  private latest(pair: string, onDate: string): RateQuote | null {
+    const quotes = this.quotes.get(pair);
+    if (!quotes || quotes.length === 0) {
+      return null;
+    }
+    let low = 0;
+    let high = quotes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (quotes[middle].rate_date <= onDate) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    return low === 0 ? null : quotes[low - 1];
+  }
+}
+
+function appliedRateKey(rate: AppliedFxRate): string {
+  return [
+    rate.from_currency,
+    rate.to_currency,
+    rate.rate_date,
+    rate.reciprocal ? "1" : "0",
+  ].join("\u0000");
+}
+
+/** Accumulate conversion counts and deduplicated applied rates. */
+class ConversionTracker {
+  converted = 0;
+  excluded = 0;
+  private readonly rates = new Map<string, AppliedFxRate>();
+
+  recordConversion(rate: AppliedFxRate): void {
+    this.converted += 1;
+    this.recordRate(rate);
+  }
+
+  recordExcluded(): void {
+    this.excluded += 1;
+  }
+
+  recordRate(rate: AppliedFxRate): void {
+    const key = appliedRateKey(rate);
+    if (!this.rates.has(key)) {
+      this.rates.set(key, rate);
+    }
+  }
+
+  appliedRates(): AppliedFxRate[] {
+    return [...this.rates.values()].sort(compareAppliedRates);
+  }
+}
+
+function compareAppliedRates(left: AppliedFxRate, right: AppliedFxRate): number {
+  return (
+    compareText(left.from_currency, right.from_currency) ||
+    compareText(left.to_currency, right.to_currency) ||
+    compareText(left.rate_date, right.rate_date) ||
+    Number(left.reciprocal) - Number(right.reciprocal)
+  );
+}
 
 /** True when `value` is a month the API would accept. */
 export function isReportMonth(value: string): boolean {
@@ -95,7 +286,9 @@ export function localAccountBalances(
  *
  * The window comes from the budget period and the requested month; spent is
  * the sum of the expense transactions in the budget currency inside the window,
- * restricted to the category subtree when the budget names a category.
+ * restricted to the category subtree when the budget names a category. Foreign
+ * expenses convert at their transaction date when a rate applies; rows with no
+ * resolvable rate are counted as excluded and do not change spent.
  */
 export function localBudgetStatus(
   ledger: LocalLedgerRows,
@@ -109,6 +302,7 @@ export function localBudgetStatus(
     siblings.push(row.id);
     children.set(row.parent_id, siblings);
   }
+  const resolver = new LocalFxResolver(ledger.fxRates);
 
   return [...ledger.budgets]
     .filter((budget) => period == null || budget.period === period)
@@ -117,11 +311,9 @@ export function localBudgetStatus(
       const [windowStart, windowEnd] = periodBounds(budget.period, month);
       const subtree =
         budget.category_id === null ? null : categorySubtree(budget.category_id, children);
+      const tracker = new ConversionTracker();
       let spent = 0;
       for (const transaction of ledger.transactions) {
-        if (transaction.currency !== budget.currency) {
-          continue;
-        }
         if (transaction.amount_minor >= 0) {
           continue;
         }
@@ -134,7 +326,22 @@ export function localBudgetStatus(
         ) {
           continue;
         }
-        spent += -transaction.amount_minor;
+        if (transaction.currency === budget.currency) {
+          spent += -transaction.amount_minor;
+          continue;
+        }
+        const result = resolver.convert(
+          transaction.amount_minor,
+          transaction.currency,
+          budget.currency,
+          transaction.date,
+        );
+        if (result === null) {
+          tracker.recordExcluded();
+          continue;
+        }
+        tracker.recordConversion(result.rate);
+        spent += -result.amount_minor;
       }
       const remaining = budget.amount_minor - spent;
       const percent =
@@ -155,6 +362,9 @@ export function localBudgetStatus(
         remaining_minor: remaining,
         percent,
         alert,
+        converted_transactions: tracker.converted,
+        excluded_transactions: tracker.excluded,
+        applied_rates: tracker.appliedRates(),
       };
     });
 }
@@ -162,10 +372,11 @@ export function localBudgetStatus(
 /**
  * The monthly report for one currency, mirroring `services/reports.py`.
  *
- * Income sums positive amounts, expenses sum the absolute negative amounts and
- * the tops count only expenses. Subscriptions with a `detected` or `confirmed`
- * status are normalized to a monthly figure. The note and the excluded count
- * state the v1 rule: no FX conversion.
+ * Native rows count as they are; foreign rows convert at their transaction date
+ * (subscriptions at the first day of the month). Income sums positive amounts,
+ * expenses sum the absolute negative amounts and the tops count only expenses.
+ * The note and metadata state how many rows converted, how many stayed
+ * excluded and which rates applied.
  */
 export function localMonthlyReport(
   ledger: LocalLedgerRows,
@@ -173,71 +384,91 @@ export function localMonthlyReport(
   currency: string,
 ): MonthlyReport {
   const [start, end] = monthBounds(month);
+  const resolver = new LocalFxResolver(ledger.fxRates);
+  const tracker = new ConversionTracker();
   const inMonth = ledger.transactions.filter(
     (transaction) => transaction.date >= start && transaction.date < end,
   );
-  const inCurrency = inMonth.filter((transaction) => transaction.currency === currency);
+  const categories = new Map(ledger.categories.map((row) => [row.id, row]));
 
   let income = 0;
   let expenses = 0;
-  for (const transaction of inCurrency) {
-    if (transaction.amount_minor > 0) {
-      income += transaction.amount_minor;
-    } else if (transaction.amount_minor < 0) {
-      expenses += -transaction.amount_minor;
-    }
+  const categoryTotals = new Map<string | null, number>();
+  const counterpartyTotals = new Map<string, number>();
+
+  function recordExpense(transaction: Transaction, amount: number): void {
+    categoryTotals.set(
+      transaction.category_id,
+      (categoryTotals.get(transaction.category_id) ?? 0) + amount,
+    );
+    const label =
+      transaction.counterparty === null || transaction.counterparty === ""
+        ? "Unknown"
+        : transaction.counterparty;
+    counterpartyTotals.set(label, (counterpartyTotals.get(label) ?? 0) + amount);
   }
 
-  const categories = new Map(ledger.categories.map((row) => [row.id, row]));
-  const subscriptions = ledger.subscriptions.filter(
-    (row) => row.currency === currency && ACTIVE_SUBSCRIPTION_STATUSES.has(row.status),
-  );
-
-  return {
-    month,
-    currency,
-    income_minor: income,
-    expenses_minor: expenses,
-    net_minor: income - expenses,
-    top_categories: topCategories(inCurrency, categories),
-    top_counterparties: topCounterparties(inCurrency),
-    subscriptions: {
-      count: subscriptions.length,
-      monthly_minor: subscriptions.reduce(
-        (total, row) => total + normalizedMonthlyMinor(row),
-        0,
-      ),
-    },
-    budget_variance: localBudgetStatus(ledger, month).filter(
-      (status) => status.currency === currency,
-    ),
-    excluded_transactions: inMonth.filter(
-      (transaction) => transaction.currency !== currency,
-    ).length,
-    note: `Only ${currency} transactions are included; ${
-      inMonth.filter((transaction) => transaction.currency !== currency).length
-    } transactions in other currencies are excluded because v1 has no FX conversion.`,
-  };
-}
-
-function topCategories(
-  transactions: readonly Transaction[],
-  categories: ReadonlyMap<string, Category>,
-): ReportCategoryTotal[] {
-  const totals = new Map<string | null, number>();
-  for (const transaction of transactions) {
-    if (transaction.amount_minor >= 0) {
+  for (const transaction of inMonth) {
+    if (transaction.currency === currency) {
+      if (transaction.amount_minor > 0) {
+        income += transaction.amount_minor;
+      } else if (transaction.amount_minor < 0) {
+        expenses += -transaction.amount_minor;
+        recordExpense(transaction, -transaction.amount_minor);
+      }
       continue;
     }
-    totals.set(
-      transaction.category_id,
-      (totals.get(transaction.category_id) ?? 0) + -transaction.amount_minor,
+    const result = resolver.convert(
+      transaction.amount_minor,
+      transaction.currency,
+      currency,
+      transaction.date,
     );
+    if (result === null) {
+      tracker.recordExcluded();
+      continue;
+    }
+    tracker.recordConversion(result.rate);
+    const converted = result.amount_minor;
+    if (converted > 0) {
+      income += converted;
+    } else if (converted < 0) {
+      expenses += -converted;
+      recordExpense(transaction, -converted);
+    }
   }
-  return [...totals.entries()]
+
+  let subscriptionCount = 0;
+  let subscriptionMonthly = 0;
+  for (const subscription of ledger.subscriptions) {
+    if (!ACTIVE_SUBSCRIPTION_STATUSES.has(subscription.status)) {
+      continue;
+    }
+    let amount = subscription.amount_minor;
+    if (subscription.currency !== currency) {
+      const result = resolver.convert(
+        subscription.amount_minor,
+        subscription.currency,
+        currency,
+        start,
+      );
+      if (result === null) {
+        continue;
+      }
+      amount = result.amount_minor;
+      tracker.recordRate(result.rate);
+    }
+    subscriptionCount += 1;
+    subscriptionMonthly += normalizedMonthlyMinor(amount, subscription.cadence);
+  }
+
+  const top_categories = [...categoryTotals.entries()]
     .map(([categoryId, amount]) => ({
       category_id: categoryId,
-      name: categoryId === null ? "Uncategorized" : (categories.get(categoryId)?.name ?? "Uncategorized"),
+      name:
+        categoryId === null
+          ? "Uncategorized"
+          : (categories.get(categoryId)?.name ?? "Uncategorized"),
       amount_minor: amount,
     }))
     .sort((left, right) => {
@@ -245,24 +476,14 @@ function topCategories(
       if (byAmount !== 0) {
         return byAmount;
       }
-      return compareText(left.name, right.name) || compareText(left.category_id ?? "", right.category_id ?? "");
+      return (
+        compareText(left.name, right.name) ||
+        compareText(left.category_id ?? "", right.category_id ?? "")
+      );
     })
     .slice(0, TOP_LIMIT);
-}
 
-function topCounterparties(transactions: readonly Transaction[]): ReportCounterpartyTotal[] {
-  const totals = new Map<string, number>();
-  for (const transaction of transactions) {
-    if (transaction.amount_minor >= 0) {
-      continue;
-    }
-    const label =
-      transaction.counterparty === null || transaction.counterparty === ""
-        ? "Unknown"
-        : transaction.counterparty;
-    totals.set(label, (totals.get(label) ?? 0) + -transaction.amount_minor);
-  }
-  return [...totals.entries()]
+  const top_counterparties = [...counterpartyTotals.entries()]
     .map(([counterparty, amount]) => ({ counterparty, amount_minor: amount }))
     .sort((left, right) => {
       const byAmount = right.amount_minor - left.amount_minor;
@@ -272,19 +493,46 @@ function topCounterparties(transactions: readonly Transaction[]): ReportCounterp
       return compareText(left.counterparty, right.counterparty);
     })
     .slice(0, TOP_LIMIT);
+
+  const appliedRates = tracker.appliedRates();
+  const note =
+    tracker.converted > 0 || appliedRates.length > 0
+      ? `Converted ${tracker.converted} transactions to ${currency} using FX rates; ${tracker.excluded} transactions in other currencies are excluded because no FX rate applies.`
+      : `Only ${currency} transactions are included; ${tracker.excluded} transactions in other currencies are excluded because v1 has no FX conversion.`;
+
+  return {
+    month,
+    currency,
+    income_minor: income,
+    expenses_minor: expenses,
+    net_minor: income - expenses,
+    top_categories,
+    top_counterparties,
+    subscriptions: {
+      count: subscriptionCount,
+      monthly_minor: subscriptionMonthly,
+    },
+    budget_variance: localBudgetStatus(ledger, month).filter(
+      (status) => status.currency === currency,
+    ),
+    excluded_transactions: tracker.excluded,
+    note,
+    converted_transactions: tracker.converted,
+    applied_rates: appliedRates,
+  };
 }
 
 /** Weekly `*52//12`, quarterly `//3`, yearly `//12`, monthly unchanged. */
-function normalizedMonthlyMinor(subscription: Subscription): number {
-  switch (subscription.cadence) {
+function normalizedMonthlyMinor(amountMinor: number, cadence: string): number {
+  switch (cadence) {
     case "weekly":
-      return Math.floor((subscription.amount_minor * 52) / 12);
+      return Math.floor((amountMinor * 52) / 12);
     case "quarterly":
-      return Math.floor(subscription.amount_minor / 3);
+      return Math.floor(amountMinor / 3);
     case "yearly":
-      return Math.floor(subscription.amount_minor / 12);
+      return Math.floor(amountMinor / 12);
     default:
-      return subscription.amount_minor;
+      return amountMinor;
   }
 }
 

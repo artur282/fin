@@ -7,10 +7,18 @@ import {
   PageHeader,
   SelectField,
   Spinner,
+  TextField,
 } from "../components/ui";
 import { describeError } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/format";
-import { formatMinor } from "../lib/money";
+import { describeAppliedRate } from "../lib/fx";
+import {
+  DEFAULT_CURRENCY,
+  formatMinor,
+  isValidCurrencyCode,
+  normalizeCurrency,
+} from "../lib/money";
 import { useForecast } from "../lib/queries";
 import { forecastChartRows, monthLabel } from "../lib/reports";
 import type { ForecastMonth } from "../lib/types";
@@ -79,8 +87,15 @@ function monthRows(months: readonly ForecastMonth[], currency: string) {
 }
 
 export function ForecastPage() {
+  const { user } = useAuth();
+  const baseCurrency = user?.base_currency ?? DEFAULT_CURRENCY;
   const [months, setMonths] = useState<number>(6);
-  const forecastQuery = useForecast(months);
+  const [currency, setCurrency] = useState(baseCurrency);
+  const normalizedCurrency = normalizeCurrency(currency);
+  const activeCurrency = isValidCurrencyCode(normalizedCurrency)
+    ? normalizedCurrency
+    : baseCurrency;
+  const forecastQuery = useForecast(months, activeCurrency);
   const forecast = forecastQuery.data;
   const errorInfo = forecastQuery.error ? describeError(forecastQuery.error) : null;
 
@@ -96,18 +111,30 @@ export function ForecastPage() {
         title="Forecast"
         description="A cashflow projection from your real history, with a lower and upper observed range."
         actions={
-          <div className="w-44">
-            <SelectField
-              label="Horizon"
-              value={String(months)}
-              onChange={(event) => setMonths(Number(event.target.value))}
-            >
-              {HORIZONS.map((horizon) => (
-                <option key={horizon} value={horizon}>
-                  {horizon} months
-                </option>
-              ))}
-            </SelectField>
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <SelectField
+                label="Horizon"
+                value={String(months)}
+                onChange={(event) => setMonths(Number(event.target.value))}
+              >
+                {HORIZONS.map((horizon) => (
+                  <option key={horizon} value={horizon}>
+                    {horizon} months
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+            <div className="w-28">
+              <TextField
+                label="Currency"
+                maxLength={3}
+                autoComplete="off"
+                spellCheck={false}
+                value={currency}
+                onChange={(event) => setCurrency(event.target.value.toUpperCase())}
+              />
+            </div>
           </div>
         }
       />
@@ -133,6 +160,26 @@ export function ForecastPage() {
               Projection only. Subscription renewals are listed for information and are not
               added to the expected totals.
             </p>
+            <div className="mt-2 space-y-1 text-xs text-slate-500">
+              <p>Converted transactions: {forecast.converted_transactions}</p>
+              <p>Excluded transactions: {forecast.excluded_transactions}</p>
+            </div>
+            {forecast.applied_rates.length > 0 ? (
+              <div className="mt-2 border-t-2 border-[#111] pt-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Applied FX rates
+                </p>
+                <ul className="mt-1 space-y-1 text-xs text-slate-700">
+                  {forecast.applied_rates.map((rate, index) => (
+                    <li
+                      key={`${rate.from_currency}-${rate.to_currency}-${rate.rate_date}-${rate.reciprocal}-${index}`}
+                    >
+                      {describeAppliedRate(rate)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </div>
 
           {insufficient ? (

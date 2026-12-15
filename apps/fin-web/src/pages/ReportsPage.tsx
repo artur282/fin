@@ -11,7 +11,9 @@ import {
   TextField,
 } from "../components/ui";
 import { describeError } from "../lib/api";
-import { formatMinor } from "../lib/money";
+import { useAuth } from "../lib/auth";
+import { describeAppliedRate } from "../lib/fx";
+import { DEFAULT_CURRENCY, formatMinor, isValidCurrencyCode, normalizeCurrency } from "../lib/money";
 import { useMonthlyReport } from "../lib/queries";
 import { currentMonthIso, monthLabel } from "../lib/reports";
 import type { BudgetAlert, BudgetStatus, MonthlyReport } from "../lib/types";
@@ -98,8 +100,15 @@ function BudgetVariance({ items }: { items: BudgetStatus[] }) {
 }
 
 export function ReportsPage() {
+  const { user } = useAuth();
+  const baseCurrency = user?.base_currency ?? DEFAULT_CURRENCY;
   const [month, setMonth] = useState(currentMonthIso());
-  const reportQuery = useMonthlyReport(month);
+  const [currency, setCurrency] = useState(baseCurrency);
+  const normalizedCurrency = normalizeCurrency(currency);
+  const activeCurrency = isValidCurrencyCode(normalizedCurrency)
+    ? normalizedCurrency
+    : baseCurrency;
+  const reportQuery = useMonthlyReport(month, activeCurrency);
   const report = reportQuery.data;
   const errorInfo = reportQuery.error ? describeError(reportQuery.error) : null;
 
@@ -107,15 +116,27 @@ export function ReportsPage() {
     <>
       <PageHeader
         title="Monthly report"
-        description="Income, expenses and budget variance computed from real transactions in one currency."
+        description="Income, expenses and budget variance computed from real transactions, converted with FX rates when a rate applies."
         actions={
-          <div className="w-44">
-            <TextField
-              label="Month"
-              type="month"
-              value={month}
-              onChange={(event) => setMonth(event.target.value || currentMonthIso())}
-            />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="w-44">
+              <TextField
+                label="Month"
+                type="month"
+                value={month}
+                onChange={(event) => setMonth(event.target.value || currentMonthIso())}
+              />
+            </div>
+            <div className="w-28">
+              <TextField
+                label="Currency"
+                maxLength={3}
+                autoComplete="off"
+                spellCheck={false}
+                value={currency}
+                onChange={(event) => setCurrency(event.target.value.toUpperCase())}
+              />
+            </div>
           </div>
         }
       />
@@ -289,9 +310,26 @@ export function ReportsPage() {
 
           <Card title="Currency note">
             <p className="text-sm text-slate-700">{report.note}</p>
-            <p className="mt-2 text-xs text-slate-500">
-              Excluded transactions: {report.excluded_transactions} in other currencies.
-            </p>
+            <div className="mt-2 space-y-1 text-xs text-slate-600">
+              <p>Converted transactions: {report.converted_transactions}</p>
+              <p>Excluded transactions: {report.excluded_transactions}</p>
+            </div>
+            {report.applied_rates.length > 0 ? (
+              <div className="mt-3 border-t-2 border-[#111] pt-2">
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                  Applied FX rates
+                </p>
+                <ul className="mt-1 space-y-1 text-xs text-slate-700">
+                  {report.applied_rates.map((rate, index) => (
+                    <li
+                      key={`${rate.from_currency}-${rate.to_currency}-${rate.rate_date}-${rate.reciprocal}-${index}`}
+                    >
+                      {describeAppliedRate(rate)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
           </Card>
         </div>
       ) : null}

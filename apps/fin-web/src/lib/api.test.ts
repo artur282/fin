@@ -198,6 +198,91 @@ describe("api client", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("calls the FX rate endpoints with the documented paths and bodies", async () => {
+    const fxRate = {
+      id: "fx-1",
+      from_currency: "USD",
+      to_currency: "EUR",
+      rate_date: "2026-12-01",
+      rate_micros: 900_000,
+      version: 1,
+      created_at: "2026-12-01T00:00:00Z",
+      updated_at: "2026-12-01T00:00:00Z",
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      const path = String(input);
+      if (path === "/v1/fx-rates" && method === "GET") {
+        return jsonResponse([fxRate]);
+      }
+      if (path === "/v1/fx-rates" && method === "POST") {
+        return jsonResponse(fxRate, 201);
+      }
+      if (path === "/v1/fx-rates/fx-1" && method === "PATCH") {
+        return jsonResponse({ ...fxRate, rate_micros: 925_000, version: 2 });
+      }
+      if (path === "/v1/fx-rates/fx-1" && method === "DELETE") {
+        return new Response(null, { status: 204 });
+      }
+      throw new Error("unexpected request " + method + " " + path);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.fxRates()).resolves.toEqual([fxRate]);
+    await expect(
+      api.createFxRate({
+        from_currency: "USD",
+        to_currency: "EUR",
+        rate_date: "2026-12-01",
+        rate_micros: 900_000,
+      }),
+    ).resolves.toEqual(fxRate);
+    await expect(api.updateFxRate("fx-1", { rate_micros: 925_000 })).resolves.toMatchObject({
+      rate_micros: 925_000,
+      version: 2,
+    });
+    await expect(api.deleteFxRate("fx-1")).resolves.toBeUndefined();
+
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/v1/fx-rates",
+      "/v1/fx-rates",
+      "/v1/fx-rates/fx-1",
+      "/v1/fx-rates/fx-1",
+    ]);
+    expect(calls.map(([, init]) => init.method ?? "GET")).toEqual([
+      "GET",
+      "POST",
+      "PATCH",
+      "DELETE",
+    ]);
+    expect(JSON.parse(String(calls[1][1].body))).toEqual({
+      from_currency: "USD",
+      to_currency: "EUR",
+      rate_date: "2026-12-01",
+      rate_micros: 900_000,
+    });
+    expect(JSON.parse(String(calls[2][1].body))).toEqual({ rate_micros: 925_000 });
+  });
+
+  it("passes the report and forecast currency query parameters", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse({}));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await api.monthlyReport("2026-12", "USD");
+    await api.monthlyReport("2026-12");
+    await api.forecast(6, "usd");
+    await api.forecast(6);
+
+    const calls = fetchMock.mock.calls as unknown as [string][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/v1/reports/monthly?month=2026-12&currency=USD",
+      "/v1/reports/monthly?month=2026-12",
+      "/v1/forecast?months=6&currency=usd",
+      "/v1/forecast?months=6",
+    ]);
+  });
+
   it("calls the AI gateway endpoints with the documented paths and bodies", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const path = String(input);

@@ -17,10 +17,13 @@ export const queryKeys = {
   budgets: ["budgets"] as const,
   budgetStatus: (month: string) => ["budgets", "status", month] as const,
   goals: ["goals"] as const,
+  fxRates: ["fx-rates"] as const,
   reports: ["reports"] as const,
-  monthlyReport: (month: string) => ["reports", "monthly", month] as const,
+  monthlyReport: (month: string, currency?: string) =>
+    ["reports", "monthly", month, currency ?? ""] as const,
   forecast: ["forecast"] as const,
-  forecastMonths: (months: number) => ["forecast", months] as const,
+  forecastMonths: (months: number, currency?: string) =>
+    ["forecast", months, currency ?? ""] as const,
   imports: ["imports"] as const,
   aiStatus: ["ai", "status"] as const,
   aiProviders: ["ai", "providers"] as const,
@@ -57,17 +60,21 @@ export function useGoals() {
   return useQuery({ queryKey: queryKeys.goals, queryFn: api.goals });
 }
 
-export function useMonthlyReport(month: string) {
+export function useFxRates() {
+  return useQuery({ queryKey: queryKeys.fxRates, queryFn: api.fxRates });
+}
+
+export function useMonthlyReport(month: string, currency?: string) {
   return useQuery({
-    queryKey: queryKeys.monthlyReport(month),
-    queryFn: () => api.monthlyReport(month),
+    queryKey: queryKeys.monthlyReport(month, currency),
+    queryFn: () => api.monthlyReport(month, currency),
   });
 }
 
-export function useForecast(months: number) {
+export function useForecast(months: number, currency?: string) {
   return useQuery({
-    queryKey: queryKeys.forecastMonths(months),
-    queryFn: () => api.forecast(months),
+    queryKey: queryKeys.forecastMonths(months, currency),
+    queryFn: () => api.forecast(months, currency),
   });
 }
 

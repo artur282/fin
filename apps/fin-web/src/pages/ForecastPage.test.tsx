@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -16,6 +16,20 @@ vi.mock("../lib/api", () => ({
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
     requestId: null,
+  }),
+}));
+
+vi.mock("../lib/auth", () => ({
+  useAuth: () => ({
+    status: "authenticated",
+    mode: "server",
+    user: {
+      id: "user-1",
+      email: "user@example.com",
+      base_currency: "EUR",
+      created_at: "2026-01-01T09:00:00Z",
+    },
+    profile: null,
   }),
 }));
 
@@ -36,6 +50,9 @@ const insufficient: ForecastResponse = {
       renewals: [],
     },
   ],
+  converted_transactions: 0,
+  excluded_transactions: 0,
+  applied_rates: [],
 };
 
 function renderPage() {
@@ -68,5 +85,38 @@ describe("ForecastPage", () => {
     expect(screen.getByText("No known renewals")).toBeTruthy();
     expect(screen.getByText("December 2026")).toBeTruthy();
     expect(screen.getAllByText("€0.00").length).toBeGreaterThanOrEqual(3);
+  });
+
+  it("uses the base currency by default and passes a selected currency to the query", async () => {
+    renderPage();
+
+    await screen.findByText("Not enough history to forecast");
+    expect(mocks.forecast).toHaveBeenCalledWith(6, "EUR");
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "usd" } });
+    await waitFor(() => expect(mocks.forecast).toHaveBeenCalledWith(6, "USD"));
+  });
+
+  it("shows conversion metadata and applied rates honestly", async () => {
+    mocks.forecast.mockResolvedValue({
+      ...insufficient,
+      converted_transactions: 2,
+      excluded_transactions: 1,
+      applied_rates: [
+        {
+          from_currency: "USD",
+          to_currency: "EUR",
+          rate_date: "2026-12-01",
+          rate_micros: 900_000,
+          reciprocal: false,
+        },
+      ],
+    });
+    renderPage();
+
+    expect(await screen.findByText("Converted transactions: 2")).toBeTruthy();
+    expect(screen.getByText("Excluded transactions: 1")).toBeTruthy();
+    expect(screen.getByText("Applied FX rates")).toBeTruthy();
+    expect(screen.getByText("USD → EUR at 0.9 on 2026-12-01")).toBeTruthy();
   });
 });

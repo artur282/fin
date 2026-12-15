@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,6 +19,21 @@ vi.mock("../lib/api", () => ({
   }),
 }));
 
+vi.mock("../lib/auth", () => ({
+  useAuth: () => ({
+    status: "authenticated",
+    mode: "server",
+    user: {
+      id: "user-1",
+      email: "user@example.com",
+      base_currency: "EUR",
+      created_at: "2026-01-01T09:00:00Z",
+    },
+    profile: null,
+  }),
+}));
+
+import { currentMonthIso } from "../lib/reports";
 import { ReportsPage } from "./ReportsPage";
 
 const report: MonthlyReport = {
@@ -48,10 +63,15 @@ const report: MonthlyReport = {
       remaining_minor: 5000,
       percent: 90,
       alert: "warning",
+      converted_transactions: 0,
+      excluded_transactions: 0,
+      applied_rates: [],
     },
   ],
   excluded_transactions: 3,
   note: "Only EUR transactions are included; FX conversion is not available.",
+  converted_transactions: 0,
+  applied_rates: [],
 };
 
 function renderPage() {
@@ -91,6 +111,52 @@ describe("ReportsPage", () => {
     ).toBeTruthy();
     expect(screen.getByText(/Excluded transactions: 3/)).toBeTruthy();
     expect(screen.getByText("2")).toBeTruthy();
+  });
+
+  it("uses the base currency by default and passes a selected currency to the query", async () => {
+    renderPage();
+
+    await screen.findByText("€3,000.00");
+    expect(mocks.monthlyReport).toHaveBeenCalledWith(currentMonthIso(), "EUR");
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "usd" } });
+    await waitFor(() =>
+      expect(mocks.monthlyReport).toHaveBeenCalledWith(currentMonthIso(), "USD"),
+    );
+  });
+
+  it("shows honest conversion counts and the applied rates summary", async () => {
+    mocks.monthlyReport.mockResolvedValue({
+      ...report,
+      converted_transactions: 2,
+      excluded_transactions: 1,
+      applied_rates: [
+        {
+          from_currency: "USD",
+          to_currency: "EUR",
+          rate_date: "2026-12-01",
+          rate_micros: 900_000,
+          reciprocal: false,
+        },
+        {
+          from_currency: "EUR",
+          to_currency: "GBP",
+          rate_date: "2026-12-01",
+          rate_micros: 1_250_000,
+          reciprocal: true,
+        },
+      ],
+      note: "Converted 2 transactions to EUR using FX rates; 1 transactions in other currencies are excluded because no FX rate applies.",
+    });
+    renderPage();
+
+    expect(await screen.findByText("Converted transactions: 2")).toBeTruthy();
+    expect(screen.getByText("Excluded transactions: 1")).toBeTruthy();
+    expect(screen.getByText("Applied FX rates")).toBeTruthy();
+    expect(screen.getByText("USD → EUR at 0.9 on 2026-12-01")).toBeTruthy();
+    expect(
+      screen.getByText("EUR → GBP at 1.25 on 2026-12-01 (reciprocal)"),
+    ).toBeTruthy();
   });
 
   it("shows an honest empty state when the month has no activity", async () => {

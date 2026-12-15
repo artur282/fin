@@ -29,6 +29,7 @@ import {
 import { queryKeys, useDevices, useMe } from "../lib/queries";
 import type { DataExport, Device } from "../lib/types";
 import { ConnectServerForm } from "../components/ConnectServerForm";
+import { FxRatesCard } from "../components/FxRatesCard";
 
 const DELETE_CONFIRMATION = "DELETE";
 
@@ -208,6 +209,8 @@ function ServerSettings() {
           )}
         </Card>
 
+        <FxRatesCard />
+
         <Card
           title="Devices"
           description="Revoking a device invalidates its refresh tokens immediately."
@@ -278,8 +281,8 @@ function ServerSettings() {
               </Button>
               <p className="mt-2 text-xs text-slate-500">
                 Downloads a JSON file with your profile, accounts, categories, transactions,
-                subscriptions, budgets and goals. It never includes passwords, tokens or
-                provider keys.
+                subscriptions, budgets, goals and FX rates. It never includes passwords,
+                tokens or provider keys.
               </p>
             </div>
             <form onSubmit={handleDelete} className="space-y-3 border-t-2 border-[#111] pt-4">
@@ -401,7 +404,7 @@ function LocalSettings() {
               >
                 <TextField
                   label="Base currency"
-                  hint="Only this currency is included in local reports. v1 has no FX conversion."
+                  hint="Used as the default report currency. Add FX rates below to convert transactions in other currencies."
                   value={currency}
                   onChange={(event) => setCurrency(event.target.value)}
                 />
@@ -415,6 +418,8 @@ function LocalSettings() {
             <Spinner label="Loading local profile" />
           )}
         </Card>
+
+        <FxRatesCard />
 
         <BackupCard />
 

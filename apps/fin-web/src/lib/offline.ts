@@ -52,6 +52,7 @@ import type {
   Account,
   Budget,
   Category,
+  FxRate,
   Goal,
   Subscription,
   Transaction,
@@ -235,6 +236,7 @@ const COLLECTIONS: Record<string, string> = {
   subscriptions: "subscription",
   budgets: "budget",
   goals: "goal",
+  "fx-rates": "fx_rate",
 };
 
 const PLURALS: Record<string, string> = {
@@ -244,6 +246,7 @@ const PLURALS: Record<string, string> = {
   subscription: "subscriptions",
   budget: "budgets",
   goal: "goals",
+  fx_rate: "fx rates",
 };
 
 /**
@@ -309,7 +312,7 @@ async function readLocalBalances(params: URLSearchParams): Promise<unknown> {
   const accounts = (await mirrorRows("account")).map(accountOut);
   const transactions = (await mirrorRows("transaction")).map(transactionOut);
   return localAccountBalances(
-    { accounts, categories: [], transactions, subscriptions: [], budgets: [] },
+    { fxRates: [], accounts, categories: [], transactions, subscriptions: [], budgets: [] },
     includeArchived,
   );
 }
@@ -335,14 +338,17 @@ async function readLocalBudgetStatus(params: URLSearchParams): Promise<unknown> 
 }
 
 async function localLedger(): Promise<LocalLedgerRows> {
-  const [accounts, categories, transactions, subscriptions, budgets] = await Promise.all([
-    mirrorRows("account"),
-    mirrorRows("category"),
-    mirrorRows("transaction"),
-    mirrorRows("subscription"),
-    mirrorRows("budget"),
-  ]);
+  const [accounts, categories, transactions, subscriptions, budgets, fxRates] =
+    await Promise.all([
+      mirrorRows("account"),
+      mirrorRows("category"),
+      mirrorRows("transaction"),
+      mirrorRows("subscription"),
+      mirrorRows("budget"),
+      mirrorRows("fx_rate"),
+    ]);
   return {
+    fxRates: fxRates.map(fxRateOut),
     accounts: accounts.map(accountOut),
     categories: categories.map(categoryOut),
     transactions: transactions.map(transactionOut),
@@ -436,7 +442,7 @@ async function readCollection(
   const entity = collectionEntity(pathname);
   if (entity === null) {
     throw new OfflineError(
-      `The offline reader does not support ${pathname}. Only the accounts, categories, transactions, subscriptions, budgets and goals lists are available.`,
+      `The offline reader does not support ${pathname}. Only the accounts, categories, transactions, subscriptions, budgets, goals and FX rates lists are available.`,
     );
   }
   switch (entity) {
@@ -452,6 +458,8 @@ async function readCollection(
       return readBudgets(params);
     case "goal":
       return readGoals(params);
+    case "fx_rate":
+      return readFxRates(params);
     default:
       throw new OfflineError(`Unsupported entity: ${entity}`);
   }
@@ -568,6 +576,12 @@ async function readGoals(params: URLSearchParams): Promise<Goal[]> {
   return sortRows(rows, "created_at", "id", "asc").map(goalOut);
 }
 
+async function readFxRates(params: URLSearchParams): Promise<FxRate[]> {
+  assertParams(params, []);
+  const rows = await mirrorRows("fx_rate");
+  return sortRows(rows, "created_at", "id", "asc").map(fxRateOut);
+}
+
 // --- writes ---------------------------------------------------------------
 
 /** The create fields each API schema accepts. */
@@ -597,6 +611,7 @@ const CREATE_FIELDS: Record<string, readonly string[]> = {
   ],
   budget: ["category_id", "period", "amount_minor", "currency", "rollover"],
   goal: ["name", "target_minor", "currency", "target_date", "account_id"],
+  fx_rate: ["from_currency", "to_currency", "rate_date", "rate_micros"],
 };
 
 /** Update schemas accept the create fields; accounts also take `archived`. */
@@ -660,7 +675,7 @@ async function writeCollection(
 
 function unsupportedWrite(method: string, pathname: string): OfflineError {
   return new OfflineError(
-    `The offline writer does not support ${method} ${pathname}. Only the six mirrored collections accept local writes.`,
+    `The offline writer does not support ${method} ${pathname}. Only the mirrored collections accept local writes.`,
   );
 }
 
@@ -802,6 +817,17 @@ const GOAL_KEYS = [
   "updated_at",
 ] as const;
 
+const FX_RATE_KEYS = [
+  "id",
+  "from_currency",
+  "to_currency",
+  "rate_date",
+  "rate_micros",
+  "version",
+  "created_at",
+  "updated_at",
+] as const;
+
 function project(row: Row, keys: readonly string[]): Row {
   const document: Row = {};
   for (const key of keys) {
@@ -824,6 +850,8 @@ function toOut(entity: string, row: Row): unknown {
       return budgetOut(row);
     case "goal":
       return goalOut(row);
+    case "fx_rate":
+      return fxRateOut(row);
     default:
       throw new OfflineError(`Unsupported entity: ${entity}`);
   }
@@ -853,6 +881,10 @@ function budgetOut(row: Row): Budget {
 function goalOut(row: Row): Goal {
   // The mirror has no balance data; the API always serializes progress_minor.
   return { ...project(row, GOAL_KEYS), progress_minor: 0 } as unknown as Goal;
+}
+
+function fxRateOut(row: Row): FxRate {
+  return project(row, FX_RATE_KEYS) as unknown as FxRate;
 }
 
 // --- query helpers --------------------------------------------------------

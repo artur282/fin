@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   exportData: vi.fn(),
   deleteAccount: vi.fn(),
   revokeDevice: vi.fn(),
+  fxRates: vi.fn(),
+  createFxRate: vi.fn(),
+  updateFxRate: vi.fn(),
+  deleteFxRate: vi.fn(),
   signOut: vi.fn(async () => undefined),
   applyProfile: vi.fn(),
   setBaseCurrency: vi.fn(),
@@ -36,6 +40,10 @@ vi.mock("../lib/api", () => ({
     exportData: mocks.exportData,
     deleteAccount: mocks.deleteAccount,
     revokeDevice: mocks.revokeDevice,
+    fxRates: mocks.fxRates,
+    createFxRate: mocks.createFxRate,
+    updateFxRate: mocks.updateFxRate,
+    deleteFxRate: mocks.deleteFxRate,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -106,6 +114,18 @@ const exportDocument: DataExport = {
   subscriptions: [],
   budgets: [],
   goals: [],
+  fx_rates: [],
+};
+
+const fxRate = {
+  id: "fx-1",
+  from_currency: "USD",
+  to_currency: "EUR",
+  rate_date: "2026-12-01",
+  rate_micros: 1_080_000,
+  version: 1,
+  created_at: "2026-12-01T09:00:00Z",
+  updated_at: "2026-12-01T09:00:00Z",
 };
 
 const createObjectURL = vi.fn((_blob: Blob) => "blob:fin-export");
@@ -147,6 +167,9 @@ describe("SettingsPage data controls", () => {
     mocks.devices.mockResolvedValue([]);
     mocks.exportData.mockResolvedValue(exportDocument);
     mocks.deleteAccount.mockResolvedValue(undefined);
+    mocks.fxRates.mockResolvedValue([]);
+    mocks.createFxRate.mockResolvedValue(undefined);
+    mocks.deleteFxRate.mockResolvedValue(undefined);
     mocks.signOut.mockResolvedValue(undefined);
     Object.defineProperty(URL, "createObjectURL", {
       configurable: true,
@@ -245,6 +268,112 @@ describe("SettingsPage data controls", () => {
   });
 });
 
+describe("SettingsPage FX rates in server mode", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.mode = "server";
+    mocks.serverSessionExpired = false;
+    mocks.credentialNotice = null;
+    mocks.me.mockResolvedValue(exportDocument.user);
+    mocks.devices.mockResolvedValue([]);
+    mocks.fxRates.mockResolvedValue([]);
+    mocks.createFxRate.mockResolvedValue(undefined);
+    mocks.deleteFxRate.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  function fillRate(from: string, to: string, rate: string, date: string) {
+    fireEvent.change(screen.getByLabelText("From currency"), { target: { value: from } });
+    fireEvent.change(screen.getByLabelText("To currency"), { target: { value: to } });
+    fireEvent.change(screen.getByLabelText("Rate"), { target: { value: rate } });
+    fireEvent.change(screen.getByLabelText("Rate date"), { target: { value: date } });
+  }
+
+  it("lists stored rates and parses a decimal rate into integer micros", async () => {
+    mocks.fxRates.mockResolvedValue([fxRate]);
+    mocks.createFxRate.mockResolvedValue({
+      ...fxRate,
+      id: "fx-2",
+      from_currency: "EUR",
+      to_currency: "GBP",
+      rate_date: "2026-12-02",
+      rate_micros: 125_000,
+    });
+    renderPage();
+
+    await screen.findByText(/USD → EUR/);
+    expect(screen.getByLabelText("From currency")).toBeTruthy();
+    expect(screen.getByLabelText("To currency")).toBeTruthy();
+    expect(screen.getByLabelText("Rate")).toBeTruthy();
+    expect(screen.getByLabelText("Rate date")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("From currency"), { target: { value: "eur" } });
+    fireEvent.change(screen.getByLabelText("To currency"), { target: { value: "gbp" } });
+    fireEvent.change(screen.getByLabelText("Rate"), { target: { value: "0.125" } });
+    fireEvent.change(screen.getByLabelText("Rate date"), {
+      target: { value: "2026-12-02" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+
+    await waitFor(() =>
+      expect(mocks.createFxRate).toHaveBeenCalledWith({
+        from_currency: "EUR",
+        to_currency: "GBP",
+        rate_date: "2026-12-02",
+        rate_micros: 125_000,
+      }),
+    );
+  });
+
+  it("rejects invalid rate input with a clear validation error and calls nothing", async () => {
+    renderPage();
+    await screen.findByText("No FX rates yet");
+
+    fillRate("USD", "EUR", "1.1234567", "2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveProperty(
+      "textContent",
+      "Rate must be a positive decimal with at most 6 decimal places",
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+
+    fillRate("USD", "USD", "1.1", "2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "From and to currencies must differ.",
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+
+    fillRate("US", "EUR", "0", "2026-12-01");
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "From currency must be a three-letter ISO-4217 code.",
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+  });
+
+  it("deletes a rate after confirmation", async () => {
+    mocks.fxRates.mockResolvedValue([fxRate]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderPage();
+
+    await screen.findByText(/USD → EUR/);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete FX rate USD/EUR 2026-12-01" }),
+    );
+
+    await waitFor(() => expect(mocks.deleteFxRate).toHaveBeenCalledWith("fx-1"));
+    confirm.mockRestore();
+  });
+});
+
 describe("SettingsPage with a server session fallback", () => {
   beforeEach(() => {
     mocks.mode = "server";
@@ -294,6 +423,12 @@ describe("SettingsPage in local mode", () => {
     mocks.previewBackup.mockReset();
     mocks.restoreBackup.mockReset();
     mocks.downloadBackup.mockReset();
+    mocks.fxRates.mockReset();
+    mocks.fxRates.mockResolvedValue([]);
+    mocks.createFxRate.mockReset();
+    mocks.createFxRate.mockResolvedValue(undefined);
+    mocks.deleteFxRate.mockReset();
+    mocks.deleteFxRate.mockResolvedValue(undefined);
   });
 
   afterEach(() => {
@@ -315,6 +450,38 @@ describe("SettingsPage in local mode", () => {
     expect(screen.queryByText("Your data")).toBeNull();
     expect(screen.queryByText("Delete all data")).toBeNull();
     expect(mocks.me).not.toHaveBeenCalled();
+  });
+
+  it("shows and edits local FX rates through the shared card", async () => {
+    mocks.fxRates.mockResolvedValue([fxRate]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderPage();
+
+    expect(screen.getByText("FX rates")).toBeTruthy();
+    await screen.findByText(/USD → EUR/);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete FX rate USD/EUR 2026-12-01" }),
+    );
+    await waitFor(() => expect(mocks.deleteFxRate).toHaveBeenCalledWith("fx-1"));
+
+    fireEvent.change(screen.getByLabelText("From currency"), { target: { value: "GBP" } });
+    fireEvent.change(screen.getByLabelText("To currency"), { target: { value: "EUR" } });
+    fireEvent.change(screen.getByLabelText("Rate"), { target: { value: "1.25" } });
+    fireEvent.change(screen.getByLabelText("Rate date"), {
+      target: { value: "2026-12-03" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+
+    await waitFor(() =>
+      expect(mocks.createFxRate).toHaveBeenCalledWith({
+        from_currency: "GBP",
+        to_currency: "EUR",
+        rate_date: "2026-12-03",
+        rate_micros: 1_250_000,
+      }),
+    );
+    confirm.mockRestore();
   });
 
   it("saves a new base currency through the native command", async () => {
@@ -632,6 +799,8 @@ describe("SettingsPage desktop server credentials", () => {
       "Server credentials could not be saved in the OS keyring; this session stays in memory until you sign out or restart.";
     mocks.me.mockResolvedValue(exportDocument.user);
     mocks.devices.mockResolvedValue([]);
+    mocks.fxRates.mockReset();
+    mocks.fxRates.mockResolvedValue([]);
   });
 
   afterEach(() => {

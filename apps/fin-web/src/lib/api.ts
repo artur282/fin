@@ -32,6 +32,9 @@ import type {
   DeleteAccountInput,
   Device,
   ForecastResponse,
+  FxRate,
+  FxRateCreateInput,
+  FxRatePatch,
   Goal,
   GoalCreateInput,
   GoalPatch,
@@ -496,6 +499,25 @@ export const api = {
 
   deleteGoal(id: string): Promise<void> {
     return request<void>(`/v1/goals/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  fxRates(): Promise<FxRate[]> {
+    return request<FxRate[]>("/v1/fx-rates");
+  },
+
+  createFxRate(input: FxRateCreateInput): Promise<FxRate> {
+    return request<FxRate>("/v1/fx-rates", { method: "POST", body: input });
+  },
+
+  updateFxRate(id: string, patch: FxRatePatch): Promise<FxRate> {
+    return request<FxRate>(`/v1/fx-rates/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: patch,
+    });
+  },
+
+  deleteFxRate(id: string): Promise<void> {
+    return request<void>(`/v1/fx-rates/${encodeURIComponent(id)}`, { method: "DELETE" });
   },
 
   monthlyReport(month: string, currency?: string): Promise<MonthlyReport> {
