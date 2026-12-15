@@ -161,7 +161,7 @@ same document.
   "kind": "fin-local-backup",
   "schema_version": 1,
   "exported_at": "2026-12-14T10:00:00Z",
-  "app_version": "0.1.3",
+  "app_version": "0.1.4",
   "profile": { "profile_id": "<uuid>", "base_currency": "EUR" },
   "accounts": [], "categories": [], "transactions": [],
   "subscriptions": [], "budgets": [], "goals": [], "fx_rates": []
