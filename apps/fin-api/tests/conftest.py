@@ -25,7 +25,7 @@ TEST_DATABASE_URL = os.environ.get(
 
 _TRUNCATE = (
     "TRUNCATE TABLE changes, imports, goals, budgets, subscriptions, ai_usage, ai_providers, "
-    "fx_rates, transactions, categories, accounts, refresh_tokens, devices, users "
+    "fx_rates, transactions, categories, accounts, auth_tokens, refresh_tokens, devices, users "
     "RESTART IDENTITY CASCADE"
 )
 
@@ -63,9 +63,11 @@ async def db(engine: AsyncEngine) -> AsyncEngine:
 
 @pytest.fixture
 def make_app(db: AsyncEngine) -> Callable[..., FastAPI]:
-    def _make(**overrides: Any) -> FastAPI:
+    def _make(*, mailer: Any = None, **overrides: Any) -> FastAPI:
         return create_app(
-            make_settings(**overrides), database=Database(TEST_DATABASE_URL, engine=db)
+            make_settings(**overrides),
+            database=Database(TEST_DATABASE_URL, engine=db),
+            mailer=mailer,
         )
 
     return _make

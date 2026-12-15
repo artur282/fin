@@ -1,7 +1,8 @@
-"""Auth and device routes: registration, login, refresh rotation and revocation."""
+"""Auth and device routes: registration, login, refresh rotation, tokens and revocation."""
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime
 from uuid import UUID
 
@@ -13,52 +14,56 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.config import Settings
+from fin_api.cookies import REFRESH_COOKIE, clear_refresh_cookie, set_refresh_cookie
 from fin_api.db import get_session
-from fin_api.deps import Principal, get_app_settings, get_current_user, get_principal
-from fin_api.models import Device, RefreshToken, User
+from fin_api.deps import (
+    Principal,
+    get_app_settings,
+    get_current_user,
+    get_mailer,
+    get_principal,
+)
+from fin_api.mailer import Mailer
+from fin_api.models import AuthToken, Device, RefreshToken, User
+from fin_api.ratelimit import rate_limit
 from fin_api.schemas import (
     AuthResponse,
     DeviceOut,
+    EmailResendRequest,
+    EmailVerifyRequest,
     LoginRequest,
+    MessageOut,
+    PasswordForgotRequest,
+    PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
     TokenPair,
     UserOut,
 )
 from fin_api.security import (
+    auth_token_expiry,
     create_access_token,
     generate_refresh_token,
+    generate_token,
     hash_password,
     hash_refresh_token,
+    hash_token,
     password_needs_rehash,
     refresh_token_expiry,
     verify_password,
 )
 
 router = APIRouter(tags=["auth"])
+logger = logging.getLogger("fin_api.auth")
 
 _INVALID_CREDENTIALS = "invalid credentials"
 _INVALID_REFRESH = "invalid refresh token"
-_REFRESH_COOKIE = "fin_refresh"
-_REFRESH_COOKIE_PATH = "/v1/auth"
-
-
-def _set_refresh_cookie(response: Response, settings: Settings, token: str) -> None:
-    """Web clients keep the refresh token in an httpOnly cookie; native clients use the body."""
-
-    response.set_cookie(
-        _REFRESH_COOKIE,
-        token,
-        max_age=settings.refresh_token_days * 86_400,
-        path=_REFRESH_COOKIE_PATH,
-        httponly=True,
-        secure=settings.environment == "production",
-        samesite="lax",
-    )
-
-
-def _clear_refresh_cookie(response: Response) -> None:
-    response.delete_cookie(_REFRESH_COOKIE, path=_REFRESH_COOKIE_PATH)
+_INVALID_TOKEN = "invalid or expired token"
+_EMAIL_NOT_VERIFIED = "email is not verified"
+_FORGOT_MESSAGE = "if the email is registered, a password reset link has been sent"
+_RESEND_MESSAGE = "if the account exists and is unverified, a verification link has been sent"
+_PURPOSE_VERIFY = "verify_email"
+_PURPOSE_RESET = "reset_password"
 
 
 def _normalize_email(value: str) -> str:
@@ -102,6 +107,21 @@ def _issue_refresh_token(
     return value
 
 
+def _issue_auth_token(session: AsyncSession, user_id: UUID, purpose: str, ttl_minutes: int) -> str:
+    """Store only the hash of an email verification or password reset token."""
+
+    value = generate_token()
+    session.add(
+        AuthToken(
+            user_id=user_id,
+            purpose=purpose,
+            token_hash=hash_token(value),
+            expires_at=auth_token_expiry(ttl_minutes),
+        )
+    )
+    return value
+
+
 async def _revoke_device(session: AsyncSession, device: Device, now: datetime) -> None:
     device.revoked_at = now
     await session.execute(
@@ -111,17 +131,74 @@ async def _revoke_device(session: AsyncSession, device: Device, now: datetime) -
     )
 
 
+def _web_link(settings: Settings, path: str, token: str) -> str:
+    return f"{settings.web_base_url.rstrip('/')}{path}?token={token}"
+
+
+def _reset_email(settings: Settings, token: str) -> tuple[str, str]:
+    link = _web_link(settings, "/reset-password", token)
+    text = (
+        "You requested a password reset for your Fin account.\n\n"
+        f"Open this link to choose a new password:\n{link}\n\n"
+        "If you did not request this, you can ignore this email."
+    )
+    return "Reset your Fin password", text
+
+
+def _verify_email(settings: Settings, token: str) -> tuple[str, str]:
+    link = _web_link(settings, "/verify-email", token)
+    text = (
+        "Confirm your email for Fin by opening this link:\n"
+        f"{link}\n\n"
+        "If you did not create an account, you can ignore this email."
+    )
+    return "Verify your Fin email", text
+
+
+async def _deliver_mail(mailer: Mailer, *, to: str, subject: str, text: str) -> None:
+    try:
+        await mailer.send(to=to, subject=subject, text=text)
+    except Exception as exc:
+        # Never include message content or tokens in logs.
+        logger.error("failed to send auth email: %s", type(exc).__name__)
+
+
+async def _consume_auth_token(
+    session: AsyncSession, raw_token: str, purpose: str, now: datetime
+) -> User:
+    result = await session.execute(
+        update(AuthToken)
+        .where(
+            AuthToken.token_hash == hash_token(raw_token),
+            AuthToken.purpose == purpose,
+            AuthToken.consumed_at.is_(None),
+            AuthToken.expires_at > now,
+        )
+        .values(consumed_at=now)
+        .returning(AuthToken.user_id)
+    )
+    user_id: UUID | None = result.scalar_one_or_none()
+    if user_id is None:
+        raise AppError(ErrorCode.INVALID_INPUT, _INVALID_TOKEN)
+    user = await session.get(User, user_id)
+    if user is None or user.deleted_at is not None:
+        raise AppError(ErrorCode.INVALID_INPUT, _INVALID_TOKEN)
+    return user
+
+
 @router.post(
     "/auth/register",
-    response_model=AuthResponse,
+    response_model=AuthResponse | UserOut,
     status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit("register"))],
 )
 async def register(
     payload: RegisterRequest,
     response: Response,
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
-) -> AuthResponse:
+    mailer: Mailer = Depends(get_mailer),
+) -> AuthResponse | UserOut:
     if settings.single_user:
         existing_users = await session.scalar(select(func.count()).select_from(User))
         if existing_users:
@@ -131,10 +208,12 @@ async def register(
     if await session.scalar(select(User.id).where(User.email == email)) is not None:
         raise AppError(ErrorCode.CONFLICT, "email is already registered", details={"email": email})
 
+    now = datetime.now(UTC)
     user = User(
         email=email,
         password_hash=hash_password(payload.password),
         base_currency=payload.base_currency,
+        email_verified_at=None if settings.email_verification_required else now,
     )
     session.add(user)
     try:
@@ -145,6 +224,15 @@ async def register(
             ErrorCode.CONFLICT, "email is already registered", details={"email": email}
         ) from exc
 
+    if settings.email_verification_required:
+        raw_token = _issue_auth_token(
+            session, user.id, _PURPOSE_VERIFY, settings.email_verification_token_minutes
+        )
+        await session.commit()
+        subject, text = _verify_email(settings, raw_token)
+        await _deliver_mail(mailer, to=user.email, subject=subject, text=text)
+        return _user_out(user)
+
     device = Device(user_id=user.id, name="Registration", platform="other")
     session.add(device)
     await session.flush()
@@ -152,7 +240,7 @@ async def register(
     refresh_token = _issue_refresh_token(session, settings, user.id, device.id)
     access_token, expires_in = create_access_token(settings, user.id, device.id)
     await session.commit()
-    _set_refresh_cookie(response, settings, refresh_token)
+    set_refresh_cookie(response, settings, refresh_token)
 
     return AuthResponse(
         user=_user_out(user),
@@ -164,7 +252,11 @@ async def register(
     )
 
 
-@router.post("/auth/login", response_model=AuthResponse)
+@router.post(
+    "/auth/login",
+    response_model=AuthResponse,
+    dependencies=[Depends(rate_limit("login"))],
+)
 async def login(
     payload: LoginRequest,
     response: Response,
@@ -176,6 +268,8 @@ async def login(
         raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_CREDENTIALS)
     if not verify_password(user.password_hash, payload.password):
         raise AppError(ErrorCode.UNAUTHORIZED, _INVALID_CREDENTIALS)
+    if settings.email_verification_required and user.email_verified_at is None:
+        raise AppError(ErrorCode.FORBIDDEN, _EMAIL_NOT_VERIFIED)
     if password_needs_rehash(user.password_hash):
         user.password_hash = hash_password(payload.password)
 
@@ -186,7 +280,7 @@ async def login(
     refresh_token = _issue_refresh_token(session, settings, user.id, device.id)
     access_token, expires_in = create_access_token(settings, user.id, device.id)
     await session.commit()
-    _set_refresh_cookie(response, settings, refresh_token)
+    set_refresh_cookie(response, settings, refresh_token)
 
     return AuthResponse(
         user=_user_out(user),
@@ -198,11 +292,15 @@ async def login(
     )
 
 
-@router.post("/auth/refresh", response_model=TokenPair)
+@router.post(
+    "/auth/refresh",
+    response_model=TokenPair,
+    dependencies=[Depends(rate_limit("refresh"))],
+)
 async def refresh(
     response: Response,
     payload: RefreshRequest | None = Body(default=None),
-    refresh_cookie: str | None = Cookie(default=None, alias=_REFRESH_COOKIE),
+    refresh_cookie: str | None = Cookie(default=None, alias=REFRESH_COOKIE),
     session: AsyncSession = Depends(get_session),
     settings: Settings = Depends(get_app_settings),
 ) -> TokenPair:
@@ -231,6 +329,8 @@ async def refresh(
         raise AppError(ErrorCode.UNAUTHORIZED, "device is revoked")
     if stored.expires_at <= now:
         raise AppError(ErrorCode.UNAUTHORIZED, "refresh token has expired")
+    if settings.email_verification_required and user.email_verified_at is None:
+        raise AppError(ErrorCode.FORBIDDEN, _EMAIL_NOT_VERIFIED)
 
     opaque = generate_refresh_token()
     replacement = RefreshToken(
@@ -246,11 +346,14 @@ async def refresh(
 
     access_token, expires_in = create_access_token(settings, stored.user_id, device.id)
     await session.commit()
-    _set_refresh_cookie(response, settings, opaque)
+    set_refresh_cookie(response, settings, opaque)
     return TokenPair(access_token=access_token, refresh_token=opaque, expires_in=expires_in)
 
 
-@router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/auth/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
 async def logout(
     response: Response,
     principal: Principal = Depends(get_principal),
@@ -261,9 +364,102 @@ async def logout(
         raise AppError(ErrorCode.UNAUTHORIZED, "device is revoked or unknown")
     await _revoke_device(session, device, datetime.now(UTC))
     await session.commit()
-    _clear_refresh_cookie(response)
+    clear_refresh_cookie(response)
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
+
+
+@router.post(
+    "/auth/password/forgot",
+    response_model=MessageOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("password_forgot"))],
+)
+async def forgot_password(
+    payload: PasswordForgotRequest,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    mailer: Mailer = Depends(get_mailer),
+) -> MessageOut:
+    email = _normalize_email(payload.email)
+    user = await session.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+    if user is not None:
+        raw_token = _issue_auth_token(
+            session, user.id, _PURPOSE_RESET, settings.password_reset_token_minutes
+        )
+        await session.commit()
+        subject, text = _reset_email(settings, raw_token)
+        await _deliver_mail(mailer, to=user.email, subject=subject, text=text)
+    return MessageOut(message=_FORGOT_MESSAGE)
+
+
+@router.post(
+    "/auth/password/reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("password_reset"))],
+)
+async def reset_password(
+    payload: PasswordResetRequest,
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    now = datetime.now(UTC)
+    user = await _consume_auth_token(session, payload.token, _PURPOSE_RESET, now)
+    user.password_hash = hash_password(payload.new_password)
+    await session.execute(
+        update(Device)
+        .where(Device.user_id == user.id, Device.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await session.execute(
+        update(RefreshToken)
+        .where(RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=now)
+    )
+    await session.commit()
+    clear_refresh_cookie(response)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
+
+
+@router.post(
+    "/auth/email/verify",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(rate_limit("email_verify"))],
+)
+async def verify_email(
+    payload: EmailVerifyRequest,
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    now = datetime.now(UTC)
+    user = await _consume_auth_token(session, payload.token, _PURPOSE_VERIFY, now)
+    user.email_verified_at = now
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/auth/email/resend",
+    response_model=MessageOut,
+    status_code=status.HTTP_202_ACCEPTED,
+    dependencies=[Depends(rate_limit("email_resend"))],
+)
+async def resend_verification(
+    payload: EmailResendRequest,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+    mailer: Mailer = Depends(get_mailer),
+) -> MessageOut:
+    email = _normalize_email(payload.email)
+    user = await session.scalar(select(User).where(User.email == email, User.deleted_at.is_(None)))
+    if user is not None and user.email_verified_at is None:
+        raw_token = _issue_auth_token(
+            session, user.id, _PURPOSE_VERIFY, settings.email_verification_token_minutes
+        )
+        await session.commit()
+        subject, text = _verify_email(settings, raw_token)
+        await _deliver_mail(mailer, to=user.email, subject=subject, text=text)
+    return MessageOut(message=_RESEND_MESSAGE)
 
 
 @router.get("/me", response_model=UserOut)

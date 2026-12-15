@@ -9,6 +9,7 @@ from py_core.errors import AppError, ErrorCode
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fin_api.cookies import clear_refresh_cookie
 from fin_api.db import get_session
 from fin_api.deps import get_current_user
 from fin_api.entities import (
@@ -112,6 +113,7 @@ async def export_data(
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_me(
     payload: DeleteMeRequest,
+    response: Response,
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> Response:
@@ -123,4 +125,6 @@ async def delete_me(
         raise AppError(ErrorCode.INVALID_INPUT, _REJECTED_DELETE)
     await session.delete(user)
     await session.commit()
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    clear_refresh_cookie(response)
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response

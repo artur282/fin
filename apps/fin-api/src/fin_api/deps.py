@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.config import Settings
 from fin_api.db import get_session
+from fin_api.mailer import Mailer
 from fin_api.models import Device, User
 from fin_api.security import decode_access_token
 
@@ -27,6 +28,11 @@ class Principal:
 def get_app_settings(request: Request) -> Settings:
     settings: Settings = request.app.state.settings
     return settings
+
+
+def get_mailer(request: Request) -> Mailer:
+    mailer: Mailer = request.app.state.mailer
+    return mailer
 
 
 async def get_principal(

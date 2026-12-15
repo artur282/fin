@@ -14,6 +14,8 @@ from fin_api import __version__
 from fin_api.config import Settings, get_settings
 from fin_api.db import Database
 from fin_api.errors import install_error_handlers
+from fin_api.mailer import Mailer, build_mailer
+from fin_api.ratelimit import RateLimiter
 from fin_api.routes import (
     accounts,
     ai,
@@ -32,7 +34,11 @@ from fin_api.routes import (
 )
 
 
-def create_app(settings: Settings | None = None, database: Database | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None,
+    database: Database | None = None,
+    mailer: Mailer | None = None,
+) -> FastAPI:
     resolved = settings or get_settings()
     configure_logging(resolved.log_level)
 
@@ -51,6 +57,8 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     )
     app.state.settings = resolved
     app.state.db = database or Database(resolved.database_url)
+    app.state.mailer = mailer if mailer is not None else build_mailer(resolved)
+    app.state.rate_limiter = RateLimiter()
 
     app.add_middleware(
         CORSMiddleware,

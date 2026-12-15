@@ -2,11 +2,29 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 DEFAULT_PASSWORD = "correct horse battery staple"
+
+
+@dataclass(frozen=True)
+class SentMail:
+    to: str
+    subject: str
+    text: str
+
+
+class RecordingMailer:
+    """In-memory mail sink injected into the app in tests."""
+
+    def __init__(self) -> None:
+        self.sent: list[SentMail] = []
+
+    async def send(self, to: str, subject: str, text: str) -> None:
+        self.sent.append(SentMail(to=to, subject=subject, text=text))
 
 
 async def register(

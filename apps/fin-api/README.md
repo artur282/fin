@@ -40,6 +40,21 @@ FIN_MASTER_KEY=<base64 32 bytes>        # encrypts ai_providers.secret
 FIN_AI_MAX_COST_MICROS_PER_REQUEST=0    # 0 disables the per-request cap
 FIN_AI_DAILY_COST_CAP_MICROS=0          # 0 disables the per-user UTC daily cap
 FIN_AI_PRICING={"openai":{"gpt-4.1-mini":{"input_micros_per_million":400000,"output_micros_per_million":1600000}}}
+FIN_RATE_LIMIT_ENABLED=true                 # disabled by default when FIN_ENVIRONMENT=test
+FIN_RATE_LIMIT_WINDOW_SECONDS=60
+FIN_RATE_LIMIT_AUTH_REQUESTS=20
+FIN_RATE_LIMIT_BUCKETS={"login":10}         # optional per-route overrides
+FIN_MAILER_BACKEND=console                  # console (dev sink) or smtp
+FIN_MAIL_FROM="Fin <no-reply@example.com>"
+FIN_SMTP_HOST=smtp.example.com
+FIN_SMTP_PORT=587
+FIN_SMTP_USERNAME=
+FIN_SMTP_PASSWORD=
+FIN_SMTP_STARTTLS=true
+FIN_WEB_BASE_URL=http://localhost:5173
+FIN_EMAIL_VERIFICATION_REQUIRED=false
+FIN_EMAIL_VERIFICATION_TOKEN_MINUTES=1440
+FIN_PASSWORD_RESET_TOKEN_MINUTES=30
 ```
 
 `FIN_JWT_SECRET` is mandatory and must not use the development default in production.
@@ -71,7 +86,7 @@ cd apps/fin-api && uv run pytest -q
 ## API
 
 - `GET /health`, `GET /ready`
-- `/v1/auth/*` — register, login, refresh, logout
+- `/v1/auth/*` — register, login, refresh, logout, password forgot/reset, email verify/resend
 - `/v1/me`, `/v1/devices`
 - `/v1/accounts`, `/v1/accounts/balances`, `/v1/categories`, `/v1/transactions`
 - `/v1/subscriptions` (list, detect, patch, delete), `/v1/budgets` (+ `/status`), `/v1/goals`
@@ -93,5 +108,7 @@ The OpenAPI schema is generated at `/openapi.json` when docs are enabled.
 - AI cost caps reject requests before any provider call using deterministic worst-case
   estimates and record an appended `ai_usage` ledger (user, provider, kind, tokens,
   estimated cost micros, UTC timestamp). The ledger is an estimate, not provider billing.
-- Rate limiting and the MCP server are not in this slice; the Compose stack has not been
-  deployed to a real VPS yet.
+- Rate limiting is in-memory per API process; multi-worker or multi-replica deployments
+  need a shared store or proxy-level limits. The console mailer is a development sink;
+  production email verification requires SMTP and never logs tokens or message bodies.
+- The MCP server and a real VPS deployment are still pending.

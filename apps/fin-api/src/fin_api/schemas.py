@@ -7,7 +7,15 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
+from pydantic import (
+    AliasChoices,
+    BaseModel,
+    ConfigDict,
+    EmailStr,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 AccountType = Literal["checking", "savings", "cash", "credit_card", "loan", "other"]
 CategoryKind = Literal["income", "expense", "transfer"]
@@ -76,6 +84,31 @@ class LoginRequest(APIModel):
 
 class RefreshRequest(APIModel):
     refresh_token: str | None = Field(default=None, min_length=16, max_length=512)
+
+
+class PasswordForgotRequest(APIModel):
+    email: EmailStr
+
+
+class PasswordResetRequest(APIModel):
+    token: str = Field(min_length=1, max_length=512)
+    new_password: str = Field(
+        min_length=8,
+        max_length=128,
+        validation_alias=AliasChoices("new_password", "password"),
+    )
+
+
+class EmailVerifyRequest(APIModel):
+    token: str = Field(min_length=1, max_length=512)
+
+
+class EmailResendRequest(APIModel):
+    email: EmailStr
+
+
+class MessageOut(BaseModel):
+    message: str
 
 
 class TokenPair(BaseModel):
