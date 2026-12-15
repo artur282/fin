@@ -4,8 +4,8 @@ Android client for Fin: Kotlin + Jetpack Compose with the Señal design system,
 an on-device Room ledger and WorkManager sync against the FastAPI service. It
 works with no server: first run offers **Use on this device** (a local profile
 with a seeded ledger) and **Connect to a server** (the existing API session).
-Tokens stay encrypted on the device, the seven synced entities (including FX
-rates) are mirrored locally and moves can be created, edited and deleted offline.
+Tokens and the on-device ledger stay encrypted on the device, the seven
+synced entities (including FX rates) are mirrored locally and moves can be created, edited and deleted offline.
 
 A local profile can connect to an empty server account later; the local outbox
 is uploaded before the first bootstrap. It can also export its ledger to a
@@ -22,7 +22,8 @@ goals stay read-only mirrors; see [Limits](#limits).
   - build-tools `36.0.0`
 - Gradle is provided by the wrapper (9.7.1); no system Gradle is needed.
 - Versions: AGP 9.4.0, Kotlin 2.4.20, Compose BOM 2026.09.00, Ktor 3.6.2,
-  Room 2.8.5, WorkManager 2.11.2, KSP 2.3.15. AGP 9 compiles Kotlin itself, so
+  Room 2.8.5, SQLCipher 4.21.0 (`net.zetetic:sqlcipher-android`), WorkManager
+  2.11.2, KSP 2.3.15. AGP 9 compiles Kotlin itself, so
   no `kotlin-android` plugin is applied; the KGP version is pinned on the root
   buildscript classpath and KSP compiles the Room schema.
 
@@ -32,6 +33,7 @@ goals stay read-only mirrors; see [Limits](#limits).
 cd apps/fin-android
 ./gradlew :app:assembleDebug        # APK
 ./gradlew :app:testDebugUnitTest    # JVM unit tests
+./gradlew :app:compileDebugAndroidTestKotlin  # instrumented test compile
 ```
 
 APK: `app/build/outputs/apk/debug/app-debug.apk`
@@ -239,12 +241,56 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   anyone who opens it can read the ledger; store it somewhere safe and never
   commit it.
 
+## Database encryption
+
+`fin.db` is encrypted at rest with SQLCipher (`net.zetetic:sqlcipher-android`
+4.21.0). Room schema v3, migrations 1 -> 2 and 2 -> 3, the backup format and
+sync semantics are unchanged; Room opens the file through
+`SupportOpenHelperFactory(passphraseBytes)`.
+
+- **Key custody.** A random 32-byte passphrase is generated once and stored as
+  64 lowercase hex characters only inside `EncryptedSharedPreferences`
+  (`fin_secure_db_key`; AES-256-SIV keys, AES-256-GCM values, master key
+  AES-256-GCM in the Android Keystore, the same pattern as `TokenStore`). The
+  passphrase is never logged, never stored in Room, never exported in a backup
+  and is not gated by a user passphrase or biometric. `DatabaseKeyStore`
+  serialises get-or-create, commits the write and verifies the read-back; a
+  Keystore or `EncryptedSharedPreferences` failure raises a typed
+  `DatabaseKeyException` and never falls back to plaintext.
+- **Plaintext migration.** On first open after upgrading, `FinDatabase.build`
+  loads the SQLCipher native library, resolves the key and checks the header of
+  an existing `fin.db` for the 16-byte plaintext `SQLite format 3\0` header. If
+  present, it opens the plaintext file with the raw SQLCipher `SQLiteDatabase`
+  (empty password), `ATTACH`es `fin.db.encrypted.tmp` with the same passphrase
+  as `KEY`, runs `SELECT sqlcipher_export('encrypted')`, detaches and closes,
+  verifies the temp copy opens with the passphrase and passes
+  `PRAGMA cipher_integrity_check`, deletes stale `-wal`/`-shm` sidecars and
+  atomically replaces `fin.db`. A failure removes only the temp file and leaves
+  the original database intact; it raises a typed
+  `DatabaseEncryptionException.MigrationFailed`.
+- **Key-loss recovery.** There is no recovery key. If the Keystore-wrapped key
+  is lost or unreadable (app data cleared, Keystore reset or invalidated, a
+  device restore without the key), or an encrypted `fin.db` exists with no
+  stored key (`DatabaseKeyException.Missing`), the ledger cannot be decrypted
+  and no new key is generated over it. The only recovery is clearing app data
+  and starting a fresh local ledger, or restoring a backup exported earlier;
+  export a backup before changing devices. A wrong key is reported as
+  `DatabaseEncryptionException.WrongKey`.
+- **Instrumented test pending.** JVM tests cover key generation, hex format,
+  persistence, typed failures and plaintext-header detection. The plaintext ->
+  encrypted migration instrumented test lives in
+  `app/src/androidTest/.../DatabaseEncryptionMigrationTest.kt` and compiles, but
+  has not been run on a device or emulator in this environment.
+
 ## Limits
 
-- **Room is not encrypted.** Tokens stay in `EncryptedSharedPreferences`; the
-  ledger relies on the device sandbox (assumption A2 of the milestone). Clearing
-  the app data removes `fin.db` with the outbox. Backups are encrypted only
-  when exported with a passphrase.
+- **Encrypted database, no user secret.** `fin.db` is SQLCipher-encrypted with a
+  random key wrapped by the Android Keystore in `EncryptedSharedPreferences`;
+  there is no user passphrase or biometric gate, so anyone with an unlocked
+  device and the app's Keystore access can read the ledger. Clearing app data
+  removes the key and `fin.db` (and the outbox) and makes the old ledger
+  unrecoverable; see [Database encryption](#database-encryption). Backups are
+  encrypted only when exported with a passphrase.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
 - **Read-only mirrors.** Only transactions, accounts and FX rates are editable on
@@ -261,9 +307,12 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
 - No biometric re-authentication and no app-level PIN.
 - Runtime install is not exercised in this environment (no emulator/device); the
   debug APK and the full JVM test suite are the verification.
-- `androidx.security:security-crypto` is deprecated upstream. The store is
-  isolated behind `data/auth/TokenStore.kt`; migrating it to a Keystore-backed
-  DataStore is a contained follow-up.
+- `androidx.security:security-crypto` is deprecated upstream. Both stores are
+  isolated behind `data/auth/TokenStore.kt` and `data/db/DatabaseKeyStore.kt`;
+  migrating them to a Keystore-backed DataStore is a contained follow-up.
+- The SQLCipher plaintext -> encrypted migration instrumented test compiles but
+  has not been executed on a device or emulator yet; the JVM suite and debug
+  APK are the verification in this environment.
 - No device or refresh-token management UI and no password reset. The connect
   flow can register the first user on an empty server.
 
@@ -288,7 +337,7 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 ## Local store
 
-`fin.db` (Room schema v3, exported to `app/schemas/`) has nine tables; the
+`fin.db` (Room schema v3, encrypted with SQLCipher, exported to `app/schemas/`) has nine tables; the
 v2 -> v3 migration creates `fx_rates` and keeps every existing row:
 
 | Table | Contents |
@@ -319,7 +368,8 @@ app/src/main/java/com/artur282/fin/
   data/local/                   local profile, seed, Room ledger, connect/upload,
                                 backup format, validator, encryption and restore
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
-  data/db/                      Room entities, DAOs, database, payload mapping
+  data/db/                      Room entities, DAOs, SQLCipher database, key store,
+                                plaintext migration, payload mapping
   data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
   domain/                       Money and BaseUrl (pure Kotlin, unit tested)
   ui/                           theme, Señal primitives, welcome/connect and one package per tab
@@ -327,6 +377,8 @@ app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)
   data/db/LocalStoreTest.kt     Robolectric Room tests
+  data/db/DatabaseKeyStoreTest.kt  random 32-byte key, hex, persistence, typed failures
+  data/db/DatabaseEncryptionTest.kt  plaintext SQLite header detection
   data/local/LocalBackupEncryptionTest.kt  portable v2 vector, salt/nonce randomness
   data/local/LocalBackupFormatTest.kt      envelope, validation matrix, encryption, 10 MiB cap
   data/local/LocalBackupRepositoryTest.kt  round-trip, encryption, atomic replace, outbox reset
@@ -335,6 +387,8 @@ app/src/test/java/com/artur282/fin/
   data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
   data/sync/SyncWorkerTest.kt   worker result mapping
   ui/accounts/AccountsViewModelTest.kt  account form, archive and sync hook
+app/src/androidTest/java/com/artur282/fin/data/db/
+  DatabaseEncryptionMigrationTest.kt  plaintext -> SQLCipher migration (device run pending)
 ```
 
 ## Sync protocol notes

@@ -6,13 +6,15 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
  * The on-device ledger, schema v3.
  *
  * Seven synced mirrors plus the outbox and the sync cursor. The database file
- * is `fin.db`; it is not encrypted (A2: the device sandbox is the boundary)
- * and it never stores tokens.
+ * is `fin.db`; it is encrypted at rest with SQLCipher using a random 32-byte
+ * passphrase wrapped by the Android Keystore (see [DatabaseKeyStore] and
+ * [DatabaseEncryption]). It never stores tokens.
  */
 @Database(
     entities = [
@@ -74,8 +76,19 @@ abstract class FinDatabase : RoomDatabase() {
         }
 
         fun build(context: Context): FinDatabase =
-            Room.databaseBuilder(context.applicationContext, FinDatabase::class.java, NAME)
+            build(context, DatabaseKeyStore(context))
+
+        /**
+         * Same production path with an injected key store, so the instrumented
+         * migration test can run with a deterministic wrapped key.
+         */
+        fun build(context: Context, keyStore: DatabaseKeyStore): FinDatabase {
+            val appContext = context.applicationContext
+            val passphraseBytes = DatabaseEncryption.prepare(appContext, keyStore)
+            return Room.databaseBuilder(appContext, FinDatabase::class.java, NAME)
+                .openHelperFactory(SupportOpenHelperFactory(passphraseBytes))
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
+        }
     }
 }
