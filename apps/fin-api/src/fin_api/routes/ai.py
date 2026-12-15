@@ -208,7 +208,7 @@ async def test_provider(
     session: AsyncSession = Depends(get_session),
 ) -> AIProviderTestOut:
     row = await _load(session, user, provider_id)
-    ok, message = await probe_provider(settings, row)
+    ok, message = await probe_provider(session, settings, row)
     row.last_error = None if ok else message[:255]
     await session.commit()
     return AIProviderTestOut(provider=row.provider, ok=ok, message=message)

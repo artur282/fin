@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from functools import lru_cache
 
-from pydantic import field_validator, model_validator
+from py_core.pricing import ModelPricing
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_JWT_SECRET = "dev-insecure-change-me"
@@ -29,6 +30,11 @@ class Settings(BaseSettings):
     # Base64-encoded 32-byte AES-256-GCM master key for per-user AI provider keys.
     # Optional: the deterministic core works without it; only AI provider storage needs it.
     master_key: str | None = None
+    # AI cost controls in integer micros. 0 or unset disables the corresponding cap.
+    ai_max_cost_micros_per_request: int = Field(default=0, ge=0)
+    ai_daily_cost_cap_micros: int = Field(default=0, ge=0)
+    # Optional per-model pricing overrides as JSON in FIN_AI_PRICING.
+    ai_pricing: dict[str, dict[str, ModelPricing]] = Field(default_factory=dict)
 
     @field_validator("base_currency")
     @classmethod

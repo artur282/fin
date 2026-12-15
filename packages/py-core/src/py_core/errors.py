@@ -19,6 +19,7 @@ class ErrorCode(StrEnum):
     RATE_LIMITED = "rate_limited"
     AI_UNAVAILABLE = "ai_unavailable"
     AI_INVALID_RESPONSE = "ai_invalid_response"
+    COST_CAP_EXCEEDED = "cost_cap_exceeded"
     MISSING_API_KEY = "missing_api_key"
     UNSUPPORTED_PROVIDER = "unsupported_provider"
     NETWORK_ERROR = "network_error"
@@ -34,6 +35,7 @@ _HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.RATE_LIMITED: 429,
     ErrorCode.AI_UNAVAILABLE: 503,
     ErrorCode.AI_INVALID_RESPONSE: 502,
+    ErrorCode.COST_CAP_EXCEEDED: 429,
     ErrorCode.MISSING_API_KEY: 503,
     ErrorCode.UNSUPPORTED_PROVIDER: 400,
     ErrorCode.NETWORK_ERROR: 502,
@@ -49,6 +51,7 @@ _EXIT_CODE: dict[ErrorCode, int] = {
     ErrorCode.RATE_LIMITED: 5,
     ErrorCode.AI_UNAVAILABLE: 3,
     ErrorCode.AI_INVALID_RESPONSE: 3,
+    ErrorCode.COST_CAP_EXCEEDED: 3,
     ErrorCode.MISSING_API_KEY: 3,
     ErrorCode.UNSUPPORTED_PROVIDER: 2,
     ErrorCode.NETWORK_ERROR: 5,

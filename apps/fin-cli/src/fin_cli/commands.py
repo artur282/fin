@@ -77,6 +77,8 @@ def _errors(ctx: typer.Context) -> Iterator[CliContext]:
     except ApiError as exc:
         # A 503 from the AI gateway means "AI unavailable", not a server fault.
         exit_code = EXIT_AI_UNAVAILABLE if exc.status == 503 else exc.exit_code
+        if exc.code == "cost_cap_exceeded":
+            exit_code = EXIT_AI_UNAVAILABLE
         _report_error(
             cli,
             exc.message,
@@ -858,6 +860,12 @@ def ask(
         if aggregate_ids:
             typer.echo("Aggregate ids: " + ", ".join(aggregate_ids))
         typer.echo(f"Provider: {data.get('provider', '')} ({data.get('model', '')})")
+        usage = data.get("usage") or {}
+        if usage:
+            typer.echo(
+                f"Usage: {usage.get('total_tokens', 0)} tokens, "
+                f"estimated cost {usage.get('estimated_cost_micros', 0)} micros"
+            )
         typer.echo(f"Context: {data.get('context_summary', '')}")
 
 

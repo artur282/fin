@@ -822,6 +822,46 @@ def test_ask_503_maps_to_exit_3() -> None:
     assert error["exit_code"] == 3
 
 
+def test_ask_human_prints_usage_and_estimated_cost() -> None:
+    response = {
+        **ASK_RESPONSE,
+        "usage": {
+            "input_tokens": 5,
+            "output_tokens": 6,
+            "total_tokens": 11,
+            "estimated_cost_micros": 123,
+        },
+    }
+    app = _app({("POST", "/v1/ai/ask"): response}, [])
+
+    result = RUNNER.invoke(app, ["ask", "How much did I spend?"])
+
+    assert result.exit_code == 0, result.output
+    assert "Usage: 11 tokens, estimated cost 123 micros" in result.output
+
+
+def test_ask_cost_cap_exceeded_maps_to_exit_3() -> None:
+    failure = httpx.Response(
+        429,
+        json={
+            "error": {
+                "code": "cost_cap_exceeded",
+                "message": "the daily AI cost cap is reached",
+            }
+        },
+    )
+
+    human = RUNNER.invoke(_app({("POST", "/v1/ai/ask"): failure}, []), ["ask", "hello"])
+    assert human.exit_code == 3, human.output
+    assert "the daily AI cost cap is reached" in human.output
+
+    machine = RUNNER.invoke(_app({("POST", "/v1/ai/ask"): failure}, []), ["--json", "ask", "hello"])
+    assert machine.exit_code == 3, machine.output
+    error = json.loads(machine.output)["error"]
+    assert error["code"] == "cost_cap_exceeded"
+    assert error["exit_code"] == 3
+
+
 def test_providers_list_table_and_json() -> None:
     human = RUNNER.invoke(
         _app({("GET", "/v1/ai/providers"): [PROVIDER]}, []), ["providers", "list"]

@@ -40,6 +40,7 @@ class ChatResponse(BaseModel):
     model: str
     text: str
     usage: Usage = Field(default_factory=Usage)
+    estimated_cost_micros: int = 0
     finish_reason: str | None = None
 
 

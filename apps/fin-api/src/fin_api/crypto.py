@@ -18,25 +18,33 @@ from fin_api.config import Settings
 _NONCE_BYTES = 12
 
 
+def decode_master_key(raw: str | None, *, env_name: str = "FIN_MASTER_KEY") -> bytes:
+    """Decode one base64 32-byte master key, naming the env var without echoing it."""
+
+    if not raw:
+        raise AppError(ErrorCode.INTERNAL_ERROR, f"{env_name} is not set")
+    try:
+        key = base64.b64decode(raw, validate=True)
+    except Exception as exc:
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR,
+            f"{env_name} must be base64-encoded 32 bytes",
+        ) from exc
+    if len(key) != 32:
+        raise AppError(
+            ErrorCode.INTERNAL_ERROR,
+            f"{env_name} must be base64-encoded 32 bytes",
+        )
+    return key
+
+
 def master_key_bytes(settings: Settings) -> bytes | None:
     """Decode FIN_MASTER_KEY, or return None when AI storage is disabled."""
 
     raw = settings.master_key
     if not raw:
         return None
-    try:
-        key = base64.b64decode(raw, validate=True)
-    except Exception as exc:
-        raise AppError(
-            ErrorCode.INTERNAL_ERROR,
-            "FIN_MASTER_KEY must be base64-encoded 32 bytes",
-        ) from exc
-    if len(key) != 32:
-        raise AppError(
-            ErrorCode.INTERNAL_ERROR,
-            "FIN_MASTER_KEY must be base64-encoded 32 bytes",
-        )
-    return key
+    return decode_master_key(raw)
 
 
 def encrypt_secret(key: bytes, plaintext: str, aad: str) -> bytes:

@@ -16,6 +16,7 @@ from py_core.ai.types import ChatRequest, ChatResponse, Message, ModelInfo
 from py_core.config import AppConfig, ProviderConfig
 from py_core.errors import AppError, ErrorCode
 from py_core.keyring import SecretStore, default_secret_store
+from py_core.pricing import estimate_cost_micros, resolve_model_pricing
 
 
 class ProviderRegistry:
@@ -95,7 +96,10 @@ class ProviderRegistry:
             max_tokens=max_tokens,
             response_schema=response_schema,
         )
-        return await selected.chat(request)
+        response = await selected.chat(request)
+        pricing = resolve_model_pricing(provider_id, selected_model, providers=self._configs)
+        response.estimated_cost_micros = estimate_cost_micros(pricing, response.usage)
+        return response
 
     async def models(self, provider: str | None = None) -> list[ModelInfo]:
         if provider:

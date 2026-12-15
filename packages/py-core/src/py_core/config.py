@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from py_core.errors import AppError, ErrorCode
+from py_core.pricing import ModelPricing, resolve_model_pricing
 
 
 class ProviderType(StrEnum):
@@ -33,6 +34,8 @@ class ProviderConfig(BaseModel):
     timeout_ms: int = Field(default=60_000, gt=0)
     max_retries: int = Field(default=2, ge=0, le=10)
     default_model: str | None = None
+    pricing: dict[str, ModelPricing] = Field(default_factory=dict)
+    default_pricing: ModelPricing = Field(default_factory=ModelPricing)
 
     @field_validator("base_url")
     @classmethod
@@ -125,6 +128,9 @@ class AppConfig(BaseModel):
         provider = self.provider(provider_id)
         return provider.default_model or self.default_model
 
+    def pricing_for(self, provider_id: str, model: str) -> ModelPricing:
+        return resolve_model_pricing(provider_id, model, providers=self.merged_providers())
+
 
 def conf_path_safe(path: Path) -> str:
     """Never echo the user's full home path in a configuration error."""
@@ -135,6 +141,12 @@ def conf_path_safe(path: Path) -> str:
 def builtin_providers() -> dict[str, ProviderConfig]:
     """A useful catalog without secrets. Every entry can be overridden by user config."""
 
+    def price(input_micros: int, output_micros: int) -> ModelPricing:
+        return ModelPricing(
+            input_micros_per_million=input_micros,
+            output_micros_per_million=output_micros,
+        )
+
     entries = [
         ProviderConfig(
             id="mock",
@@ -144,6 +156,7 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             models=["mock-1"],
             capabilities=["chat"],
             default_model="mock-1",
+            pricing={"mock-1": price(0, 0)},
         ),
         ProviderConfig(
             id="openai",
@@ -153,6 +166,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             models=["gpt-4.1-mini", "gpt-4.1"],
             capabilities=["chat", "vision", "embeddings"],
             default_model="gpt-4.1-mini",
+            pricing={
+                "gpt-4.1-mini": price(400_000, 1_600_000),
+                "gpt-4.1": price(2_000_000, 8_000_000),
+            },
         ),
         ProviderConfig(
             id="anthropic",
@@ -162,6 +179,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             models=["claude-sonnet-4-5", "claude-haiku-4-5"],
             capabilities=["chat", "vision"],
             default_model="claude-sonnet-4-5",
+            pricing={
+                "claude-sonnet-4-5": price(3_000_000, 15_000_000),
+                "claude-haiku-4-5": price(1_000_000, 5_000_000),
+            },
         ),
         ProviderConfig(
             id="gemini",
@@ -171,6 +192,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             models=["gemini-2.5-pro", "gemini-2.5-flash"],
             capabilities=["chat", "vision"],
             default_model="gemini-2.5-flash",
+            pricing={
+                "gemini-2.5-pro": price(1_250_000, 10_000_000),
+                "gemini-2.5-flash": price(300_000, 2_500_000),
+            },
         ),
         ProviderConfig(
             id="openrouter",
@@ -180,6 +205,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             models=["openai/gpt-4.1-mini", "anthropic/claude-sonnet-4-5"],
             capabilities=["chat", "vision"],
             default_model="openai/gpt-4.1-mini",
+            pricing={
+                "openai/gpt-4.1-mini": price(400_000, 1_600_000),
+                "anthropic/claude-sonnet-4-5": price(3_000_000, 15_000_000),
+            },
         ),
         ProviderConfig(
             id="groq",
@@ -188,6 +217,7 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env="GROQ_API_KEY",
             models=["llama-3.3-70b-versatile"],
             default_model="llama-3.3-70b-versatile",
+            pricing={"llama-3.3-70b-versatile": price(590_000, 790_000)},
         ),
         ProviderConfig(
             id="deepseek",
@@ -196,6 +226,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env="DEEPSEEK_API_KEY",
             models=["deepseek-chat", "deepseek-reasoner"],
             default_model="deepseek-chat",
+            pricing={
+                "deepseek-chat": price(270_000, 1_100_000),
+                "deepseek-reasoner": price(550_000, 2_190_000),
+            },
         ),
         ProviderConfig(
             id="mistral",
@@ -204,6 +238,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env="MISTRAL_API_KEY",
             models=["mistral-large-latest", "mistral-small-latest"],
             default_model="mistral-small-latest",
+            pricing={
+                "mistral-large-latest": price(2_000_000, 6_000_000),
+                "mistral-small-latest": price(100_000, 300_000),
+            },
         ),
         ProviderConfig(
             id="together",
@@ -212,6 +250,9 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env="TOGETHER_API_KEY",
             models=["meta-llama/Llama-3.3-70B-Instruct-Turbo"],
             default_model="meta-llama/Llama-3.3-70B-Instruct-Turbo",
+            pricing={
+                "meta-llama/Llama-3.3-70B-Instruct-Turbo": price(880_000, 880_000),
+            },
         ),
         ProviderConfig(
             id="opencode",
@@ -228,6 +269,10 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env=None,
             models=["llama3.2", "qwen2.5"],
             default_model="llama3.2",
+            pricing={
+                "llama3.2": price(0, 0),
+                "qwen2.5": price(0, 0),
+            },
         ),
         ProviderConfig(
             id="lmstudio",
@@ -236,6 +281,7 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             api_key_env=None,
             models=["local-model"],
             default_model="local-model",
+            pricing={"local-model": price(0, 0)},
         ),
     ]
     return {entry.id: entry for entry in entries}

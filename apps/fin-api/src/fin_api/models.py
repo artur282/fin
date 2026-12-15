@@ -350,6 +350,39 @@ class AIProvider(Base, TimestampMixin):
     )
 
 
+class AIUsage(Base):
+    """Append-only ledger of AI provider token usage and estimated cost in micros."""
+
+    __tablename__ = "ai_usage"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    provider_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("ai_providers.id", ondelete="SET NULL"), nullable=True
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    cost_micros: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+    __table_args__ = (
+        Index("ix_ai_usage_user_created", "user_id", "created_at"),
+        CheckConstraint("kind in ('ask', 'categorize', 'probe')", name="kind_valid"),
+        CheckConstraint(
+            "input_tokens >= 0 and output_tokens >= 0 and total_tokens >= 0",
+            name="tokens_non_negative",
+        ),
+        CheckConstraint("cost_micros >= 0", name="cost_non_negative"),
+    )
+
+
 class Change(Base):
     """Append-only change log that powers sync pull and idempotency."""
 

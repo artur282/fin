@@ -36,9 +36,25 @@ FIN_JWT_SECRET=<at least 32 random characters>
 FIN_SINGLE_USER=1
 FIN_BASE_CURRENCY=EUR
 FIN_CORS_ORIGINS=["http://localhost:5173"]
+FIN_MASTER_KEY=<base64 32 bytes>        # encrypts ai_providers.secret
+FIN_AI_MAX_COST_MICROS_PER_REQUEST=0    # 0 disables the per-request cap
+FIN_AI_DAILY_COST_CAP_MICROS=0          # 0 disables the per-user UTC daily cap
+FIN_AI_PRICING={"openai":{"gpt-4.1-mini":{"input_micros_per_million":400000,"output_micros_per_million":1600000}}}
 ```
 
 `FIN_JWT_SECRET` is mandatory and must not use the development default in production.
+AI cost caps and pricing are in integer micros; see [`docs/ai.md`](../../docs/ai.md).
+To rotate the master key, export the current key as `FIN_MASTER_KEY` and the new
+key as `FIN_MASTER_KEY_NEW` (or pass other variable names via `--old-env` and
+`--new-env`), then run:
+
+```bash
+uv run fin-api rotate-master-key
+```
+
+The command re-encrypts every stored provider secret in one transaction, verifies
+the round-trip before commit, and prints counts only. Keys are never accepted as
+command-line arguments or logged.
 
 ## Tests
 
@@ -74,5 +90,8 @@ The OpenAPI schema is generated at `/openapi.json` when docs are enabled.
   currency using the user's integer FX rates; rows without a resolvable rate stay excluded.
 - PDF import handles text-based tables only; scanned PDFs return a clear error because v1 has
   no OCR. Transfers between accounts and FX legs are later milestones.
-- Rate limiting, the AI gateway and MCP server are not in this slice; the Compose stack has
-  not been deployed to a real VPS yet.
+- AI cost caps reject requests before any provider call using deterministic worst-case
+  estimates and record an appended `ai_usage` ledger (user, provider, kind, tokens,
+  estimated cost micros, UTC timestamp). The ledger is an estimate, not provider billing.
+- Rate limiting and the MCP server are not in this slice; the Compose stack has not been
+  deployed to a real VPS yet.

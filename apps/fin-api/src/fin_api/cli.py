@@ -9,9 +9,11 @@ import typer
 import uvicorn
 from alembic import command
 from alembic.config import Config
+from py_core.errors import AppError
 
 from fin_api.config import Settings, get_settings
 from fin_api.seed import seed_demo_data
+from fin_api.services.key_rotation import rotate_master_key_from_env
 
 app = typer.Typer(help="Fin API commands.", no_args_is_help=True)
 
@@ -45,6 +47,32 @@ def migrate() -> None:
     settings = get_settings()
     command.upgrade(_alembic_config(settings), "head")
     typer.echo("database is up to date")
+
+
+@app.command()
+def rotate_master_key(
+    old_env: str = typer.Option(
+        "FIN_MASTER_KEY",
+        "--old-env",
+        help="Environment variable holding the current key (default FIN_MASTER_KEY).",
+    ),
+    new_env: str = typer.Option(
+        "FIN_MASTER_KEY_NEW",
+        "--new-env",
+        help="Environment variable holding the new key (default FIN_MASTER_KEY_NEW).",
+    ),
+) -> None:
+    """Re-encrypt every stored AI provider key with a new master key."""
+
+    settings = get_settings()
+    try:
+        result = asyncio.run(rotate_master_key_from_env(settings, old_env=old_env, new_env=new_env))
+    except AppError as exc:
+        typer.echo(f"Error: {exc.message}", err=True)
+        raise typer.Exit(exc.exit_code) from exc
+    typer.echo(
+        f"Rotated {result.rotated} provider secret(s); skipped {result.skipped} without a secret."
+    )
 
 
 @app.command()

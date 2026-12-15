@@ -7,6 +7,7 @@ Shared platform core for the Portfolio 2027 applications. It is a small, typed, 
 - A JSON configuration model with a built-in catalog of providers: OpenAI, Anthropic, Gemini, OpenRouter, Groq, DeepSeek, Mistral, Together, OpenCode, Ollama and LM Studio.
 - An async provider registry with lazy adapters and a deterministic mock provider.
 - OpenAI-compatible, Anthropic Messages and Gemini generateContent adapters.
+- Integer-micros model pricing metadata, deterministic cost estimates and a response `estimated_cost_micros` field. Built-in models ship with defaults and `PY_CORE_AI_PRICING` overrides them.
 - Secret-store interfaces: in-memory, environment and optional OS keyring. Keys are never written to configuration files.
 - A typed error envelope shared by the API, CLI and MCP surfaces.
 - A minimal MCP stdio server: initialize, tools/list, tools/call, ping, newline-delimited JSON-RPC and a read-only-by-default write guard.
@@ -52,6 +53,26 @@ The default path is `~/.config/py-core/config.json` (or `PY_CORE_CONFIG`). A min
     }
 
 The key is read from the OS keyring first, then from the provider's `api_key_env`. The configuration file never contains the secret. `providers test <id>` reports whether a provider is configured without printing the key.
+
+## Pricing metadata
+
+Pricing is integer micros per one million input or output tokens (no floats):
+
+    {
+      "pricing": {
+        "gpt-4.1-mini": {
+          "input_micros_per_million": 400000,
+          "output_micros_per_million": 1600000
+        }
+      }
+    }
+
+`ProviderConfig.pricing` overrides built-in values per model. For overrides without
+editing the config file, set `PY_CORE_AI_PRICING` to a JSON object keyed by provider
+and model with the same fields. Unknown provider/model pairs are zero-cost, as is
+the mock provider. `estimate_cost_micros` rounds any fraction up, and
+`estimate_request_cost_micros` gives a deterministic worst-case pre-call estimate
+from message text and `max_tokens`.
 
 ## CLI
 
@@ -107,7 +128,7 @@ Tests use an injected `httpx.MockTransport`; they never call a live provider.
 ## Limitations
 
 - Streaming is exposed as a provider interface default that yields the complete answer; real SSE streaming is a later adapter milestone.
-- The built-in model catalog is a starting point, not a live registry. Unknown models can be configured and are allowed.
+- The built-in model catalog and its pricing defaults are a starting point, not a live registry. Unknown models can be configured and are allowed; override their pricing when cost caps matter.
 - The package lives in Fin and is reused by future Python products. It will be published as a versioned package when a second product needs it.
 
 ## License

@@ -51,8 +51,10 @@ Every command accepts `--json`. The global flags are `--api-url`, `--no-ai`,
 `--provider` and `--model`.
 
 AI is optional. `fin ask` and `fin categorize` need a configured provider;
-`--no-ai` or a missing provider exits 3. Provider keys are prompted hidden when
-`--api-key` is omitted and are never printed, including with `--json`.
+`--no-ai`, a missing provider or an exceeded API cost cap exits 3. `fin ask` prints
+the token usage and estimated cost in micros returned by the API. Provider keys are
+prompted hidden when `--api-key` is omitted and are never printed, including with
+`--json`.
 
 ## Exit codes
 

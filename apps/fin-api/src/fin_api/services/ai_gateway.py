@@ -11,6 +11,7 @@ import httpx
 from py_core.ai.adapters.anthropic import AnthropicProvider
 from py_core.ai.adapters.gemini import GeminiProvider
 from py_core.ai.adapters.openai_compatible import OpenAICompatibleProvider
+from py_core.ai.pricing import ModelPricing, estimate_cost_micros, resolve_model_pricing
 from py_core.ai.provider import Provider
 from py_core.ai.types import ChatRequest, ChatResponse, Message, Role, Usage
 from py_core.config import ProviderConfig, ProviderType, builtin_providers
@@ -32,6 +33,7 @@ from fin_api.schemas import (
     AIUsageOut,
     TransactionOut,
 )
+from fin_api.services.ai_usage import enforce_cost_caps, record_usage
 from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
 from fin_api.services.reports import forecast, monthly_report
@@ -98,6 +100,11 @@ def _adapter(config: ProviderConfig, secret: str, client: httpx.AsyncClient) -> 
     if config.type == ProviderType.GEMINI:
         return GeminiProvider(config, secret, client=client)
     return OpenAICompatibleProvider(config, secret, client=client)
+
+
+def _model_pricing(settings: Settings, provider: str, model: str) -> ModelPricing:
+    overrides = settings.ai_pricing or None
+    return resolve_model_pricing(provider, model, overrides=overrides)
 
 
 def _provider_config(row: AIProvider) -> ProviderConfig:
@@ -358,10 +365,33 @@ def parse_answer(text: str) -> _AnswerPayload:
             ) from exc
 
 
-async def probe_provider(settings: Settings, row: AIProvider) -> tuple[bool, str]:
+async def probe_provider(
+    session: AsyncSession,
+    settings: Settings,
+    row: AIProvider,
+) -> tuple[bool, str]:
     """Check that a provider is reachable without exposing the key or its error body."""
 
+    messages = [Message(role=Role.USER, content="ping")]
+    pricing = _model_pricing(settings, row.provider, row.model)
+    await enforce_cost_caps(
+        session,
+        settings,
+        user_id=row.user_id,
+        provider=row.provider,
+        pricing=pricing,
+        messages=messages,
+        max_tokens=1,
+    )
     if row.provider == "mock":
+        record_usage(
+            session,
+            user_id=row.user_id,
+            row=row,
+            kind="probe",
+            usage=Usage(),
+            cost_micros=0,
+        )
         return True, "mock provider always available"
     key = master_key_bytes(settings)
     if key is None:
@@ -378,10 +408,10 @@ async def probe_provider(settings: Settings, row: AIProvider) -> tuple[bool, str
         try:
             # A minimal chat proves reachability and key validity; list_models()
             # only returns the configured catalog and never opens a connection.
-            await adapter.chat(
+            chat = await adapter.chat(
                 ChatRequest(
                     model=row.model,
-                    messages=[Message(role=Role.USER, content="ping")],
+                    messages=messages,
                     temperature=0,
                     max_tokens=1,
                 )
@@ -390,6 +420,14 @@ async def probe_provider(settings: Settings, row: AIProvider) -> tuple[bool, str
             return False, exc.message
         except httpx.RequestError:
             return False, "the AI provider is unreachable"
+    record_usage(
+        session,
+        user_id=row.user_id,
+        row=row,
+        kind="probe",
+        usage=chat.usage,
+        cost_micros=estimate_cost_micros(pricing, chat.usage),
+    )
     return True, f"{row.model} responded"
 
 
@@ -414,6 +452,17 @@ async def ask(
             ),
         ),
     ]
+    request_model = model or row.model
+    pricing = _model_pricing(settings, row.provider, request_model)
+    await enforce_cost_caps(
+        session,
+        settings,
+        user_id=user.id,
+        provider=row.provider,
+        pricing=pricing,
+        messages=messages,
+        max_tokens=900,
+    )
     if row.provider == "mock":
         payload = _AnswerPayload(
             answer=f"(mock) {question}",
@@ -443,6 +492,15 @@ async def ask(
             max_tokens=900,
         )
 
+    cost_micros = estimate_cost_micros(pricing, chat.usage)
+    record_usage(
+        session,
+        user_id=user.id,
+        row=row,
+        kind="ask",
+        usage=chat.usage,
+        cost_micros=cost_micros,
+    )
     parsed = parse_answer(chat.text)
     valid_transactions = {str(item.id): item for item in recent}
     cited_transactions = list(
@@ -480,7 +538,7 @@ async def ask(
         ],
         provider=chat.provider,
         model=chat.model,
-        usage=AIUsageOut(**chat.usage.model_dump()),
+        usage=AIUsageOut(**chat.usage.model_dump(), estimated_cost_micros=cost_micros),
         context_summary=(
             f"{len(context['accounts'])} accounts, month {context['month']['month']}, "
             f"{len(context['budgets'])} budgets, {len(context['subscriptions'])} subscriptions, "
@@ -574,7 +632,25 @@ async def _ai_suggestion(
     if not categories:
         return None
     by_id = {str(category.id): category for category in categories}
+    pricing = _model_pricing(settings, provider.provider, provider.model)
     if provider.provider == "mock":
+        await enforce_cost_caps(
+            session,
+            settings,
+            user_id=user.id,
+            provider=provider.provider,
+            pricing=pricing,
+            messages=[],
+            max_tokens=0,
+        )
+        record_usage(
+            session,
+            user_id=user.id,
+            row=provider,
+            kind="categorize",
+            usage=Usage(),
+            cost_micros=0,
+        )
         first = categories[0]
         return first.id, first.name, 50, "ai"
 
@@ -596,6 +672,15 @@ async def _ai_suggestion(
             ),
         ),
     ]
+    await enforce_cost_caps(
+        session,
+        settings,
+        user_id=user.id,
+        provider=provider.provider,
+        pricing=pricing,
+        messages=messages,
+        max_tokens=200,
+    )
     chat = await _call_provider(
         settings,
         provider,
@@ -603,6 +688,14 @@ async def _ai_suggestion(
         model=provider.model,
         response_schema=_CATEGORIZE_SCHEMA,
         max_tokens=200,
+    )
+    record_usage(
+        session,
+        user_id=user.id,
+        row=provider,
+        kind="categorize",
+        usage=chat.usage,
+        cost_micros=estimate_cost_micros(pricing, chat.usage),
     )
     try:
         parsed = _CategorizePayload.model_validate_json(chat.text)
@@ -640,6 +733,8 @@ async def categorize(
             try:
                 suggestion = await _ai_suggestion(session, settings, user, provider, transaction)
             except AppError as exc:
+                if exc.code == ErrorCode.COST_CAP_EXCEEDED:
+                    raise
                 # Categorization is a suggestion: a provider failure degrades to none.
                 provider.last_error = exc.message[:255]
                 suggestion = None
