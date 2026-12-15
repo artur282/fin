@@ -238,6 +238,7 @@ pub struct BootstrapResponse {
     pub subscriptions: Vec<Value>,
     pub budgets: Vec<Value>,
     pub goals: Vec<Value>,
+    pub fx_rates: Vec<Value>,
     pub last_seq: i64,
 }
 
@@ -250,6 +251,7 @@ impl From<BootstrapResponse> for BootstrapSnapshot {
             subscriptions: response.subscriptions,
             budgets: response.budgets,
             goals: response.goals,
+            fx_rates: response.fx_rates,
             last_seq: response.last_seq,
         }
     }

@@ -152,6 +152,7 @@ pub struct BackupCountsView {
     pub subscriptions: usize,
     pub budgets: usize,
     pub goals: usize,
+    pub fx_rates: usize,
 }
 
 impl From<BackupCounts> for BackupCountsView {
@@ -163,6 +164,7 @@ impl From<BackupCounts> for BackupCountsView {
             subscriptions: counts.subscriptions,
             budgets: counts.budgets,
             goals: counts.goals,
+            fx_rates: counts.fx_rates,
         }
     }
 }
@@ -261,7 +263,7 @@ pub enum CommandError {
     Unavailable,
     /// A store query failed.
     Store(String),
-    /// The requested entity is not one of the six synced entities.
+    /// The requested entity is not one of the seven synced entities.
     UnknownEntity(String),
     /// The entity has no active mirror row with that id.
     MissingRow { entity: String, entity_id: String },
@@ -2636,7 +2638,7 @@ mod tests {
     }
 
     #[test]
-    fn server_empty_requires_all_six_lists_to_be_empty() {
+    fn server_empty_requires_all_seven_lists_to_be_empty() {
         let dir = TempDir::new("server-empty-command");
         let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
 
@@ -2656,6 +2658,18 @@ mod tests {
         assert!(
             !state.server_empty_with(&mut api).expect("populated server"),
             "a single goal means the server already has data"
+        );
+
+        let mut api = FakeApi {
+            bootstrap: Some(BootstrapResponse {
+                fx_rates: vec![json!({ "id": "0194f0a0-0000-7000-8000-0000000000e1" })],
+                ..BootstrapResponse::default()
+            }),
+            ..FakeApi::default()
+        };
+        assert!(
+            !state.server_empty_with(&mut api).expect("populated server"),
+            "a single fx rate means the server already has data"
         );
     }
 
@@ -2970,6 +2984,7 @@ mod tests {
                     "subscriptions": 0,
                     "budgets": 1,
                     "goals": 0,
+                    "fx_rates": 0,
                 },
             }),
             "the webview contract is the snake_case field names"
@@ -3500,5 +3515,104 @@ mod tests {
             !error.to_string().contains("refresh-token-0123456789"),
             "the error must not echo the refresh token: {error}"
         );
+    }
+
+    #[test]
+    fn local_fx_rate_commands_create_update_list_and_delete_through_the_generic_commands() {
+        let dir = TempDir::new("fx-rate-commands");
+        let state = LocalState::new(LocalStore::open(dir.db()).expect("open"));
+        let entity: Entity = "fx_rate".parse().expect("fx_rate entity");
+
+        let created = state
+            .create(
+                "fx_rate",
+                json!({
+                    "from_currency": "EUR",
+                    "to_currency": "USD",
+                    "rate_date": "2026-12-01",
+                    "rate_micros": 1_085_000_i64,
+                }),
+            )
+            .expect("a valid fx_rate create must write");
+        assert_eq!(created.version, 1);
+        let row = state
+            .get("fx_rate", &created.entity_id)
+            .expect("the get command must run")
+            .expect("the created fx rate must be readable");
+        assert_eq!(row["from_currency"], json!("EUR"));
+        assert_eq!(row["to_currency"], json!("USD"));
+        assert_eq!(row["rate_date"], json!("2026-12-01"));
+        assert_eq!(row["rate_micros"], json!(1_085_000_i64));
+        let listed = state.list("fx_rate").expect("the list command must run");
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0]["id"], json!(created.entity_id));
+
+        {
+            let mut store = inspect(&dir);
+            store
+                .apply_push_result(
+                    &[fin_desktop_local::AppliedPush {
+                        mutation_id: created.mutation_id.clone(),
+                        entity_id: created.entity_id.clone(),
+                        version: 1,
+                    }],
+                    &[],
+                )
+                .expect("the create must land on the server");
+        }
+
+        let updated = state
+            .update(
+                "fx_rate",
+                &created.entity_id,
+                json!({ "rate_micros": 1_090_000_i64 }),
+            )
+            .expect("a valid fx_rate update must write");
+        assert_eq!(updated.version, 2);
+        let store = inspect(&dir);
+        let pending = store
+            .pending_for_entity(entity, &created.entity_id)
+            .expect("pending lookup")
+            .expect("the update must be queued");
+        assert_eq!(pending.op, MutationOp::Update);
+        assert_eq!(pending.base_version, 1);
+        assert_eq!(pending.payload, json!({ "rate_micros": 1_090_000_i64 }));
+
+        let invalid = state
+            .create(
+                "fx_rate",
+                json!({
+                    "from_currency": "EUR",
+                    "to_currency": "EUR",
+                    "rate_date": "2026-12-01",
+                    "rate_micros": 1_000_000_i64,
+                }),
+            )
+            .expect_err("a same-currency fx_rate must be rejected");
+        assert!(
+            matches!(invalid, CommandError::InvalidPayload(_)),
+            "unexpected error: {invalid:?}"
+        );
+        let invalid_update = state
+            .update("fx_rate", &created.entity_id, json!({ "rate_micros": 0 }))
+            .expect_err("a zero rate must be rejected");
+        assert!(
+            matches!(invalid_update, CommandError::InvalidPayload(_)),
+            "unexpected error: {invalid_update:?}"
+        );
+        assert_eq!(state.status().expect("status").pending, 1);
+
+        let deleted = state
+            .delete("fx_rate", &created.entity_id)
+            .expect("a valid fx_rate delete must write");
+        assert_eq!(deleted.version, 2);
+        assert!(state.list("fx_rate").expect("list").is_empty());
+        let store = inspect(&dir);
+        let pending = store
+            .pending_for_entity(entity, &created.entity_id)
+            .expect("pending lookup")
+            .expect("the delete must replace the update");
+        assert_eq!(pending.op, MutationOp::Delete);
+        assert_eq!(pending.base_version, 1);
     }
 }

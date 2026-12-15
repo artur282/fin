@@ -21,6 +21,8 @@ const OTHER_ACCOUNT_ID: &str = "0194f0a0-0000-7000-8000-000000000002";
 const CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000003";
 const TRANSACTION_ID: &str = "0194f0a0-0000-7000-8000-000000000004";
 const CHILD_CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000005";
+const FX_RATE_ID: &str = "0194f0a0-0000-7000-8000-000000000021";
+const OTHER_FX_RATE_ID: &str = "0194f0a0-0000-7000-8000-000000000022";
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -115,6 +117,30 @@ fn transaction_payload(account_id: &str) -> Value {
     })
 }
 
+fn fx_rate_entity() -> Entity {
+    "fx_rate"
+        .parse()
+        .expect("fx_rate must be a registered mirror entity")
+}
+
+fn fx_rate_payload_for(id: &str, version: i64, rate_micros: i64) -> Value {
+    json!({
+        "id": id,
+        "from_currency": "EUR",
+        "to_currency": "USD",
+        "rate_date": "2026-12-01",
+        "rate_micros": rate_micros,
+        "version": version,
+        "created_at": "2026-12-01T00:00:00.000Z",
+        "updated_at": "2026-12-01T00:00:00.000Z",
+        "deleted_at": null
+    })
+}
+
+fn fx_rate_payload(version: i64, rate_micros: i64) -> Value {
+    fx_rate_payload_for(FX_RATE_ID, version, rate_micros)
+}
+
 fn account_create(seq: i64, entity_id: &str, name: &str) -> RemoteChange {
     RemoteChange {
         seq,
@@ -161,6 +187,7 @@ fn opening_a_database_creates_the_versioned_mirror_schema() {
             "budgets",
             "categories",
             "conflicts",
+            "fx_rates",
             "goals",
             "outbox_mutations",
             "profile",
@@ -181,9 +208,11 @@ fn opening_a_database_creates_the_versioned_mirror_schema() {
     for expected in [
         "ix_accounts_deleted_at",
         "ix_categories_parent_id",
+        "ix_fx_rates_deleted_at",
         "ix_outbox_mutations_created",
         "ix_transactions_account_id",
         "ix_transactions_deleted_at",
+        "ux_fx_rates_pair_date",
         "ux_transactions_external_id",
     ] {
         assert!(
@@ -1898,4 +1927,842 @@ fn list_pages_read_every_row_of_a_mirror_larger_than_one_page() {
         500,
         "the default list stays a bounded page, not the whole mirror"
     );
+}
+#[test]
+fn fx_rate_is_a_registered_mirror_entity() {
+    let entity: Entity = "fx_rate"
+        .parse()
+        .expect("fx_rate must be a registered mirror entity");
+    assert_eq!(entity.as_str(), "fx_rate");
+    assert_eq!(entity.table(), "fx_rates");
+    assert_eq!(Entity::ALL.len(), 7);
+    assert_eq!(Entity::ALL.last().copied(), Some(entity));
+    assert_eq!(
+        "account"
+            .parse::<Entity>()
+            .expect("account stays registered"),
+        Entity::Account
+    );
+}
+
+#[test]
+fn migration_four_adds_fx_rates_and_rebuilds_the_entity_checks() {
+    let dir = TempDir::new("upgrade-v3");
+    let mutation_id = "0194f0a0-0000-7000-8000-0000000000b1";
+    let conflict_id = "0194f0a0-0000-7000-8000-0000000000b2";
+    let profile_id = "0194f0a0-0000-7000-8000-0000000000b3";
+    {
+        let conn = Connection::open(dir.db()).expect("the fixture must open");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                applied_at TEXT NOT NULL
+            ) STRICT;",
+        )
+        .expect("the migration ledger must exist");
+        for (index, migration) in schema::MIGRATIONS.iter().take(3).enumerate() {
+            conn.execute_batch(migration.sql)
+                .expect("the version three DDL must apply");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                rusqlite::params![
+                    i64::from(migration.version),
+                    format!("2026-12-0{}T00:00:00.000Z", index + 1)
+                ],
+            )
+            .expect("the migration row must be recorded");
+        }
+        conn.execute(
+            "INSERT INTO accounts
+                (id, name, type, currency, version, created_at, updated_at)
+             VALUES (?1, 'Everyday', 'checking', 'EUR', 2,
+                     '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z')",
+            [ACCOUNT_ID],
+        )
+        .expect("the existing account must be writable");
+        conn.execute(
+            "INSERT INTO outbox_mutations
+                (mutation_id, entity, entity_id, op, base_version, payload, created_at, updated_at)
+             VALUES (?1, 'account', ?2, 'update', 1, '{\"name\":\"Main\"}',
+                     '2026-12-02T00:00:00.000Z', '2026-12-02T00:00:00.000Z')",
+            rusqlite::params![mutation_id, ACCOUNT_ID],
+        )
+        .expect("the existing outbox row must be writable");
+        conn.execute(
+            "INSERT INTO conflicts
+                (mutation_id, entity, entity_id, op, base_version, server_version,
+                 server_payload, reason, created_at, resolved_at)
+             VALUES (?1, 'account', ?2, 'update', 1, 2, '{\"name\":\"Theirs\"}',
+                     'version_conflict', '2026-12-02T00:00:00.000Z', NULL)",
+            rusqlite::params![conflict_id, ACCOUNT_ID],
+        )
+        .expect("the existing conflict must be writable");
+        conn.execute(
+            "INSERT INTO profile (id, mode, profile_id, base_currency, created_at)
+             VALUES (1, 'local', ?1, 'EUR', '2026-12-01T00:00:00.000Z')",
+            [profile_id],
+        )
+        .expect("the existing profile must be writable");
+        conn.execute(
+            "UPDATE sync_state
+             SET last_seq = 12, bootstrapped_at = NULL, updated_at = '2026-12-02T00:00:00.000Z'
+             WHERE id = 1",
+            [],
+        )
+        .expect("the existing cursor must be writable");
+    }
+
+    let store = LocalStore::open(dir.db()).expect("the version three database must upgrade");
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        4,
+        "migration four must be applied"
+    );
+    assert_eq!(store.last_seq().expect("cursor"), 12);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
+    assert_eq!(store.pending_count().expect("pending"), 1);
+    assert_eq!(store.conflict_count().expect("conflicts"), 1);
+    let profile = store.profile().expect("profile").expect("profile");
+    assert_eq!(profile.profile_id, profile_id);
+    assert_eq!(profile.mode, ProfileMode::Local);
+    let pending = store.pending_mutations(10).expect("pending rows");
+    assert_eq!(pending[0].mutation_id, mutation_id);
+    assert_eq!(pending[0].payload, json!({ "name": "Main" }));
+    let conflicts = store.conflicts(10).expect("conflicts");
+    assert_eq!(conflicts[0].mutation_id, conflict_id);
+    assert_eq!(conflicts[0].reason, "version_conflict");
+
+    drop(store);
+    let conn = Connection::open(dir.db()).expect("inspect the upgraded database");
+    let tables: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'fx_rates'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the table query must run");
+    assert_eq!(tables, 1, "migration four must create fx_rates");
+
+    conn.execute(
+        "INSERT INTO fx_rates
+            (id, from_currency, to_currency, rate_date, rate_micros, version, created_at, updated_at)
+         VALUES (?1, 'EUR', 'USD', '2026-12-01', 1085000, 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')",
+        [FX_RATE_ID],
+    )
+    .expect("a valid fx rate must insert");
+    for (id, from, to, date, micros) in [
+        (OTHER_FX_RATE_ID, "EUR", "EUR", "2026-12-01", 1_i64),
+        (
+            "0194f0a0-0000-7000-8000-000000000023",
+            "eur",
+            "USD",
+            "2026-12-01",
+            1,
+        ),
+        (
+            "0194f0a0-0000-7000-8000-000000000024",
+            "EUR",
+            "USD",
+            "2026-2-3",
+            1,
+        ),
+        (
+            "0194f0a0-0000-7000-8000-000000000025",
+            "EUR",
+            "USD",
+            "2026-12-01",
+            0,
+        ),
+    ] {
+        let error = conn
+            .execute(
+                "INSERT INTO fx_rates
+                    (id, from_currency, to_currency, rate_date, rate_micros, version, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 1,
+                         '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')",
+                rusqlite::params![id, from, to, date, micros],
+            )
+            .expect_err("an invalid fx rate must be rejected by the table checks");
+        assert!(
+            matches!(error, rusqlite::Error::SqliteFailure(_, _)),
+            "unexpected error: {error}"
+        );
+    }
+
+    conn.execute(
+        "INSERT INTO outbox_mutations
+            (mutation_id, entity, entity_id, op, base_version, payload, created_at, updated_at)
+         VALUES (?1, 'fx_rate', ?2, 'create', 0, '{}',
+                 '2026-12-03T00:00:00.000Z', '2026-12-03T00:00:00.000Z')",
+        rusqlite::params!["0194f0a0-0000-7000-8000-0000000000b4", FX_RATE_ID],
+    )
+    .expect("the rebuilt outbox check must accept fx_rate");
+    conn.execute(
+        "INSERT INTO conflicts
+            (mutation_id, entity, entity_id, op, base_version, server_version,
+             server_payload, reason, created_at, resolved_at)
+         VALUES (?1, 'fx_rate', ?2, 'create', 0, NULL, NULL,
+                 'duplicate_fx_rate', '2026-12-03T00:00:00.000Z', NULL)",
+        rusqlite::params!["0194f0a0-0000-7000-8000-0000000000b5", FX_RATE_ID],
+    )
+    .expect("the rebuilt conflict check must accept fx_rate");
+    let unknown_outbox = conn
+        .execute(
+            "INSERT INTO outbox_mutations
+                (mutation_id, entity, entity_id, op, base_version, payload, created_at, updated_at)
+             VALUES (?1, 'invoice', ?2, 'create', 0, '{}',
+                     '2026-12-03T00:00:00.000Z', '2026-12-03T00:00:00.000Z')",
+            rusqlite::params!["0194f0a0-0000-7000-8000-0000000000b6", FX_RATE_ID],
+        )
+        .expect_err("the rebuilt outbox check must reject an unknown entity");
+    assert!(matches!(
+        unknown_outbox,
+        rusqlite::Error::SqliteFailure(_, _)
+    ));
+    let unknown_conflict = conn
+        .execute(
+            "INSERT INTO conflicts
+                (mutation_id, entity, entity_id, op, base_version,
+                 server_version, server_payload, reason, created_at, resolved_at)
+             VALUES (?1, 'invoice', ?2, 'create', 0, NULL, NULL,
+                     'unsupported', '2026-12-03T00:00:00.000Z', NULL)",
+            rusqlite::params!["0194f0a0-0000-7000-8000-0000000000b7", FX_RATE_ID],
+        )
+        .expect_err("the rebuilt conflict check must reject an unknown entity");
+    assert!(matches!(
+        unknown_conflict,
+        rusqlite::Error::SqliteFailure(_, _)
+    ));
+
+    let preserved: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM outbox_mutations WHERE mutation_id = ?1 AND entity = 'account'",
+            [mutation_id],
+            |row| row.get(0),
+        )
+        .expect("the preserved outbox query must run");
+    assert_eq!(preserved, 1, "the rebuild must preserve queued mutations");
+    let preserved_conflict: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM conflicts WHERE mutation_id = ?1 AND entity = 'account'",
+            [conflict_id],
+            |row| row.get(0),
+        )
+        .expect("the preserved conflict query must run");
+    assert_eq!(preserved_conflict, 1, "the rebuild must preserve conflicts");
+
+    let indexes: Vec<String> = conn
+        .prepare(
+            "SELECT name FROM sqlite_master
+             WHERE type = 'index' AND name IN (
+                 'ix_fx_rates_deleted_at', 'ux_fx_rates_pair_date',
+                 'ix_outbox_mutations_created', 'ix_outbox_mutations_entity_id',
+                 'ix_conflicts_pending', 'ix_conflicts_entity_id'
+             ) ORDER BY name",
+        )
+        .expect("the index query must prepare")
+        .query_map([], |row| row.get(0))
+        .expect("the index query must run")
+        .collect::<rusqlite::Result<Vec<String>>>()
+        .expect("the index names must be readable");
+    assert_eq!(
+        indexes.len(),
+        6,
+        "the rebuilt indexes must exist: {indexes:?}"
+    );
+}
+
+#[test]
+fn bootstrap_requires_and_applies_fx_rates() {
+    let missing = json!({
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "subscriptions": [],
+        "budgets": [],
+        "goals": [],
+        "last_seq": 1
+    });
+    assert!(
+        serde_json::from_value::<BootstrapResponse>(missing).is_err(),
+        "a bootstrap body without fx_rates must not decode"
+    );
+
+    let complete = json!({
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "subscriptions": [],
+        "budgets": [],
+        "goals": [],
+        "fx_rates": [fx_rate_payload(1, 1_085_000)],
+        "last_seq": 6
+    });
+    let response: BootstrapResponse =
+        serde_json::from_value(complete).expect("a complete bootstrap must decode");
+    let snapshot: BootstrapSnapshot = response.into();
+    let dir = TempDir::new("bootstrap-fx-rates");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .replace_from_bootstrap(&snapshot)
+        .expect("the bootstrap must replace the mirror");
+
+    let entity = fx_rate_entity();
+    assert_eq!(store.count_active(entity).expect("fx_rates"), 1);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the fx rate must be bootstrapped");
+    assert_eq!(row["from_currency"], json!("EUR"));
+    assert_eq!(row["to_currency"], json!("USD"));
+    assert_eq!(row["rate_date"], json!("2026-12-01"));
+    assert_eq!(row["rate_micros"], json!(1_085_000));
+    assert_eq!(row["version"], json!(1));
+    assert_eq!(store.last_seq().expect("cursor"), 6);
+}
+
+#[test]
+fn pull_applies_fx_rate_create_update_and_delete_same_version_semantics() {
+    let dir = TempDir::new("apply-fx-rate");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity = fx_rate_entity();
+
+    let created = store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 1,
+                entity,
+                entity_id: FX_RATE_ID.to_string(),
+                op: MutationOp::Create,
+                version: 1,
+                payload: fx_rate_payload(1, 1_000_000),
+            }],
+            1,
+        )
+        .expect("create");
+    assert_eq!(created.applied, 1);
+    assert_eq!(store.count_active(entity).expect("fx_rates"), 1);
+
+    let same_version = store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 2,
+                entity,
+                entity_id: FX_RATE_ID.to_string(),
+                op: MutationOp::Update,
+                version: 1,
+                payload: fx_rate_payload(1, 1_100_000),
+            }],
+            2,
+        )
+        .expect("same version update");
+    assert_eq!(same_version.applied, 1);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("row");
+    assert_eq!(
+        row["rate_micros"],
+        json!(1_100_000),
+        "an equal version is server-authoritative"
+    );
+
+    store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 3,
+                entity,
+                entity_id: FX_RATE_ID.to_string(),
+                op: MutationOp::Update,
+                version: 2,
+                payload: fx_rate_payload(2, 1_200_000),
+            }],
+            3,
+        )
+        .expect("newer update");
+    let stale = store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 4,
+                entity,
+                entity_id: FX_RATE_ID.to_string(),
+                op: MutationOp::Update,
+                version: 1,
+                payload: fx_rate_payload(1, 999_999),
+            }],
+            4,
+        )
+        .expect("stale update");
+    assert_eq!(stale.applied, 0);
+    assert_eq!(stale.skipped, 1);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("row");
+    assert_eq!(row["rate_micros"], json!(1_200_000));
+    assert_eq!(row["version"], json!(2));
+
+    let mut deleted_payload = fx_rate_payload(3, 1_200_000);
+    deleted_payload["deleted_at"] = json!("2026-12-10T00:00:00.000Z");
+    let deleted = store
+        .apply_batch(
+            &[RemoteChange {
+                seq: 5,
+                entity,
+                entity_id: FX_RATE_ID.to_string(),
+                op: MutationOp::Delete,
+                version: 3,
+                payload: deleted_payload,
+            }],
+            5,
+        )
+        .expect("delete");
+    assert_eq!(deleted.applied, 1);
+    assert_eq!(store.count_active(entity).expect("active"), 0);
+    let tombstone = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the tombstone must stay on disk");
+    assert_eq!(tombstone["deleted_at"], json!("2026-12-10T00:00:00.000Z"));
+    assert_eq!(tombstone["version"], json!(3));
+}
+
+#[test]
+fn a_push_conflict_for_fx_rate_lands_in_the_conflict_store() {
+    let dir = TempDir::new("push-conflict-fx-rate");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity = fx_rate_entity();
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("create fx rate");
+    let server_payload = fx_rate_payload(2, 1_200_000);
+    let outcome = store
+        .apply_push_result(
+            &[],
+            &[PushConflict {
+                mutation_id: created.mutation_id.clone(),
+                server_version: Some(2),
+                server_payload: Some(server_payload.clone()),
+                reason: "duplicate_fx_rate".to_string(),
+            }],
+        )
+        .expect("the fx_rate conflict must be recorded");
+    assert_eq!(
+        outcome,
+        PushOutcome {
+            applied: 0,
+            conflicts: 1
+        }
+    );
+    assert_eq!(store.pending_count().expect("pending"), 0);
+    assert_eq!(store.conflict_count().expect("conflicts"), 1);
+    let conflicts = store.conflicts(10).expect("conflict list");
+    assert_eq!(conflicts.len(), 1);
+    let conflict = &conflicts[0];
+    assert_eq!(conflict.mutation_id, created.mutation_id);
+    assert_eq!(conflict.entity, entity);
+    assert_eq!(conflict.entity_id, FX_RATE_ID);
+    assert_eq!(conflict.op, MutationOp::Create);
+    assert_eq!(conflict.base_version, 0);
+    assert_eq!(conflict.server_version, Some(2));
+    assert_eq!(conflict.server_payload, Some(server_payload));
+    assert_eq!(conflict.reason, "duplicate_fx_rate");
+    assert!(conflict.resolved_at.is_none());
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the optimistic row stays");
+    assert_eq!(row["version"], json!(1));
+}
+
+#[test]
+fn local_fx_rate_writes_validate_fields_and_queue_partial_payloads() {
+    let dir = TempDir::new("write-fx-rate");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity = fx_rate_entity();
+    let create_payload = json!({
+        "from_currency": "EUR",
+        "to_currency": "USD",
+        "rate_date": "2026-12-01",
+        "rate_micros": 1_085_000_i64
+    });
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: create_payload.clone(),
+        })
+        .expect("a valid create must write");
+    assert_eq!(created.version, 1);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the created fx rate must exist");
+    assert_eq!(row["from_currency"], json!("EUR"));
+    assert_eq!(row["to_currency"], json!("USD"));
+    assert_eq!(row["rate_date"], json!("2026-12-01"));
+    assert_eq!(row["rate_micros"], json!(1_085_000_i64));
+    assert_eq!(row["version"], json!(1));
+    assert_eq!(row["deleted_at"], Value::Null);
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the create must be queued");
+    assert_eq!(pending.op, MutationOp::Create);
+    assert_eq!(pending.base_version, 0);
+    assert_eq!(
+        pending.payload, create_payload,
+        "the create outbox carries the API fields without the mirror-managed keys"
+    );
+
+    store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: created.mutation_id.clone(),
+                entity_id: FX_RATE_ID.to_string(),
+                version: 1,
+            }],
+            &[],
+        )
+        .expect("the create must land on the server");
+    assert_eq!(store.pending_count().expect("pending"), 0);
+
+    let updated = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({ "rate_micros": 1_090_000_i64 }),
+        })
+        .expect("a partial update must write");
+    assert_eq!(updated.version, 2);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["rate_micros"], json!(1_090_000_i64));
+    assert_eq!(
+        row["from_currency"],
+        json!("EUR"),
+        "the fields a patch omits keep their value"
+    );
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the update must queue");
+    assert_eq!(pending.mutation_id, updated.mutation_id);
+    assert_eq!(pending.op, MutationOp::Update);
+    assert_eq!(pending.base_version, 1);
+    assert_eq!(
+        pending.payload,
+        json!({ "rate_micros": 1_090_000_i64 }),
+        "a partial update queues only the fields it set"
+    );
+
+    let coalesced = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({ "rate_date": "2026-12-02" }),
+        })
+        .expect("a second edit must coalesce");
+    assert_eq!(coalesced.version, 2);
+    assert_eq!(coalesced.mutation_id, updated.mutation_id);
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the coalesced update must exist");
+    assert_eq!(
+        pending.payload,
+        json!({ "rate_micros": 1_090_000_i64, "rate_date": "2026-12-02" })
+    );
+
+    store
+        .apply_push_result(
+            &[AppliedPush {
+                mutation_id: coalesced.mutation_id.clone(),
+                entity_id: FX_RATE_ID.to_string(),
+                version: 2,
+            }],
+            &[],
+        )
+        .expect("the applied server version must land");
+    let edited = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({ "from_currency": "GBP" }),
+        })
+        .expect("the next edit must write");
+    assert_eq!(edited.version, 3);
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the new update must queue");
+    assert_eq!(pending.base_version, 2);
+    assert_eq!(pending.payload, json!({ "from_currency": "GBP" }));
+
+    let deleted = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Delete,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({}),
+        })
+        .expect("a delete must write");
+    assert_eq!(deleted.version, 3);
+    assert_eq!(store.count_active(entity).expect("active"), 0);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the tombstone must stay");
+    assert!(row["deleted_at"].as_str().is_some());
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the delete must replace the update");
+    assert_eq!(pending.op, MutationOp::Delete);
+    assert_eq!(pending.base_version, 2);
+}
+
+#[test]
+fn invalid_fx_rate_payloads_are_rejected_without_touching_the_mirror_or_outbox() {
+    let dir = TempDir::new("write-fx-rate-invalid");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity = fx_rate_entity();
+
+    let invalid_creates: Vec<(&str, Value)> = vec![
+        ("missing all fields", json!({})),
+        (
+            "same currencies",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "EUR",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "lowercase code",
+            json!({
+                "from_currency": "eur",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "four letter code",
+            json!({
+                "from_currency": "EURO",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "digit in code",
+            json!({
+                "from_currency": "E1R",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "null from currency",
+            json!({
+                "from_currency": null,
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "impossible calendar date",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-02-30",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "non padded date",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-2-3",
+                "rate_micros": 1_000_000_i64
+            }),
+        ),
+        (
+            "zero rate",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 0
+            }),
+        ),
+        (
+            "negative rate",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": -5
+            }),
+        ),
+        (
+            "fractional rate",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1.5
+            }),
+        ),
+        (
+            "string rate",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": "1000000"
+            }),
+        ),
+        (
+            "rate above i64",
+            json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 9_223_372_036_854_775_808_u64
+            }),
+        ),
+    ];
+    for (label, payload) in invalid_creates {
+        let error = store
+            .apply_local_write(LocalWriteRequest {
+                entity,
+                op: MutationOp::Create,
+                entity_id: FX_RATE_ID.to_string(),
+                payload,
+            })
+            .expect_err("an invalid fx rate create must be rejected");
+        assert!(
+            matches!(error, StoreError::InvalidPayload(_)),
+            "{label}: unexpected error: {error:?}"
+        );
+        assert_eq!(
+            store.count_active(entity).expect("active"),
+            0,
+            "{label}: no row may be written"
+        );
+        assert_eq!(
+            store.pending_count().expect("pending"),
+            0,
+            "{label}: no mutation may be queued"
+        );
+    }
+
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("a valid create must write");
+    let before_pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the create stays queued");
+
+    let invalid_updates: Vec<(&str, Value)> = vec![
+        ("effective pair equals", json!({ "to_currency": "EUR" })),
+        ("lowercase update", json!({ "from_currency": "usd" })),
+        ("zero rate update", json!({ "rate_micros": 0 })),
+        ("bad date update", json!({ "rate_date": "2026-02-30" })),
+        ("null update", json!({ "from_currency": null })),
+    ];
+    for (label, payload) in invalid_updates {
+        let error = store
+            .apply_local_write(LocalWriteRequest {
+                entity,
+                op: MutationOp::Update,
+                entity_id: FX_RATE_ID.to_string(),
+                payload,
+            })
+            .expect_err("an invalid fx rate update must be rejected");
+        assert!(
+            matches!(error, StoreError::InvalidPayload(_)),
+            "{label}: unexpected error: {error:?}"
+        );
+    }
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the row must survive");
+    assert_eq!(row["from_currency"], json!("EUR"));
+    assert_eq!(row["to_currency"], json!("USD"));
+    assert_eq!(row["rate_date"], json!("2026-12-01"));
+    assert_eq!(row["rate_micros"], json!(1_085_000_i64));
+    assert_eq!(row["version"], json!(1));
+    assert_eq!(store.pending_count().expect("pending"), 1);
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the create stays queued");
+    assert_eq!(pending.mutation_id, before_pending.mutation_id);
+    assert_eq!(pending.payload, before_pending.payload);
+    assert_eq!(created.version, 1);
+
+    let valid = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({ "from_currency": "GBP" }),
+        })
+        .expect("a single side update to a distinct pair is valid");
+    assert_eq!(
+        valid.version, 1,
+        "an update over a pending create stays at the create version"
+    );
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("row");
+    assert_eq!(row["from_currency"], json!("GBP"));
+    assert_eq!(row["to_currency"], json!("USD"));
+    assert_eq!(row["version"], json!(1));
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the coalesced create stays queued");
+    assert_eq!(pending.op, MutationOp::Create);
+    assert_eq!(pending.base_version, 0);
+    assert_eq!(pending.payload["from_currency"], json!("GBP"));
+    assert_eq!(pending.payload["to_currency"], json!("USD"));
 }

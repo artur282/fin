@@ -23,6 +23,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 3,
         sql: MIGRATION_3,
     },
+    Migration {
+        version: 4,
+        sql: MIGRATION_4,
+    },
 ];
 
 const MIGRATION_1: &str = r#"
@@ -203,4 +207,93 @@ CREATE TABLE profile (
     base_currency TEXT NOT NULL CHECK (length(base_currency) = 3),
     created_at TEXT NOT NULL
 ) STRICT;
+"#;
+
+/// FX rates plus the rebuilt entity checks that accept `fx_rate`.
+///
+/// SQLite cannot alter a CHECK constraint in place, so the outbox and conflict
+/// tables are rebuilt with the widened entity list while copying every row.
+/// Their indexes are dropped with the old tables and recreated after the
+/// rename, so existing queued mutations and conflicts survive the upgrade.
+const MIGRATION_4: &str = r#"
+CREATE TABLE fx_rates (
+    id TEXT PRIMARY KEY NOT NULL,
+    from_currency TEXT NOT NULL
+        CHECK (length(from_currency) = 3
+               AND from_currency GLOB '[A-Z][A-Z][A-Z]'),
+    to_currency TEXT NOT NULL
+        CHECK (length(to_currency) = 3
+               AND to_currency GLOB '[A-Z][A-Z][A-Z]'),
+    rate_date TEXT NOT NULL
+        CHECK (length(rate_date) = 10
+               AND rate_date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'),
+    rate_micros INTEGER NOT NULL CHECK (rate_micros > 0),
+    version INTEGER NOT NULL CHECK (version >= 1),
+    created_at TEXT,
+    updated_at TEXT,
+    deleted_at TEXT,
+    CHECK (from_currency <> to_currency)
+) STRICT;
+
+CREATE INDEX ix_fx_rates_deleted_at
+    ON fx_rates(deleted_at, rate_date, id);
+CREATE UNIQUE INDEX ux_fx_rates_pair_date
+    ON fx_rates(from_currency, to_currency, rate_date)
+    WHERE deleted_at IS NULL;
+
+CREATE TABLE outbox_mutations_new (
+    mutation_id TEXT PRIMARY KEY NOT NULL,
+    entity TEXT NOT NULL
+        CHECK (entity IN ('account', 'category', 'transaction',
+                          'subscription', 'budget', 'goal', 'fx_rate')),
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('create', 'update', 'delete')),
+    base_version INTEGER NOT NULL CHECK (base_version >= 0),
+    payload TEXT NOT NULL CHECK (json_valid(payload)),
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (entity, entity_id)
+) STRICT;
+
+INSERT INTO outbox_mutations_new
+    (mutation_id, entity, entity_id, op, base_version, payload,
+     created_at, updated_at)
+SELECT mutation_id, entity, entity_id, op, base_version, payload,
+       created_at, updated_at
+FROM outbox_mutations;
+
+DROP TABLE outbox_mutations;
+ALTER TABLE outbox_mutations_new RENAME TO outbox_mutations;
+
+CREATE INDEX ix_outbox_mutations_created
+    ON outbox_mutations(created_at, mutation_id);
+CREATE INDEX ix_outbox_mutations_entity_id ON outbox_mutations(entity_id);
+
+CREATE TABLE conflicts_new (
+    mutation_id TEXT PRIMARY KEY NOT NULL,
+    entity TEXT NOT NULL
+        CHECK (entity IN ('account', 'category', 'transaction',
+                          'subscription', 'budget', 'goal', 'fx_rate')),
+    entity_id TEXT NOT NULL,
+    op TEXT NOT NULL CHECK (op IN ('create', 'update', 'delete')),
+    base_version INTEGER NOT NULL CHECK (base_version >= 0),
+    server_version INTEGER CHECK (server_version IS NULL OR server_version >= 1),
+    server_payload TEXT CHECK (server_payload IS NULL OR json_valid(server_payload)),
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+) STRICT;
+
+INSERT INTO conflicts_new
+    (mutation_id, entity, entity_id, op, base_version, server_version,
+     server_payload, reason, created_at, resolved_at)
+SELECT mutation_id, entity, entity_id, op, base_version, server_version,
+       server_payload, reason, created_at, resolved_at
+FROM conflicts;
+
+DROP TABLE conflicts;
+ALTER TABLE conflicts_new RENAME TO conflicts;
+
+CREATE INDEX ix_conflicts_pending ON conflicts(resolved_at, created_at);
+CREATE INDEX ix_conflicts_entity_id ON conflicts(entity, entity_id);
 "#;

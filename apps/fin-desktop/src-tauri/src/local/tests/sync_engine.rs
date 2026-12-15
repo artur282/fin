@@ -9,7 +9,10 @@ use std::collections::VecDeque;
 use serde_json::json;
 use uuid::Uuid;
 
-use super::{account_payload, category_payload, TempDir, ACCOUNT_ID, CATEGORY_ID};
+use super::{
+    account_payload, category_payload, fx_rate_entity, fx_rate_payload_for, TempDir, ACCOUNT_ID,
+    CATEGORY_ID,
+};
 use crate::{
     AppliedMutation, BootstrapResponse, BootstrapSnapshot, ConflictEntry, EnqueueOutcome, Entity,
     LocalStore, LocalWriteRequest, MutationOp, NewMutation, PullChange, PullResponse, PushRequest,
@@ -858,4 +861,166 @@ fn an_upload_stops_before_the_bootstrap_when_a_mutation_conflicts() {
         crate::ProfileMode::Local,
         "the local profile is untouched"
     );
+}
+#[test]
+fn fx_rate_mutations_push_and_pull_round_trip() {
+    let dir = TempDir::new("sync-fx-rate");
+    let mut store = bootstrapped_store(&dir, 0);
+    let entity = fx_rate_entity();
+    let entity_id = "0194f0a0-0000-7000-8000-0000000000c1";
+
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: entity_id.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("create fx rate");
+    let mut api = FakeApi::default();
+    api.pushes
+        .push_back(Ok(applied_response(&created.mutation_id, entity_id, 1)));
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![PullChange {
+            seq: 1,
+            entity: "fx_rate".to_string(),
+            entity_id: entity_id.to_string(),
+            op: "create".to_string(),
+            version: 1,
+            payload: fx_rate_payload_for(entity_id, 1, 1_085_000),
+            deleted_at: None,
+        }],
+        next_seq: 1,
+        has_more: false,
+    }));
+
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the create sync must finish");
+    assert_eq!(summary.pushed, 1);
+    assert_eq!(summary.pulled, 1);
+    assert_eq!(store.pending_count().expect("pending"), 0);
+    let row = store
+        .entity_json(entity, entity_id)
+        .expect("read")
+        .expect("the fx rate must exist");
+    assert_eq!(row["rate_micros"], json!(1_085_000_i64));
+    assert_eq!(row["version"], json!(1));
+    let push_request = api
+        .calls
+        .iter()
+        .find_map(|call| match call {
+            Call::Push(request) => Some(request.clone()),
+            _ => None,
+        })
+        .expect("the create must be pushed");
+    assert_eq!(push_request.mutations.len(), 1);
+    let mutation = &push_request.mutations[0];
+    assert_eq!(mutation.entity, "fx_rate");
+    assert_eq!(mutation.entity_id, entity_id);
+    assert_eq!(mutation.op, "create");
+    assert_eq!(
+        mutation.payload,
+        json!({
+            "from_currency": "EUR",
+            "to_currency": "USD",
+            "rate_date": "2026-12-01",
+            "rate_micros": 1_085_000_i64
+        })
+    );
+
+    let updated = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: entity_id.to_string(),
+            payload: json!({ "rate_micros": 1_090_000_i64 }),
+        })
+        .expect("update fx rate");
+    api.pushes
+        .push_back(Ok(applied_response(&updated.mutation_id, entity_id, 2)));
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![PullChange {
+            seq: 2,
+            entity: "fx_rate".to_string(),
+            entity_id: entity_id.to_string(),
+            op: "update".to_string(),
+            version: 2,
+            payload: fx_rate_payload_for(entity_id, 2, 1_100_000),
+            deleted_at: None,
+        }],
+        next_seq: 2,
+        has_more: false,
+    }));
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the update sync must finish");
+    assert_eq!(summary.pushed, 1);
+    assert_eq!(summary.pulled, 1);
+    let row = store
+        .entity_json(entity, entity_id)
+        .expect("read")
+        .expect("the fx rate must exist");
+    assert_eq!(
+        row["rate_micros"],
+        json!(1_100_000_i64),
+        "the server payload at the pushed version wins"
+    );
+    assert_eq!(row["version"], json!(2));
+
+    let deleted = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Delete,
+            entity_id: entity_id.to_string(),
+            payload: json!({}),
+        })
+        .expect("delete fx rate");
+    api.pushes
+        .push_back(Ok(applied_response(&deleted.mutation_id, entity_id, 3)));
+    let mut deleted_payload = fx_rate_payload_for(entity_id, 3, 1_100_000);
+    deleted_payload["deleted_at"] = json!("2026-12-10T00:00:00.000Z");
+    api.pulls.push_back(Ok(PullResponse {
+        changes: vec![PullChange {
+            seq: 3,
+            entity: "fx_rate".to_string(),
+            entity_id: entity_id.to_string(),
+            op: "delete".to_string(),
+            version: 3,
+            payload: deleted_payload,
+            deleted_at: Some("2026-12-10T00:00:00.000Z".to_string()),
+        }],
+        next_seq: 3,
+        has_more: false,
+    }));
+    let summary = SyncRunner::new(&mut api, &mut store)
+        .run()
+        .expect("the delete sync must finish");
+    assert_eq!(summary.pushed, 1);
+    assert_eq!(summary.pulled, 1);
+    assert_eq!(store.pending_count().expect("pending"), 0);
+    assert_eq!(store.count_active(entity).expect("active"), 0);
+    let tombstone = store
+        .entity_json(entity, entity_id)
+        .expect("read")
+        .expect("the tombstone must stay");
+    assert_eq!(tombstone["deleted_at"], json!("2026-12-10T00:00:00.000Z"));
+    assert_eq!(tombstone["version"], json!(3));
+    let pushed_delete = api
+        .calls
+        .iter()
+        .filter_map(|call| match call {
+            Call::Push(request) => Some(request.clone()),
+            _ => None,
+        })
+        .flat_map(|request| request.mutations)
+        .find(|mutation| mutation.op == "delete")
+        .expect("the delete must be pushed");
+    assert_eq!(pushed_delete.entity, "fx_rate");
+    assert_eq!(pushed_delete.base_version, 2);
 }

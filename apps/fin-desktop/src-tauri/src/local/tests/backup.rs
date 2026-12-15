@@ -2,7 +2,10 @@
 
 use serde_json::{json, Value};
 
-use super::{account_payload, TempDir, ACCOUNT_ID, CATEGORY_ID, CHILD_CATEGORY_ID, TRANSACTION_ID};
+use super::{
+    account_payload, fx_rate_entity, TempDir, ACCOUNT_ID, CATEGORY_ID, CHILD_CATEGORY_ID,
+    FX_RATE_ID, TRANSACTION_ID,
+};
 use crate::{
     decrypt_backup_envelope, encrypt_backup_envelope, Entity, LocalStore, LocalWriteRequest,
     MutationOp, ProfileMode, StoreError, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
@@ -12,6 +15,8 @@ const SUBSCRIPTION_ID: &str = "0194f0a0-0000-7000-8000-000000000031";
 const BUDGET_ID: &str = "0194f0a0-0000-7000-8000-000000000032";
 const GOAL_ID: &str = "0194f0a0-0000-7000-8000-000000000033";
 const PROFILE_ID: &str = "0194f0a0-0000-7000-8000-000000000034";
+const FX_RATE_LATE_ID: &str = "0194f0a0-0000-7000-8000-000000000036";
+const FX_RATE_TIE_ID: &str = "0194f0a0-0000-7000-8000-000000000037";
 
 fn local_store(dir: &TempDir, currency: &str) -> LocalStore {
     let mut store = LocalStore::open(dir.db()).expect("open");
@@ -119,6 +124,19 @@ fn backup_ledger(store: &mut LocalStore) {
             }),
         })
         .expect("the goal must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: fx_rate_entity(),
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-06",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("the fx rate must write");
 }
 
 /// One complete, valid document with a parent and a child category.
@@ -214,6 +232,16 @@ fn backup_document() -> Value {
             "version": 1,
             "created_at": "2026-12-05T00:00:00.000Z",
             "updated_at": "2026-12-05T00:00:00.000Z"
+        }],
+        "fx_rates": [{
+            "id": FX_RATE_ID,
+            "from_currency": "EUR",
+            "to_currency": "USD",
+            "rate_date": "2026-12-06",
+            "rate_micros": 1_085_000_i64,
+            "version": 1,
+            "created_at": "2026-12-06T00:00:00.000Z",
+            "updated_at": "2026-12-06T00:00:00.000Z"
         }]
     })
 }
@@ -231,6 +259,7 @@ fn snapshot(store: &LocalStore) -> Value {
         "subscriptions": store.list_active(Entity::Subscription).expect("subscriptions"),
         "budgets": store.list_active(Entity::Budget).expect("budgets"),
         "goals": store.list_active(Entity::Goal).expect("goals"),
+        "fx_rates": store.list_active(fx_rate_entity()).expect("fx_rates"),
         "pending": store.pending_count().expect("pending"),
         "conflicts": store.conflict_count().expect("conflicts"),
         "last_seq": store.last_seq().expect("cursor"),
@@ -298,6 +327,7 @@ fn a_local_profile_exports_a_versioned_backup_document() {
         ("subscriptions", Entity::Subscription),
         ("budgets", Entity::Budget),
         ("goals", Entity::Goal),
+        ("fx_rates", fx_rate_entity()),
     ] {
         let rows = document[key].as_array().expect("an entity array");
         assert_eq!(
@@ -430,6 +460,15 @@ fn a_backup_round_trips_into_another_local_profile() {
             entity.as_str()
         );
     }
+    let source_rows: usize = Entity::ALL
+        .iter()
+        .map(|entity| source_store.count_active(*entity).expect("rows") as usize)
+        .sum();
+    assert_eq!(
+        preview.counts.total(),
+        source_rows,
+        "the preview total counts fx_rates too"
+    );
 
     let report = target_store
         .restore_backup(&contents)
@@ -510,7 +549,7 @@ fn a_restore_replaces_the_ledger_and_resets_the_sync_state() {
     assert_eq!(store.count_active(Entity::Category).expect("categories"), 2);
     assert_eq!(
         store.pending_count().expect("pending"),
-        7,
+        8,
         "the seed outbox is cleared before the restored rows are queued"
     );
     assert_eq!(store.conflict_count().expect("conflicts"), 0);
@@ -1457,4 +1496,329 @@ fn export_refuses_a_document_larger_than_the_restore_limit() {
         .expect_err("a document over the restore limit must not export");
     assert!(matches!(error, StoreError::InvalidBackup(_)));
     assert!(error.to_string().contains("restore limit"), "{error}");
+}
+#[test]
+fn fx_rates_export_with_deterministic_order_and_round_trip() {
+    let source = TempDir::new("backup-fx-rates-source");
+    let mut source_store = local_store(&source, "USD");
+    backup_ledger(&mut source_store);
+    let entity = fx_rate_entity();
+    for (id, from, to, date, micros) in [
+        (FX_RATE_LATE_ID, "USD", "GBP", "2026-12-07", 850_000_i64),
+        (FX_RATE_TIE_ID, "GBP", "EUR", "2026-12-08", 1_170_000_i64),
+    ] {
+        source_store
+            .apply_local_write(LocalWriteRequest {
+                entity,
+                op: MutationOp::Create,
+                entity_id: id.to_string(),
+                payload: json!({
+                    "from_currency": from,
+                    "to_currency": to,
+                    "rate_date": date,
+                    "rate_micros": micros
+                }),
+            })
+            .expect("the extra fx rate must write");
+    }
+    drop(source_store);
+    {
+        let conn = rusqlite::Connection::open(source.db()).expect("the fixture must open");
+        conn.execute(
+            "UPDATE fx_rates SET created_at = '2026-12-09T00:00:00.000Z',
+                    updated_at = '2026-12-09T00:00:00.000Z'
+             WHERE id = ?1",
+            [FX_RATE_ID],
+        )
+        .expect("the timestamp rewrite must run");
+        conn.execute(
+            "UPDATE fx_rates SET created_at = '2026-12-08T00:00:00.000Z',
+                    updated_at = '2026-12-08T00:00:00.000Z'
+             WHERE id IN (?1, ?2)",
+            rusqlite::params![FX_RATE_LATE_ID, FX_RATE_TIE_ID],
+        )
+        .expect("the timestamp rewrite must run");
+    }
+
+    let source_store = LocalStore::open(source.db()).expect("reopen");
+    let export = source_store
+        .export_backup("0.1.3")
+        .expect("the export must succeed");
+    let rows = export.document["fx_rates"]
+        .as_array()
+        .expect("fx_rates must be exported as an array");
+    let ids: Vec<&str> = rows
+        .iter()
+        .map(|row| row["id"].as_str().expect("every fx rate has an id"))
+        .collect();
+    assert_eq!(
+        ids,
+        vec![FX_RATE_LATE_ID, FX_RATE_TIE_ID, FX_RATE_ID],
+        "fx_rates must be ordered by created_at, then id"
+    );
+    let row = rows
+        .iter()
+        .find(|row| row["id"] == json!(FX_RATE_ID))
+        .expect("the fixture fx rate must be exported");
+    assert_eq!(row["from_currency"], json!("EUR"));
+    assert_eq!(row["to_currency"], json!("USD"));
+    assert_eq!(row["rate_date"], json!("2026-12-06"));
+    assert_eq!(row["rate_micros"], json!(1_085_000_i64));
+    assert_eq!(row["version"], json!(1));
+    assert_eq!(row["created_at"], json!("2026-12-09T00:00:00.000Z"));
+    assert!(
+        row.get("deleted_at").is_none(),
+        "no tombstones are exported"
+    );
+
+    let mut document = export.document.clone();
+    document["fx_rates"] = Value::Array(rows.iter().rev().cloned().collect());
+    let contents = serde_json::to_string(&document).expect("the document must encode");
+    let target = TempDir::new("backup-fx-rates-target");
+    let mut target_store = local_store(&target, "EUR");
+    let preview = target_store
+        .preview_backup(&contents)
+        .expect("the preview must accept fx_rates");
+    assert_eq!(preview.counts.fx_rates, 3);
+    let report = target_store
+        .restore_backup(&contents)
+        .expect("the restore must accept fx_rates");
+    assert_eq!(report.counts, preview.counts);
+    assert_eq!(report.counts.fx_rates, 3);
+    let total_rows: usize = Entity::ALL
+        .iter()
+        .map(|entity| target_store.count_active(*entity).expect("rows") as usize)
+        .sum();
+    assert_eq!(
+        report.counts.total(),
+        total_rows,
+        "the backup counts include the fx_rates rows"
+    );
+    for entity in Entity::ALL {
+        assert_eq!(
+            target_store.list_active(entity).expect("rows"),
+            source_store.list_active(entity).expect("rows"),
+            "a restored {} row must equal the exported one",
+            entity.as_str()
+        );
+    }
+    assert_eq!(
+        target_store.pending_count().expect("pending"),
+        total_rows as i64,
+        "one create is queued per restored row, fx_rates included"
+    );
+    let pending_fx: Vec<String> = target_store
+        .pending_mutations(100)
+        .expect("pending")
+        .into_iter()
+        .filter(|mutation| mutation.entity == entity)
+        .map(|mutation| mutation.entity_id)
+        .collect();
+    assert_eq!(
+        pending_fx,
+        vec![FX_RATE_LATE_ID, FX_RATE_TIE_ID, FX_RATE_ID],
+        "the restore queues fx_rates in deterministic created_at/id order"
+    );
+    for pending in target_store.pending_mutations(100).expect("pending") {
+        assert_eq!(pending.op, MutationOp::Create);
+        assert_eq!(pending.base_version, 0);
+        if pending.entity == entity {
+            let mut keys: Vec<&str> = pending
+                .payload
+                .as_object()
+                .expect("the create payload is an object")
+                .keys()
+                .map(String::as_str)
+                .collect();
+            keys.sort_unstable();
+            assert_eq!(
+                keys,
+                vec!["from_currency", "rate_date", "rate_micros", "to_currency"],
+                "the fx_rate create payload matches FxRateCreate"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_backup_without_fx_rates_restores_as_empty() {
+    let dir = TempDir::new("backup-old-without-fx");
+    let mut store = local_store(&dir, "EUR");
+    let mut document = backup_document();
+    document
+        .as_object_mut()
+        .expect("the fixture is an object")
+        .remove("fx_rates");
+    let contents = serde_json::to_string(&document).expect("the fixture must encode");
+
+    let preview = store
+        .preview_backup(&contents)
+        .expect("an older backup without fx_rates must preview");
+    assert_eq!(preview.counts.total(), 7);
+    assert_eq!(preview.counts.fx_rates, 0);
+
+    let report = store
+        .restore_backup(&contents)
+        .expect("an older backup without fx_rates must restore");
+    assert_eq!(report.counts.total(), 7);
+    assert_eq!(report.counts.fx_rates, 0);
+    let entity = fx_rate_entity();
+    assert_eq!(
+        store.count_active(entity).expect("fx_rates"),
+        0,
+        "a missing fx_rates array restores as empty"
+    );
+    assert_eq!(store.pending_count().expect("pending"), 7);
+    assert!(store
+        .pending_mutations(100)
+        .expect("pending")
+        .iter()
+        .all(|mutation| mutation.entity != entity));
+
+    let mut null_document = backup_document();
+    null_document["fx_rates"] = Value::Null;
+    let message = rejected(
+        &mut store,
+        &serde_json::to_string(&null_document).expect("encode"),
+    );
+    assert!(
+        message.contains("fx_rates"),
+        "a present fx_rates key must be an array, got {message}"
+    );
+}
+
+#[test]
+fn an_encrypted_old_backup_without_fx_rates_restores_as_empty() {
+    let dir = TempDir::new("backup-old-no-fx-encrypted");
+    let mut store = local_store(&dir, "EUR");
+    let mut document = backup_document();
+    document
+        .as_object_mut()
+        .expect("the fixture is an object")
+        .remove("fx_rates");
+    let plaintext = serde_json::to_string(&document).expect("encode");
+    let envelope = crate::encrypt_backup_envelope(
+        plaintext.as_bytes(),
+        "passphrase",
+        &PORTABLE_SALT,
+        &PORTABLE_NONCE,
+    )
+    .expect("the fixture must encrypt");
+    let preview = store
+        .preview_backup_with_passphrase(&envelope, Some("passphrase"))
+        .expect("the encrypted old backup must preview");
+    assert!(preview.encrypted);
+    assert_eq!(preview.counts.fx_rates, 0);
+    let report = store
+        .restore_backup_with_passphrase(&envelope, Some("passphrase"))
+        .expect("the encrypted old backup must restore");
+    assert_eq!(report.counts.total(), 7);
+    assert_eq!(report.counts.fx_rates, 0);
+    assert_eq!(store.count_active(fx_rate_entity()).expect("fx_rates"), 0);
+}
+
+#[test]
+fn fx_rate_backup_rows_are_validated_with_their_paths() {
+    let dir = TempDir::new("backup-fx-validate");
+    let mut store = local_store(&dir, "EUR");
+    let before = snapshot(&store);
+    let cases: Vec<(String, &str)> = vec![
+        (
+            invalid(|document| {
+                document["fx_rates"] = json!({});
+            }),
+            "fx_rates",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["id"] = json!(FX_RATE_ID.to_uppercase());
+            }),
+            "fx_rates[0].id",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["from_currency"] = json!("eur");
+            }),
+            "fx_rates[0].from_currency",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["to_currency"] = json!("US");
+            }),
+            "fx_rates[0].to_currency",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["to_currency"] = json!("EUR");
+            }),
+            "fx_rates[0].from_currency",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["rate_date"] = json!("2026-02-30");
+            }),
+            "fx_rates[0].rate_date",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["rate_micros"] = json!(0);
+            }),
+            "fx_rates[0].rate_micros",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["rate_micros"] = json!(-5);
+            }),
+            "fx_rates[0].rate_micros",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["rate_micros"] = json!(1.5);
+            }),
+            "fx_rates[0].rate_micros",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["from_currency"] = Value::Null;
+            }),
+            "fx_rates[0].from_currency",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["created_at"] = json!("2026-12-01 00:00:00");
+            }),
+            "fx_rates[0].created_at",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["updated_at"] = Value::Null;
+            }),
+            "fx_rates[0].updated_at",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["deleted_at"] = json!("2026-12-10T00:00:00.000Z");
+            }),
+            "fx_rates[0].deleted_at",
+        ),
+        (
+            invalid(|document| {
+                let mut second = document["fx_rates"][0].clone();
+                second["id"] = json!(FX_RATE_LATE_ID);
+                document["fx_rates"]
+                    .as_array_mut()
+                    .expect("fx_rates array")
+                    .push(second);
+            }),
+            "fx_rates[1].from_currency",
+        ),
+    ];
+    for (contents, path) in cases {
+        let message = rejected(&mut store, &contents);
+        assert!(
+            message.contains(path),
+            "the error must name {path}, got {message}"
+        );
+    }
+    assert_eq!(snapshot(&store), before);
 }

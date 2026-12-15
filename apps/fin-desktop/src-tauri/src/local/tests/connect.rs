@@ -318,4 +318,20 @@ fn only_a_completely_empty_bootstrap_counts_as_an_empty_server() {
         ..BootstrapResponse::default()
     };
     assert!(!snapshot_is_empty(&with_goal));
+
+    let with_fx_rate: BootstrapResponse = serde_json::from_value(serde_json::json!({
+        "accounts": [],
+        "categories": [],
+        "transactions": [],
+        "subscriptions": [],
+        "budgets": [],
+        "goals": [],
+        "fx_rates": [{ "id": "0194f0a0-0000-7000-8000-000000000003" }],
+        "last_seq": 0
+    }))
+    .expect("a complete bootstrap body must decode");
+    assert!(
+        !snapshot_is_empty(&with_fx_rate),
+        "an fx rate makes the server non-empty too"
+    );
 }

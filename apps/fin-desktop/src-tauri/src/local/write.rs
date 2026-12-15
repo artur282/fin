@@ -18,6 +18,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 use super::apply::apply_change;
+use super::backup::{is_currency, is_date};
 use super::outbox::{enqueue_in, pending_meta, EnqueueOutcome, NewMutation};
 use super::{
     canonical_uuid, entity_json_in, now_iso, Entity, LocalStore, MutationOp, RemoteChange, Result,
@@ -130,6 +131,7 @@ fn create_in(
     document.insert("version".to_string(), Value::from(1));
     stamp(&mut document, "created_at", now);
     stamp(&mut document, "updated_at", now);
+    validate_write_document(entity, &document)?;
     let document = Value::Object(document);
     let queued = outbox_payload(entity, &document, MutationOp::Create);
 
@@ -187,6 +189,7 @@ fn update_in(
             }
         }
     }
+    validate_write_document(entity, &document)?;
     document.insert("version".to_string(), Value::from(version));
     document.insert("updated_at".to_string(), Value::String(now.to_string()));
     let queued = outbox_payload(entity, &Value::Object(patch.clone()), MutationOp::Update);
@@ -246,6 +249,86 @@ fn delete_in(
         },
     )?;
     Ok(finish(entity_id, version, outcome))
+}
+
+/// Per-entity payload checks the generic constraints alone cannot express.
+///
+/// The final merged document is validated for both a create and a partial
+/// update, so an update that changes only one side of a pair still rejects an
+/// effective `from_currency == to_currency` while the outbox keeps carrying
+/// only the fields the caller set.
+fn validate_write_document(entity: Entity, document: &Map<String, Value>) -> Result<()> {
+    match entity {
+        Entity::FxRate => validate_fx_rate_document(document),
+        _ => Ok(()),
+    }
+}
+
+fn validate_fx_rate_document(document: &Map<String, Value>) -> Result<()> {
+    let from = fx_rate_currency(document, "from_currency")?;
+    let to = fx_rate_currency(document, "to_currency")?;
+    if from == to {
+        return Err(StoreError::InvalidPayload(
+            "from_currency and to_currency must differ".to_string(),
+        ));
+    }
+    match document.get("rate_date") {
+        Some(Value::String(value)) if is_date(value) => {}
+        Some(Value::String(value)) => {
+            return Err(StoreError::InvalidPayload(format!(
+                "rate_date must be a YYYY-MM-DD date, got \"{value}\""
+            )))
+        }
+        Some(_) => {
+            return Err(StoreError::InvalidPayload(
+                "rate_date must be a YYYY-MM-DD date".to_string(),
+            ))
+        }
+        None => {
+            return Err(StoreError::InvalidPayload(
+                "rate_date is required".to_string(),
+            ))
+        }
+    }
+    match document.get("rate_micros") {
+        Some(Value::Number(number)) => match number.as_i64() {
+            Some(value) if value > 0 => {}
+            Some(_) => {
+                return Err(StoreError::InvalidPayload(
+                    "rate_micros must be greater than zero".to_string(),
+                ))
+            }
+            None => {
+                return Err(StoreError::InvalidPayload(
+                    "rate_micros must be a signed 64-bit integer".to_string(),
+                ))
+            }
+        },
+        Some(_) => {
+            return Err(StoreError::InvalidPayload(
+                "rate_micros must be a positive integer".to_string(),
+            ))
+        }
+        None => {
+            return Err(StoreError::InvalidPayload(
+                "rate_micros is required".to_string(),
+            ))
+        }
+    }
+    Ok(())
+}
+
+fn fx_rate_currency(document: &Map<String, Value>, key: &str) -> Result<String> {
+    match document.get(key) {
+        Some(Value::String(value)) if is_currency(value) => Ok(value.clone()),
+        Some(Value::String(value)) => Err(StoreError::InvalidPayload(format!(
+            "{key} must match ^[A-Z]{{3}}$, got \"{value}\""
+        ))),
+        Some(_) => Err(StoreError::InvalidPayload(format!(
+            "{key} must be a three-letter uppercase currency code"
+        ))),
+        None => Err(StoreError::InvalidPayload(format!("{key} is required"))),
+    }
 }
 
 /// The optimistic version a local edit should carry.

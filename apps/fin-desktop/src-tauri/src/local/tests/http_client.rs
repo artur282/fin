@@ -126,7 +126,7 @@ fn request_text(handle: JoinHandle<Vec<u8>>) -> String {
 fn bootstrap_calls_the_sync_endpoint_with_a_bearer_token() {
     let (server, handle) = MockServer::serve(
         "200 OK",
-        r#"{"accounts":[],"categories":[],"transactions":[],"subscriptions":[],"budgets":[],"goals":[],"last_seq":7}"#,
+        r#"{"accounts":[],"categories":[],"transactions":[],"subscriptions":[],"budgets":[],"goals":[],"fx_rates":[],"last_seq":7}"#,
     );
     let mut client = server.client();
 
@@ -297,6 +297,65 @@ fn plaintext_http_is_rejected_for_non_loopback_hosts_and_allowed_for_loopback() 
         .expect("localhost plaintext must be allowed for local servers");
     SyncHttpClient::new("https://fin.example.test", TOKEN)
         .expect("https must be allowed for any host");
+}
+
+#[test]
+fn bootstrap_without_fx_rates_is_rejected() {
+    let (server, _handle) = MockServer::serve(
+        "200 OK",
+        r#"{"accounts":[],"categories":[],"transactions":[],"subscriptions":[],"budgets":[],"goals":[],"last_seq":7}"#,
+    );
+    let mut client = server.client();
+
+    let error = client
+        .bootstrap()
+        .expect_err("a bootstrap body without fx_rates must not decode");
+    assert!(
+        matches!(error, SyncError::Decode(_)),
+        "unexpected error: {error}"
+    );
+}
+
+#[test]
+fn push_posts_an_fx_rate_mutation_with_its_payload() {
+    let (server, handle) = MockServer::serve(
+        "200 OK",
+        r#"{"applied":[{"mutation_id":"0194f0a0-0000-7000-8000-000000000010","entity_id":"0194f0a0-0000-7000-8000-0000000000b1","version":1,"seq":8,"duplicate":false}],"conflicts":[],"next_seq":8}"#,
+    );
+    let mut client = server.client();
+    let entity_id = "0194f0a0-0000-7000-8000-0000000000b1";
+    let push = PushRequest {
+        device_id: None,
+        mutations: vec![PushMutation {
+            mutation_id: MUTATION_ID.to_string(),
+            client_id: None,
+            entity: "fx_rate".to_string(),
+            entity_id: entity_id.to_string(),
+            op: "create".to_string(),
+            base_version: 0,
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1085000_i64
+            }),
+        }],
+    };
+
+    let response = client.push(&push).expect("the fx_rate push must succeed");
+    assert_eq!(response.applied[0].version, 1);
+
+    let request = request_text(handle);
+    assert!(
+        request.contains(r#""entity":"fx_rate""#),
+        "the push must name the fx_rate entity: {request}"
+    );
+    assert!(
+        request.contains(r#""rate_micros":1085000"#)
+            && request.contains(r#""from_currency":"EUR""#)
+            && request.contains(r#""rate_date":"2026-12-01""#),
+        "the push must carry the fx_rate create payload: {request}"
+    );
 }
 
 #[test]

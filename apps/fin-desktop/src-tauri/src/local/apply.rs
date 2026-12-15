@@ -103,6 +103,7 @@ pub(crate) fn apply_change(conn: &Connection, change: &RemoteChange, now: &str) 
         Entity::Subscription => apply_subscription(conn, &entity_id, change, now),
         Entity::Budget => apply_budget(conn, &entity_id, change, now),
         Entity::Goal => apply_goal(conn, &entity_id, change, now),
+        Entity::FxRate => apply_fx_rate(conn, &entity_id, change, now),
     }
 }
 
@@ -269,6 +270,31 @@ fn apply_goal(
     Ok(changed > 0)
 }
 
+fn apply_fx_rate(
+    conn: &Connection,
+    entity_id: &str,
+    change: &RemoteChange,
+    now: &str,
+) -> Result<bool> {
+    let fields: FxRateFields = parse_fields(&change.payload)?;
+    let deleted_at = tombstone(fields.deleted_at.as_deref(), change.op, now);
+    let changed = conn.execute(
+        FX_RATE_UPSERT,
+        params![
+            entity_id,
+            fields.from_currency,
+            fields.to_currency,
+            fields.rate_date,
+            fields.rate_micros,
+            change.version,
+            fields.created_at,
+            fields.updated_at,
+            deleted_at,
+        ],
+    )?;
+    Ok(changed > 0)
+}
+
 /// A delete always leaves a tombstone, using the payload timestamp when it has
 /// one. Other operations keep whatever the payload declares.
 fn tombstone(deleted_at: Option<&str>, op: MutationOp, now: &str) -> Option<String> {
@@ -391,6 +417,20 @@ struct GoalFields {
     target_date: String,
     #[serde(default)]
     account_id: Option<String>,
+    #[serde(default)]
+    created_at: Option<String>,
+    #[serde(default)]
+    updated_at: Option<String>,
+    #[serde(default)]
+    deleted_at: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct FxRateFields {
+    from_currency: String,
+    to_currency: String,
+    rate_date: String,
+    rate_micros: i64,
     #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
@@ -536,4 +576,21 @@ ON CONFLICT(id) DO UPDATE SET
     updated_at = excluded.updated_at,
     deleted_at = excluded.deleted_at
 WHERE excluded.version >= goals.version
+";
+
+const FX_RATE_UPSERT: &str = "
+INSERT INTO fx_rates
+    (id, from_currency, to_currency, rate_date, rate_micros, version,
+     created_at, updated_at, deleted_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+ON CONFLICT(id) DO UPDATE SET
+    from_currency = excluded.from_currency,
+    to_currency = excluded.to_currency,
+    rate_date = excluded.rate_date,
+    rate_micros = excluded.rate_micros,
+    version = excluded.version,
+    created_at = excluded.created_at,
+    updated_at = excluded.updated_at,
+    deleted_at = excluded.deleted_at
+WHERE excluded.version >= fx_rates.version
 ";

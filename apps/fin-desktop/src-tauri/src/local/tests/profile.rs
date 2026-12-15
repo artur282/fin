@@ -332,6 +332,84 @@ fn a_snapshot_the_mirror_rejects_leaves_the_local_ledger_intact() {
     assert!(!store.bootstrap_done().expect("bootstrap marker"));
 }
 #[test]
+fn adopting_a_server_snapshot_clears_local_fx_rates_and_adopts_server_ones() {
+    let dir = TempDir::new("profile-adopt-fx");
+    let mut store = init(&dir);
+    let entity: Entity = "fx_rate".parse().expect("fx_rate entity");
+    let local_id = "0194f0a0-0000-7000-8000-0000000000d1";
+    let server_id = "0194f0a0-0000-7000-8000-0000000000d2";
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: local_id.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("the local fx rate must write");
+
+    let adopted = store
+        .adopt_server_snapshot(&BootstrapSnapshot {
+            fx_rates: vec![json!({
+                "id": server_id,
+                "from_currency": "USD",
+                "to_currency": "GBP",
+                "rate_date": "2026-12-02",
+                "rate_micros": 850_000_i64,
+                "version": 3,
+                "created_at": "2026-12-02T00:00:00.000Z",
+                "updated_at": "2026-12-02T00:00:00.000Z",
+                "deleted_at": null
+            })],
+            last_seq: 4,
+            ..BootstrapSnapshot::default()
+        })
+        .expect("the server snapshot must be adopted");
+    assert_eq!(adopted.mode, ProfileMode::Server);
+    assert_eq!(store.count_active(entity).expect("fx_rates"), 1);
+    assert!(store.entity_json(entity, local_id).expect("read").is_none());
+    let row = store
+        .entity_json(entity, server_id)
+        .expect("read")
+        .expect("the server fx rate must be adopted");
+    assert_eq!(row["from_currency"], json!("USD"));
+    assert_eq!(row["version"], json!(3));
+    assert_eq!(store.pending_count().expect("pending"), 0);
+}
+
+#[test]
+fn an_existing_fx_rate_counts_as_an_existing_ledger() {
+    let dir = TempDir::new("profile-existing-fx");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity: Entity = "fx_rate".parse().expect("fx_rate entity");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64
+            }),
+        })
+        .expect("the fx rate must write");
+    let profile = store
+        .init_local_profile(DEFAULT_BASE_CURRENCY)
+        .expect("init");
+    assert_eq!(profile.mode, ProfileMode::Local);
+    assert_eq!(store.count_active(Entity::Account).expect("accounts"), 0);
+    assert_eq!(category_rows(&store).len(), 0);
+    assert_eq!(store.count_active(entity).expect("fx_rates"), 1);
+    assert_eq!(store.pending_count().expect("pending"), 1);
+}
+
+#[test]
 fn an_install_upgraded_from_the_server_only_build_is_a_server_profile() {
     let dir = TempDir::new("profile-upgrade");
     {

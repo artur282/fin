@@ -1,11 +1,11 @@
 //! Native local store for the Fin desktop shell.
 //!
-//! The store is a single-user SQLite mirror of the six synced entities
+//! The store is a single-user SQLite mirror of the seven synced entities
 //! (`accounts`, `categories`, `transactions`, `subscriptions`, `budgets`,
-//! `goals`) plus the write outbox, the pull cursor and the conflicts the
-//! server refused. It is the data foundation of the offline slice: no Tauri
-//! and no UI code lives here, and the store itself never opens a socket — the
-//! sync engine talks to the API through the [`SyncApi`] trait.
+//! `goals`, `fx_rates`) plus the write outbox, the pull cursor and the
+//! conflicts the server refused. It is the data foundation of the offline
+//! slice: no Tauri and no UI code lives here, and the store itself never opens
+//! a socket — the sync engine talks to the API through the [`SyncApi`] trait.
 //!
 //! Invariants:
 //!
@@ -74,12 +74,12 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 /// Schema version implemented by this build.
-pub const SCHEMA_VERSION: u32 = 3;
+pub const SCHEMA_VERSION: u32 = 4;
 
 /// The number of mirror rows one bounded list query returns by default.
 pub const LIST_LIMIT: u32 = 500;
 
-/// The six entities mirrored from the server.
+/// The seven entities mirrored from the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Entity {
     Account,
@@ -88,17 +88,19 @@ pub enum Entity {
     Subscription,
     Budget,
     Goal,
+    FxRate,
 }
 
 impl Entity {
     /// Every mirrored entity, in the order the server bootstraps them.
-    pub const ALL: [Entity; 6] = [
+    pub const ALL: [Entity; 7] = [
         Entity::Account,
         Entity::Category,
         Entity::Transaction,
         Entity::Subscription,
         Entity::Budget,
         Entity::Goal,
+        Entity::FxRate,
     ];
 
     /// The API name of the entity, as used by sync payloads.
@@ -110,6 +112,7 @@ impl Entity {
             Entity::Subscription => "subscription",
             Entity::Budget => "budget",
             Entity::Goal => "goal",
+            Entity::FxRate => "fx_rate",
         }
     }
 
@@ -122,6 +125,7 @@ impl Entity {
             Entity::Subscription => "subscriptions",
             Entity::Budget => "budgets",
             Entity::Goal => "goals",
+            Entity::FxRate => "fx_rates",
         }
     }
 }
@@ -137,6 +141,7 @@ impl FromStr for Entity {
             "subscription" => Ok(Entity::Subscription),
             "budget" => Ok(Entity::Budget),
             "goal" => Ok(Entity::Goal),
+            "fx_rate" => Ok(Entity::FxRate),
             other => Err(StoreError::UnsupportedEntity(other.to_string())),
         }
     }
@@ -181,7 +186,7 @@ pub enum StoreError {
     Sqlite(rusqlite::Error),
     /// A JSON document could not be encoded or decoded.
     Json(serde_json::Error),
-    /// The entity name is not one of the six synced entities.
+    /// The entity name is not one of the seven synced entities.
     UnsupportedEntity(String),
     /// The operation is not create, update or delete.
     UnsupportedOperation(String),

@@ -30,6 +30,7 @@ pub struct BootstrapSnapshot {
     pub subscriptions: Vec<Value>,
     pub budgets: Vec<Value>,
     pub goals: Vec<Value>,
+    pub fx_rates: Vec<Value>,
     /// The server cursor the snapshot is consistent with.
     pub last_seq: i64,
 }
@@ -90,6 +91,7 @@ pub(crate) fn replace_snapshot_in(conn: &Connection, snapshot: &BootstrapSnapsho
         (Entity::Subscription, &snapshot.subscriptions),
         (Entity::Budget, &snapshot.budgets),
         (Entity::Goal, &snapshot.goals),
+        (Entity::FxRate, &snapshot.fx_rates),
     ] {
         if entity == Entity::Category {
             let ordered = order_categories(rows)?;
@@ -114,6 +116,7 @@ pub(crate) fn clear_mirror(conn: &Connection) -> Result<()> {
          DELETE FROM subscriptions;
          DELETE FROM budgets;
          DELETE FROM goals;
+         DELETE FROM fx_rates;
          DELETE FROM accounts;
          DELETE FROM categories;",
     )?;

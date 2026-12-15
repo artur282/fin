@@ -2,8 +2,8 @@
 //!
 //! A local profile is the source of truth on the device, so the only way to
 //! survive a lost device or a cleared data directory is a file the user keeps.
-//! The document is the portable projection of the six mirrored entities — the
-//! same entity arrays the server exports, without tombstones, tokens or a
+//! The document is the portable projection of the seven mirrored entities —
+//! the same entity arrays the server exports, without tombstones, tokens or a
 //! `user` object — wrapped in the `fin-local-backup` envelope.
 //!
 //! Export never mutates: it reads the active rows, normalizes the values SQLite
@@ -109,13 +109,14 @@ const SUBSCRIPTION_STATUSES: [&str; 4] = ["detected", "confirmed", "ignored", "c
 const BUDGET_PERIODS: [&str; 3] = ["month", "quarter", "year"];
 
 /// The entity arrays of the envelope, in foreign-key insertion order.
-const BACKUP_ARRAYS: [(&str, Entity); 6] = [
+const BACKUP_ARRAYS: [(&str, Entity); 7] = [
     ("accounts", Entity::Account),
     ("categories", Entity::Category),
     ("transactions", Entity::Transaction),
     ("subscriptions", Entity::Subscription),
     ("budgets", Entity::Budget),
     ("goals", Entity::Goal),
+    ("fx_rates", Entity::FxRate),
 ];
 
 /// The server `*Out` projection of an account.
@@ -197,6 +198,17 @@ const GOAL_FIELDS: [&str; 9] = [
     "created_at",
     "updated_at",
 ];
+/// The server `*Out` projection of an fx rate.
+const FX_RATE_FIELDS: [&str; 8] = [
+    "id",
+    "from_currency",
+    "to_currency",
+    "rate_date",
+    "rate_micros",
+    "version",
+    "created_at",
+    "updated_at",
+];
 
 /// How many rows of each entity a backup holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -207,6 +219,7 @@ pub struct BackupCounts {
     pub subscriptions: usize,
     pub budgets: usize,
     pub goals: usize,
+    pub fx_rates: usize,
 }
 
 impl BackupCounts {
@@ -218,6 +231,7 @@ impl BackupCounts {
             + self.subscriptions
             + self.budgets
             + self.goals
+            + self.fx_rates
     }
 }
 
@@ -380,13 +394,15 @@ impl LocalStore {
             (Entity::Subscription, document.subscriptions.as_slice()),
             (Entity::Budget, document.budgets.as_slice()),
             (Entity::Goal, document.goals.as_slice()),
+            (Entity::FxRate, document.fx_rates.as_slice()),
         ] {
             // Categories are a tree: a child cannot be inserted before its
-            // parent, and the ordering is the same one a bootstrap uses.
-            let ordered = if entity == Entity::Category {
-                order_categories(rows)?
-            } else {
-                rows.to_vec()
+            // parent, and the ordering is the same one a bootstrap uses. Fx
+            // rates are independent rows restored in created_at/id order.
+            let ordered = match entity {
+                Entity::Category => order_categories(rows)?,
+                Entity::FxRate => order_fx_rates(rows),
+                _ => rows.to_vec(),
             };
             for row in &ordered {
                 let entity_id = row.get("id").and_then(Value::as_str).ok_or_else(|| {
@@ -473,6 +489,7 @@ fn out_fields(entity: Entity) -> &'static [&'static str] {
         Entity::Subscription => &SUBSCRIPTION_FIELDS,
         Entity::Budget => &BUDGET_FIELDS,
         Entity::Goal => &GOAL_FIELDS,
+        Entity::FxRate => &FX_RATE_FIELDS,
     }
 }
 
@@ -519,6 +536,7 @@ struct BackupDocument {
     subscriptions: Vec<Value>,
     budgets: Vec<Value>,
     goals: Vec<Value>,
+    fx_rates: Vec<Value>,
 }
 
 impl BackupDocument {
@@ -650,6 +668,7 @@ fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument>
     let subscriptions = validate_array(root, "subscriptions", subscription_row)?;
     let budgets = validate_array(root, "budgets", budget_row)?;
     let goals = validate_array(root, "goals", goal_row)?;
+    let fx_rates = validate_optional_array(root, "fx_rates", fx_rate_row)?;
 
     check_unique_ids(&[
         ("accounts", &accounts),
@@ -658,8 +677,10 @@ fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument>
         ("subscriptions", &subscriptions),
         ("budgets", &budgets),
         ("goals", &goals),
+        ("fx_rates", &fx_rates),
     ])?;
     check_references(&accounts, &categories, &transactions, &budgets, &goals)?;
+    check_fx_rate_pairs(&fx_rates)?;
 
     Ok(BackupDocument {
         exported_at,
@@ -672,6 +693,7 @@ fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument>
             subscriptions: subscriptions.len(),
             budgets: budgets.len(),
             goals: goals.len(),
+            fx_rates: fx_rates.len(),
         },
         encrypted: false,
         accounts,
@@ -680,6 +702,7 @@ fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument>
         subscriptions,
         budgets,
         goals,
+        fx_rates,
     })
 }
 
@@ -923,6 +946,21 @@ fn validate_array(
     Ok(payloads)
 }
 
+/// An entity array added after schema version 1 is optional: an older backup
+/// without the key restores that entity as empty, while a present key must be
+/// a valid array.
+fn validate_optional_array(
+    root: &Map<String, Value>,
+    key: &str,
+    validate: fn(&Row<'_>) -> Result<Value>,
+) -> Result<Vec<Value>> {
+    match root.get(key) {
+        None => Ok(Vec::new()),
+        Some(Value::Array(_)) => validate_array(root, key, validate),
+        Some(other) => Err(invalid(key, format!("must be an array, got {other}"))),
+    }
+}
+
 fn account_row(row: &Row<'_>) -> Result<Value> {
     Ok(json!({
         "id": row.id,
@@ -1019,6 +1057,24 @@ fn goal_row(row: &Row<'_>) -> Result<Value> {
     }))
 }
 
+fn fx_rate_row(row: &Row<'_>) -> Result<Value> {
+    let from_currency = row.currency("from_currency")?;
+    let to_currency = row.currency("to_currency")?;
+    if from_currency == to_currency {
+        return Err(row.fail("from_currency", "must differ from to_currency"));
+    }
+    positive(row, "rate_micros")?;
+    Ok(json!({
+        "id": row.id,
+        "from_currency": from_currency,
+        "to_currency": to_currency,
+        "rate_date": row.date("rate_date")?,
+        "rate_micros": row.integer("rate_micros")?,
+        "created_at": row.timestamp("created_at")?,
+        "updated_at": row.timestamp("updated_at")?,
+    }))
+}
+
 fn positive(row: &Row<'_>, key: &str) -> Result<()> {
     let value = row.integer(key)?;
     if value <= 0 {
@@ -1028,7 +1084,7 @@ fn positive(row: &Row<'_>, key: &str) -> Result<()> {
 }
 
 fn check_unique_ids(arrays: &[(&str, &Vec<Value>)]) -> Result<()> {
-    // One id identifies one row, in any of the six arrays: both clients key
+    // One id identifies one row, in any of the seven arrays: both clients key
     // every table by it, and a duplicate would silently drop a row.
     let mut seen: HashMap<&str, String> = HashMap::new();
     for (key, rows) in arrays {
@@ -1041,6 +1097,35 @@ fn check_unique_ids(arrays: &[(&str, &Vec<Value>)]) -> Result<()> {
                     format!("the id {id} already appears at {first}"),
                 ));
             }
+        }
+    }
+    Ok(())
+}
+
+/// Rejects two active rows for the same pair and date: the server keeps the
+/// active pair unique, so a backup cannot carry both.
+fn check_fx_rate_pairs(fx_rates: &[Value]) -> Result<()> {
+    let mut seen: HashMap<(&str, &str, &str), usize> = HashMap::new();
+    for (index, row) in fx_rates.iter().enumerate() {
+        let key = (
+            row.get("from_currency")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            row.get("to_currency")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+            row.get("rate_date")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+        if let Some(first) = seen.insert(key, index) {
+            return Err(invalid(
+                &format!("fx_rates[{index}].from_currency"),
+                format!(
+                    "repeats the pair and date {} -> {} on {} used by fx_rates[{first}]",
+                    key.0, key.1, key.2
+                ),
+            ));
         }
     }
     Ok(())
@@ -1141,12 +1226,29 @@ fn check_references(
     Ok(())
 }
 
-fn is_currency(value: &str) -> bool {
+/// Orders fx rates by `(created_at, id)` so a restore queues its creates in a
+/// deterministic order regardless of the order the document lists them.
+fn order_fx_rates(rows: &[Value]) -> Vec<Value> {
+    let mut ordered = rows.to_vec();
+    ordered.sort_by(|left, right| fx_rate_sort_key(left).cmp(&fx_rate_sort_key(right)));
+    ordered
+}
+
+fn fx_rate_sort_key(row: &Value) -> (&str, &str) {
+    (
+        row.get("created_at")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        row.get("id").and_then(Value::as_str).unwrap_or_default(),
+    )
+}
+
+pub(crate) fn is_currency(value: &str) -> bool {
     value.len() == 3 && value.bytes().all(|byte| byte.is_ascii_uppercase())
 }
 
 /// A strict `YYYY-MM-DD` calendar date.
-fn is_date(value: &str) -> bool {
+pub(crate) fn is_date(value: &str) -> bool {
     let bytes = value.as_bytes();
     if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
         return false;

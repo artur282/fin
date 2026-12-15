@@ -188,4 +188,5 @@ pub fn snapshot_is_empty(snapshot: &super::BootstrapResponse) -> bool {
         && snapshot.subscriptions.is_empty()
         && snapshot.budgets.is_empty()
         && snapshot.goals.is_empty()
+        && snapshot.fx_rates.is_empty()
 }

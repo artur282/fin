@@ -113,7 +113,7 @@ impl LocalStore {
     ///
     /// A store that already has a profile is a no-op: the existing profile comes
     /// back unchanged and nothing is written. Without a profile, the ledger is
-    /// seeded only while all six tables are empty, so an existing ledger is
+    /// seeded only while all seven tables are empty, so an existing ledger is
     /// never duplicated and a second init never re-seeds.
     pub fn init_local_profile(&mut self, base_currency: &str) -> Result<Profile> {
         let base_currency = normalize_currency(base_currency)?;
@@ -176,6 +176,7 @@ impl LocalStore {
              DELETE FROM subscriptions;
              DELETE FROM budgets;
              DELETE FROM goals;
+             DELETE FROM fx_rates;
              DELETE FROM accounts;
              DELETE FROM categories;
              DELETE FROM outbox_mutations;
@@ -283,7 +284,8 @@ fn ledger_is_empty(conn: &Connection) -> Result<bool> {
               + (SELECT COUNT(*) FROM transactions)
               + (SELECT COUNT(*) FROM subscriptions)
               + (SELECT COUNT(*) FROM budgets)
-              + (SELECT COUNT(*) FROM goals)",
+              + (SELECT COUNT(*) FROM goals)
+              + (SELECT COUNT(*) FROM fx_rates)",
         [],
         |row| row.get(0),
     )?;
