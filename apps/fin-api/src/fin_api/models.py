@@ -374,7 +374,7 @@ class AIUsage(Base):
 
     __table_args__ = (
         Index("ix_ai_usage_user_created", "user_id", "created_at"),
-        CheckConstraint("kind in ('ask', 'categorize', 'probe')", name="kind_valid"),
+        CheckConstraint("kind in ('ask', 'categorize', 'probe', 'ocr')", name="kind_valid"),
         CheckConstraint(
             "input_tokens >= 0 and output_tokens >= 0 and total_tokens >= 0",
             name="tokens_non_negative",

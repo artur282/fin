@@ -5,8 +5,28 @@ from __future__ import annotations
 from typing import Any
 
 from py_core.ai.adapters.base import HttpProvider
-from py_core.ai.types import ChatRequest, ChatResponse, Role, Usage
+from py_core.ai.types import ChatRequest, ChatResponse, Message, Role, Usage
 from py_core.errors import AppError, ErrorCode
+
+
+def _message_content(message: Message) -> str | list[dict[str, Any]]:
+    if not message.images:
+        return message.content
+    blocks: list[dict[str, Any]] = []
+    if message.content:
+        blocks.append({"type": "text", "text": message.content})
+    blocks.extend(
+        {
+            "type": "image",
+            "source": {
+                "type": "base64",
+                "media_type": image.mime,
+                "data": image.data_base64,
+            },
+        }
+        for image in message.images
+    )
+    return blocks
 
 
 class AnthropicProvider(HttpProvider):
@@ -28,7 +48,7 @@ class AnthropicProvider(HttpProvider):
         conversation = [
             {
                 "role": "assistant" if message.role == Role.ASSISTANT else "user",
-                "content": message.content,
+                "content": _message_content(message),
             }
             for message in request.messages
             if message.role != Role.SYSTEM

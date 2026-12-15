@@ -154,7 +154,7 @@ def builtin_providers() -> dict[str, ProviderConfig]:
             base_url="http://mock.invalid",
             api_key_env=None,
             models=["mock-1"],
-            capabilities=["chat"],
+            capabilities=["chat", "vision"],
             default_model="mock-1",
             pricing={"mock-1": price(0, 0)},
         ),

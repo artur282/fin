@@ -1218,3 +1218,184 @@ def test_report_and_forecast_pass_currency_for_conversion() -> None:
     assert forecast_calls[0].url.params["currency"] == "USD"
     assert "3 000.00 USD" in forecast_result.output
     assert "Converted 2 transactions to USD" in forecast_result.output
+
+
+# --- receipt OCR -----------------------------------------------------------
+
+OCR_RESPONSE = {
+    "merchant": "Mock Merchant",
+    "date": "2026-01-15",
+    "amount_minor": 1250,
+    "currency": "EUR",
+    "provider": "mock",
+    "model": "mock-1",
+    "usage": {
+        "input_tokens": 10,
+        "output_tokens": 15,
+        "total_tokens": 25,
+        "estimated_cost_micros": 0,
+    },
+}
+
+
+def _image(tmp_path: Any) -> Any:
+    path = tmp_path / "receipt.png"
+    path.write_bytes(b"\x89PNG\r\n\x1a\nreceipt-bytes")
+    return path
+
+
+def test_ocr_human_prints_fields_provider_and_usage(tmp_path: Any) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/ocr"): OCR_RESPONSE}, calls)
+    path = _image(tmp_path)
+
+    result = RUNNER.invoke(app, ["ocr", str(path)])
+
+    assert result.exit_code == 0, result.output
+    assert [(call.method, call.url.path) for call in calls] == [("POST", "/v1/ai/ocr")]
+    assert _json_body(calls[0]) == {
+        "image_base64": base64.b64encode(path.read_bytes()).decode("ascii")
+    }
+    assert "Merchant: Mock Merchant" in result.output
+    assert "Date: 2026-01-15" in result.output
+    assert "Amount: 12.50 EUR" in result.output
+    assert "Provider: mock (mock-1)" in result.output
+    assert "Usage: 25 tokens, estimated cost 0 micros" in result.output
+
+
+def test_ocr_json_passes_payload_through(tmp_path: Any) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({("POST", "/v1/ai/ocr"): OCR_RESPONSE}, calls)
+    path = _image(tmp_path)
+
+    result = RUNNER.invoke(app, ["--json", "ocr", str(path)])
+
+    assert result.exit_code == 0, result.output
+    assert json.loads(result.output) == OCR_RESPONSE
+    body = _json_body(calls[0])
+    assert base64.b64decode(body["image_base64"]) == path.read_bytes()
+
+
+def test_ocr_sends_provider_id_and_model_from_global_flags(tmp_path: Any) -> None:
+    calls: list[httpx.Request] = []
+    app = _app(
+        {
+            ("GET", "/v1/ai/providers"): [PROVIDER],
+            ("POST", "/v1/ai/ocr"): OCR_RESPONSE,
+        },
+        calls,
+    )
+    path = _image(tmp_path)
+
+    result = RUNNER.invoke(
+        app,
+        [
+            "--json",
+            "--provider",
+            "openai",
+            "--model",
+            "gpt-4.1",
+            "ocr",
+            str(path),
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert [(call.method, call.url.path) for call in calls] == [
+        ("GET", "/v1/ai/providers"),
+        ("POST", "/v1/ai/ocr"),
+    ]
+    body = _json_body(calls[1])
+    assert body["provider_id"] == PROVIDER["id"]
+    assert body["model"] == "gpt-4.1"
+    assert base64.b64decode(body["image_base64"]) == path.read_bytes()
+
+
+def test_ocr_with_no_ai_exits_3_without_calling_the_api(tmp_path: Any) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({}, calls)
+    path = _image(tmp_path)
+
+    result = RUNNER.invoke(app, ["--no-ai", "ocr", str(path)])
+
+    assert result.exit_code == 3
+    assert calls == []
+    assert "--no-ai" in result.output
+
+
+def test_ocr_missing_file_exits_2_without_calling_the_api(tmp_path: Any) -> None:
+    calls: list[httpx.Request] = []
+    app = _app({}, calls)
+    missing = tmp_path / "missing.png"
+
+    result = RUNNER.invoke(app, ["ocr", str(missing)])
+
+    assert result.exit_code == 2
+    assert calls == []
+    assert "cannot read" in result.output
+
+
+def test_ocr_503_maps_to_exit_3(tmp_path: Any) -> None:
+    failure = httpx.Response(
+        503,
+        json={
+            "error": {
+                "code": "ai_unavailable",
+                "message": "no vision-capable AI provider is configured",
+            }
+        },
+    )
+    path = _image(tmp_path)
+
+    human = RUNNER.invoke(_app({("POST", "/v1/ai/ocr"): failure}, []), ["ocr", str(path)])
+    assert human.exit_code == 3, human.output
+    assert "no vision-capable AI provider is configured" in human.output
+
+    machine = RUNNER.invoke(
+        _app({("POST", "/v1/ai/ocr"): failure}, []), ["--json", "ocr", str(path)]
+    )
+    assert machine.exit_code == 3, machine.output
+    error = json.loads(machine.output)["error"]
+    assert error["code"] == "ai_unavailable"
+    assert error["exit_code"] == 3
+
+
+def test_ocr_400_maps_to_exit_2(tmp_path: Any) -> None:
+    failure = httpx.Response(
+        400,
+        json={"error": {"code": "invalid_input", "message": "unsupported image type"}},
+    )
+    path = _image(tmp_path)
+
+    human = RUNNER.invoke(_app({("POST", "/v1/ai/ocr"): failure}, []), ["ocr", str(path)])
+    assert human.exit_code == 2, human.output
+    assert "unsupported image type" in human.output
+
+    machine = RUNNER.invoke(
+        _app({("POST", "/v1/ai/ocr"): failure}, []), ["--json", "ocr", str(path)]
+    )
+    assert machine.exit_code == 2, machine.output
+    error = json.loads(machine.output)["error"]
+    assert error["code"] == "invalid_input"
+    assert error["exit_code"] == 2
+
+
+def test_ocr_cost_cap_exceeded_maps_to_exit_3(tmp_path: Any) -> None:
+    failure = httpx.Response(
+        429,
+        json={
+            "error": {
+                "code": "cost_cap_exceeded",
+                "message": "the daily AI cost cap is reached",
+            }
+        },
+    )
+    path = _image(tmp_path)
+
+    result = RUNNER.invoke(
+        _app({("POST", "/v1/ai/ocr"): failure}, []), ["--json", "ocr", str(path)]
+    )
+    assert result.exit_code == 3, result.output
+    error = json.loads(result.output)["error"]
+    assert error["code"] == "cost_cap_exceeded"
+    assert error["exit_code"] == 3

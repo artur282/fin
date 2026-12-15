@@ -869,6 +869,44 @@ def ask(
         typer.echo(f"Context: {data.get('context_summary', '')}")
 
 
+def ocr(
+    ctx: typer.Context,
+    image: Path = typer.Argument(..., help="Receipt image file (JPEG, PNG or WebP)."),
+) -> None:
+    """Extract merchant, date, amount and currency from a receipt image."""
+
+    with _errors(ctx) as cli:
+        if cli.no_ai:
+            raise CliError(
+                "AI is disabled by --no-ai; unset the flag to use the AI gateway",
+                exit_code=EXIT_AI_UNAVAILABLE,
+            )
+        try:
+            raw = image.read_bytes()
+        except OSError as exc:
+            raise CliError(f"cannot read {image}: {exc}", exit_code=EXIT_INVALID) from exc
+        body: dict[str, Any] = {"image_base64": base64.b64encode(raw).decode("ascii")}
+        if cli.provider is not None:
+            body["provider_id"] = _provider_id_by_name(cli, cli.provider)
+        if cli.model is not None:
+            body["model"] = cli.model
+        data = cli.client.request("POST", "/v1/ai/ocr", json=body)
+        if cli.json_output:
+            emit_json(data)
+            return
+        typer.echo(f"Merchant: {data.get('merchant', '')}")
+        typer.echo(f"Date: {data.get('date', '')}")
+        amount = format_money(int(data.get("amount_minor", 0)), str(data.get("currency", "")))
+        typer.echo(f"Amount: {amount}")
+        typer.echo(f"Provider: {data.get('provider', '')} ({data.get('model', '')})")
+        usage = data.get("usage") or {}
+        if usage:
+            typer.echo(
+                f"Usage: {usage.get('total_tokens', 0)} tokens, "
+                f"estimated cost {usage.get('estimated_cost_micros', 0)} micros"
+            )
+
+
 def categorize(
     ctx: typer.Context,
     transaction_id: str = typer.Argument(..., help="Transaction id to categorize."),
@@ -949,5 +987,6 @@ def register(app: typer.Typer) -> None:
     app.add_typer(providers, name="providers")
 
     app.command()(ask)
+    app.command()(ocr)
     app.command()(categorize)
     app.command()(mcp)

@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from enum import StrEnum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
+
+ImageMime = Literal["image/jpeg", "image/png", "image/webp"]
 
 
 class Role(StrEnum):
@@ -15,10 +17,18 @@ class Role(StrEnum):
     TOOL = "tool"
 
 
+class ImageAttachment(BaseModel):
+    """One base64 image attached to a chat message."""
+
+    mime: ImageMime
+    data_base64: str = Field(min_length=1)
+
+
 class Message(BaseModel):
     role: Role
     content: str
     name: str | None = None
+    images: list[ImageAttachment] = Field(default_factory=list)
 
 
 class Usage(BaseModel):

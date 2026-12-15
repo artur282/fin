@@ -669,6 +669,22 @@ class AIAskResponse(BaseModel):
     context_summary: str
 
 
+class AIOCRRequest(APIModel):
+    image_base64: str = Field(min_length=1)
+    provider_id: UUID | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class AIOCRResponse(BaseModel):
+    merchant: str
+    date: DateOnly
+    amount_minor: int
+    currency: str
+    provider: str
+    model: str
+    usage: AIUsageOut
+
+
 class AICategorizeRequest(APIModel):
     transaction_id: UUID
     apply: bool = False

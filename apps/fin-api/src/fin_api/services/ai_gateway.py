@@ -10,6 +10,7 @@ from uuid import UUID
 import httpx
 from py_core.ai.adapters.anthropic import AnthropicProvider
 from py_core.ai.adapters.gemini import GeminiProvider
+from py_core.ai.adapters.mock import MockProvider
 from py_core.ai.adapters.openai_compatible import OpenAICompatibleProvider
 from py_core.ai.pricing import ModelPricing, estimate_cost_micros, resolve_model_pricing
 from py_core.ai.provider import Provider
@@ -112,13 +113,14 @@ def _provider_config(row: AIProvider) -> ProviderConfig:
     base = catalog.get(row.provider)
     provider_type = base.type if base is not None else ProviderType.OPENAI_COMPATIBLE
     base_url = row.base_url or (base.base_url if base is not None else "https://api.openai.com/v1")
+    capabilities = list(base.capabilities) if base is not None else ["chat"]
     return ProviderConfig(
         id=row.provider,
         type=provider_type,
         base_url=base_url,
         api_key_env=None,
         models=[row.model],
-        capabilities=["chat"],
+        capabilities=capabilities,
         default_model=row.model,
     )
 
@@ -179,6 +181,18 @@ async def _call_provider(
     response_schema: dict[str, Any],
     max_tokens: int,
 ) -> ChatResponse:
+    request = ChatRequest(
+        model=model or row.model,
+        messages=messages,
+        temperature=0.2,
+        max_tokens=max_tokens,
+        response_schema=response_schema,
+    )
+    if row.provider == "mock":
+        try:
+            return await MockProvider().chat(request)
+        except AppError as exc:
+            raise _safe_provider_error(exc, row.provider) from exc
     key = master_key_bytes(settings)
     if key is None:
         raise AppError(
@@ -194,13 +208,6 @@ async def _call_provider(
         )
     secret = decrypt_secret(key, row.secret, f"{row.user_id}|{row.provider}")
     config = _provider_config(row)
-    request = ChatRequest(
-        model=model or row.model,
-        messages=messages,
-        temperature=0.2,
-        max_tokens=max_tokens,
-        response_schema=response_schema,
-    )
     async with httpx.AsyncClient(timeout=config.timeout_ms / 1000) as client:
         adapter = _adapter(config, secret, client)
         try:

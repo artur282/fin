@@ -6,8 +6,26 @@ from typing import Any
 from urllib.parse import quote
 
 from py_core.ai.adapters.base import HttpProvider
-from py_core.ai.types import ChatRequest, ChatResponse, Role, Usage
+from py_core.ai.types import ChatRequest, ChatResponse, Message, Role, Usage
 from py_core.errors import AppError, ErrorCode
+
+
+def _message_parts(message: Message) -> list[dict[str, Any]]:
+    parts: list[dict[str, Any]] = []
+    if message.content:
+        parts.append({"text": message.content})
+    parts.extend(
+        {
+            "inlineData": {
+                "mimeType": image.mime,
+                "data": image.data_base64,
+            }
+        }
+        for image in message.images
+    )
+    if not parts:
+        parts.append({"text": message.content})
+    return parts
 
 
 class GeminiProvider(HttpProvider):
@@ -26,7 +44,7 @@ class GeminiProvider(HttpProvider):
         contents = [
             {
                 "role": "model" if message.role == Role.ASSISTANT else "user",
-                "parts": [{"text": message.content}],
+                "parts": _message_parts(message),
             }
             for message in request.messages
             if message.role != Role.SYSTEM

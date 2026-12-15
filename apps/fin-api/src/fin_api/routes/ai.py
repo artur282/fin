@@ -19,13 +19,17 @@ from fin_api.schemas import (
     AIAskResponse,
     AICategorizeRequest,
     AICategorizeResponse,
+    AIOCRRequest,
+    AIOCRResponse,
     AIProviderCreate,
     AIProviderOut,
     AIProviderTestOut,
     AIProviderUpdate,
     AIStatusOut,
+    AIUsageOut,
 )
 from fin_api.services.ai_gateway import ask, categorize, probe_provider
+from fin_api.services.ocr import decode_image_base64, extract_receipt
 
 router = APIRouter(tags=["ai"])
 
@@ -231,6 +235,39 @@ async def ask_ai(
     )
     await session.commit()
     return response
+
+
+@router.post("/ai/ocr", response_model=AIOCRResponse)
+async def ocr_receipt(
+    request: AIOCRRequest,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AIOCRResponse:
+    raw_image = decode_image_base64(request.image_base64)
+    try:
+        result = await extract_receipt(
+            session,
+            settings,
+            user_id=user.id,
+            raw_image=raw_image,
+            provider_id=request.provider_id,
+            model=request.model,
+        )
+    except AppError:
+        # A provider call may already have recorded ledger usage before a parse error.
+        await session.commit()
+        raise
+    await session.commit()
+    return AIOCRResponse(
+        merchant=result.receipt.merchant,
+        date=result.receipt.date,
+        amount_minor=result.receipt.amount_minor,
+        currency=result.receipt.currency,
+        provider=result.provider,
+        model=result.model,
+        usage=AIUsageOut(**result.usage.model_dump(), estimated_cost_micros=result.cost_micros),
+    )
 
 
 @router.post("/ai/categorize", response_model=AICategorizeResponse)

@@ -5,8 +5,29 @@ from __future__ import annotations
 from typing import Any
 
 from py_core.ai.adapters.base import HttpProvider
-from py_core.ai.types import ChatRequest, ChatResponse, Usage
+from py_core.ai.types import ChatRequest, ChatResponse, Message, Usage
 from py_core.errors import AppError, ErrorCode
+
+
+def _message_payload(message: Message) -> dict[str, Any]:
+    payload: dict[str, Any] = {"role": message.role.value}
+    if message.images:
+        content: list[dict[str, Any]] = []
+        if message.content:
+            content.append({"type": "text", "text": message.content})
+        content.extend(
+            {
+                "type": "image_url",
+                "image_url": {"url": f"data:{image.mime};base64,{image.data_base64}"},
+            }
+            for image in message.images
+        )
+        payload["content"] = content
+    else:
+        payload["content"] = message.content
+    if message.name:
+        payload["name"] = message.name
+    return payload
 
 
 def _extract_text(content: Any, provider: str) -> str:
@@ -32,14 +53,7 @@ class OpenAICompatibleProvider(HttpProvider):
         model = self._require_model(request)
         payload: dict[str, Any] = {
             "model": model,
-            "messages": [
-                {
-                    "role": message.role.value,
-                    "content": message.content,
-                    **({"name": message.name} if message.name else {}),
-                }
-                for message in request.messages
-            ],
+            "messages": [_message_payload(message) for message in request.messages],
         }
         if request.temperature is not None:
             payload["temperature"] = request.temperature

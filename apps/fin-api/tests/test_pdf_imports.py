@@ -8,10 +8,16 @@ import io
 from typing import Any
 
 import httpx
+from PIL import Image, ImageDraw
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
-from reportlab.platypus import SimpleDocTemplate, Table, TableStyle
+from reportlab.platypus import Image as PDFImage
+from reportlab.platypus import PageBreak, SimpleDocTemplate, Table, TableStyle
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
+from fin_api.models import AIUsage
+from fin_api.services.pdf_import import render_pdf_pages
 from tests.helpers import auth_headers, create_account
 
 PDF_ROWS = [
@@ -37,6 +43,37 @@ def _blank_pdf() -> bytes:
     buffer = io.BytesIO()
     SimpleDocTemplate(buffer, pagesize=A4).build([])
     return buffer.getvalue()
+
+
+def _image_only_pdf(pages: int = 1) -> bytes:
+    """Build a scanned-like PDF: raster images only, with no extractable text."""
+
+    image = Image.new("RGB", (320, 160), color="white")
+    draw = ImageDraw.Draw(image)
+    draw.rectangle((20, 20, 300, 140), outline="black", width=4)
+    draw.line((30, 60, 290, 60), fill="black", width=3)
+    draw.line((30, 100, 220, 100), fill="black", width=3)
+    encoded = io.BytesIO()
+    image.save(encoded, format="PNG")
+    buffer = io.BytesIO()
+    story: list[Any] = []
+    for index in range(pages):
+        if index:
+            story.append(PageBreak())
+        encoded.seek(0)
+        story.append(PDFImage(encoded, width=300, height=150))
+    SimpleDocTemplate(buffer, pagesize=A4).build(story)
+    return buffer.getvalue()
+
+
+async def _add_mock(client: httpx.AsyncClient, headers: dict[str, str]) -> dict[str, Any]:
+    response = await client.post(
+        "/v1/ai/providers",
+        json={"provider": "mock", "model": "mock-1"},
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
 
 
 def _mapping(**overrides: Any) -> dict[str, Any]:
@@ -174,7 +211,7 @@ async def test_pdf_missing_mapped_columns_reports_header_and_missing(
     assert (await client.get("/v1/imports", headers=headers)).json() == []
 
 
-async def test_pdf_without_tables_is_rejected_as_unsupported_scan(
+async def test_pdf_without_tables_is_typed_ocr_unavailable_without_provider(
     client: httpx.AsyncClient,
 ) -> None:
     headers = await auth_headers(client)
@@ -185,11 +222,153 @@ async def test_pdf_without_tables_is_rejected_as_unsupported_scan(
         json=_pdf_body(account["id"], _blank_pdf()),
         headers=headers,
     )
+    assert response.status_code == 503, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ai_unavailable"
+    assert "vision" in error["message"]
+    assert error["details"]["reason"] == "no_vision_provider"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_blank_pdf_with_mock_is_typed_invalid_input(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await _add_mock(client, headers)
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _blank_pdf()),
+        headers=headers,
+    )
     assert response.status_code == 400, response.text
     error = response.json()["error"]
     assert error["code"] == "invalid_input"
-    assert "OCR" in error["message"]
-    assert "pages" in error["details"]
+    assert error["message"] == "PDF has no pages to OCR"
+    assert error["details"] == {"pages": 0}
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+async def test_scanned_pdf_uses_mock_ocr_in_preview_commit_and_ledger(
+    client: httpx.AsyncClient, db: AsyncEngine
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await _add_mock(client, headers)
+    raw = _image_only_pdf()
+
+    response = await client.post(
+        "/v1/imports/preview-pdf", json=_pdf_body(account["id"], raw), headers=headers
+    )
+    assert response.status_code == 201, response.text
+    preview = response.json()
+    assert preview["rows_ok"] == 1
+    assert preview["rows_error"] == 0
+    assert preview["duplicates"] == 0
+    row = preview["rows"][0]
+    assert row["date"] == "2026-01-15"
+    assert row["amount_minor"] == 1250
+    assert row["currency"] == "EUR"
+    assert row["counterparty"] == "Mock Merchant"
+    assert row["description"] is None
+    assert row["error"] is None
+
+    expected_hash = hashlib.sha256(raw).hexdigest()
+    detail = (await client.get(f"/v1/imports/{preview['import_id']}", headers=headers)).json()
+    assert detail["source_format"] == "pdf"
+    assert detail["file_hash"] == expected_hash
+
+    committed = await _commit(client, headers, preview["import_id"])
+    assert committed["created"] == 1
+    items = (await client.get("/v1/transactions", headers=headers)).json()["items"]
+    assert len(items) == 1
+    assert items[0]["date"] == "2026-01-15"
+    assert items[0]["amount_minor"] == 1250
+    assert items[0]["counterparty"] == "Mock Merchant"
+    assert items[0]["source"] == "import"
+
+    async with AsyncSession(db) as session:
+        rows = list(await session.scalars(select(AIUsage)))
+    assert len(rows) == 1
+    assert rows[0].kind == "ocr"
+    assert rows[0].provider == "mock"
+    assert rows[0].total_tokens > 0
+    assert rows[0].cost_micros == 0
+
+
+async def test_scanned_pdf_respects_mapping_date_format_and_columns(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await _add_mock(client, headers)
+    mapping = _mapping(
+        delimiter=";",
+        date_format="%d/%m/%Y",
+        counterparty_column=None,
+        description_column="Description",
+    )
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _image_only_pdf(), mapping),
+        headers=headers,
+    )
+    assert response.status_code == 201, response.text
+    row = response.json()["rows"][0]
+    assert row["date"] == "2026-01-15"
+    assert row["amount_minor"] == 1250
+    assert row["currency"] == "EUR"
+    assert row["description"] == "Mock Merchant"
+    assert row["counterparty"] is None
+
+
+async def test_scanned_pdf_without_provider_is_typed_unavailable(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+
+    response = await client.post(
+        "/v1/imports/preview-pdf",
+        json=_pdf_body(account["id"], _image_only_pdf()),
+        headers=headers,
+    )
+    assert response.status_code == 503, response.text
+    error = response.json()["error"]
+    assert error["code"] == "ai_unavailable"
+    assert error["details"]["reason"] == "no_vision_provider"
+    assert (await client.get("/v1/imports", headers=headers)).json() == []
+
+
+def test_render_pdf_pages_is_bounded_and_returns_decodable_images() -> None:
+    raw = _image_only_pdf(pages=12)
+
+    pages = render_pdf_pages(raw)
+
+    assert len(pages) == 10
+    for page in pages:
+        assert page.startswith(b"\xff\xd8\xff")
+        assert 0 < len(page) <= 5 * 1024 * 1024
+        with Image.open(io.BytesIO(page)) as decoded:
+            assert decoded.width > 0
+            assert decoded.height > 0
+
+
+async def test_pdf_missing_mapped_columns_does_not_fall_back_to_ocr(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await _add_mock(client, headers)
+    raw = _pdf([["Date", "Amount", "Notes"], ["2026-12-01", "-5.00", "Coffee"]])
+
+    response = await client.post(
+        "/v1/imports/preview-pdf", json=_pdf_body(account["id"], raw), headers=headers
+    )
+    assert response.status_code == 400, response.text
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == "PDF table does not contain the mapped columns"
     assert (await client.get("/v1/imports", headers=headers)).json() == []
 
 

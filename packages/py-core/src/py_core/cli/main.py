@@ -58,7 +58,9 @@ def _models_for(config: AppConfig, provider: str | None) -> list[dict[str, Any]]
             {"id": model, "provider": provider, "capabilities": entry.capabilities}
             for model in entry.models
         ]
-    result: list[dict[str, Any]] = [{"id": "mock-1", "provider": "mock", "capabilities": ["chat"]}]
+    result: list[dict[str, Any]] = [
+        {"id": "mock-1", "provider": "mock", "capabilities": ["chat", "vision"]}
+    ]
     for provider_id, entry in sorted(config.merged_providers().items()):
         if provider_id == "mock":
             continue

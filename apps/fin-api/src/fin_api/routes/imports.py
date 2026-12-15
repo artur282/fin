@@ -15,8 +15,9 @@ from py_core.ids import uuid7
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from fin_api.config import Settings
 from fin_api.db import get_session
-from fin_api.deps import Principal, get_principal
+from fin_api.deps import Principal, get_app_settings, get_principal
 from fin_api.models import Account, Import, Transaction
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
@@ -29,7 +30,12 @@ from fin_api.schemas import (
     ImportRow,
 )
 from fin_api.services.csv_import import MAX_CONTENT_BYTES, ParsedRow, parse_csv
-from fin_api.services.pdf_import import pdf_to_csv
+from fin_api.services.ocr import ReceiptPayload, extract_receipt, resolve_vision_provider
+from fin_api.services.pdf_import import (
+    extract_text_pdf_csv,
+    receipts_to_csv,
+    render_pdf_pages,
+)
 
 router = APIRouter(tags=["imports"])
 
@@ -195,6 +201,38 @@ async def preview_import(
     )
 
 
+async def _ocr_pdf_csv(
+    session: AsyncSession,
+    settings: Settings,
+    user_id: UUID,
+    raw: bytes,
+    mapping: ImportMapping,
+    pages: int,
+) -> str:
+    provider_row = await resolve_vision_provider(session, user_id)
+    if pages == 0:
+        raise AppError(ErrorCode.INVALID_INPUT, "PDF has no pages to OCR", details={"pages": 0})
+    images = render_pdf_pages(raw)
+    if not images:
+        raise AppError(ErrorCode.INVALID_INPUT, "PDF has no pages to OCR", details={"pages": pages})
+    receipts: list[ReceiptPayload] = []
+    try:
+        for image in images:
+            result = await extract_receipt(
+                session,
+                settings,
+                user_id=user_id,
+                raw_image=image,
+                provider_row=provider_row,
+            )
+            receipts.append(result.receipt)
+    except AppError:
+        # Persist ledger rows for pages already sent before surfacing a typed failure.
+        await session.commit()
+        raise
+    return receipts_to_csv(mapping, receipts)
+
+
 @router.post(
     "/imports/preview-pdf",
     response_model=ImportPreviewResponse,
@@ -203,6 +241,7 @@ async def preview_import(
 async def preview_pdf_import(
     request: ImportPreviewPdfRequest,
     principal: Principal = Depends(get_principal),
+    settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_session),
 ) -> ImportPreviewResponse:
     try:
@@ -216,7 +255,11 @@ async def preview_pdf_import(
             details={"bytes": len(raw), "max_bytes": MAX_CONTENT_BYTES},
         )
     account = await _load_account(session, principal, request.account_id)
-    canonical = pdf_to_csv(raw, request.mapping)
+    canonical, pages = extract_text_pdf_csv(raw, request.mapping)
+    if canonical is None:
+        canonical = await _ocr_pdf_csv(
+            session, settings, principal.user_id, raw, request.mapping, pages
+        )
     parsed = parse_csv(canonical, request.mapping, account.currency)
     return await _store_preview(
         session,
