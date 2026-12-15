@@ -1830,6 +1830,50 @@ fn an_account_archive_is_queued_as_the_api_boolean() {
 }
 
 #[test]
+fn an_archived_account_create_is_queued_as_the_api_boolean() {
+    let dir = TempDir::new("archive-create-outbox");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({
+                "name": "Old checking",
+                "type": "checking",
+                "currency": "EUR",
+                "opening_balance_minor": 0,
+                "archived_at": "2026-12-03T00:00:00.000Z"
+            }),
+        })
+        .expect("create archived");
+    let pending = store
+        .pending_for_entity(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("the create must be queued");
+    assert_eq!(pending.op, MutationOp::Create);
+    assert_eq!(
+        pending.payload["archived"],
+        json!(true),
+        "the outbox must send the API's archived flag on create"
+    );
+    assert!(!pending
+        .payload
+        .as_object()
+        .expect("the create payload is an object")
+        .contains_key("archived_at"));
+    let row = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("row")
+        .expect("the account must exist");
+    assert_eq!(
+        row["archived_at"],
+        json!("2026-12-03T00:00:00.000Z"),
+        "the archive timestamp stays in the local mirror"
+    );
+}
+
+#[test]
 fn archiving_a_never_synced_account_is_rejected() {
     let dir = TempDir::new("archive-pending-create");
     let mut store = LocalStore::open(dir.db()).expect("open");

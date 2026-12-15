@@ -1327,11 +1327,31 @@ fn a_restored_account_create_payload_matches_the_server_account_create() {
         .iter()
         .find(|mutation| mutation.entity == Entity::Account)
         .expect("the account create must be queued");
-    assert!(!account
+    let mut keys: Vec<&str> = account
         .payload
         .as_object()
         .expect("the create payload is an object")
-        .contains_key("archived"));
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        vec![
+            "archived",
+            "currency",
+            "institution",
+            "name",
+            "opening_balance_minor",
+            "type",
+        ],
+        "a restored archived account create payload must match AccountCreate"
+    );
+    assert_eq!(
+        account.payload["archived"],
+        json!(true),
+        "a restored archived account must upload archived"
+    );
     assert!(!account
         .payload
         .as_object()

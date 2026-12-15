@@ -138,6 +138,7 @@ private data class AccountCreatePayload(
     val currency: String,
     val institution: String? = null,
     @SerialName("opening_balance_minor") val openingBalanceMinor: Long = 0,
+    val archived: Boolean = false,
 )
 
 @Serializable

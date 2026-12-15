@@ -322,9 +322,21 @@ class LocalBackupRepositoryTest {
 
         // Every payload is exactly the server create schema: no id, no version
         // and no timestamps, which the create models reject as extra fields.
+        val activeAccount = byEntity.getValue("account").first()
         assertEquals(
-            setOf("name", "type", "currency", "institution", "opening_balance_minor"),
-            payloadKeys(byEntity.getValue("account").first()),
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
+            payloadKeys(activeAccount),
+        )
+        assertEquals(
+            JsonPrimitive(false),
+            Json.parseToJsonElement(activeAccount.payloadJson).jsonObject["archived"],
         )
         assertEquals(
             setOf("name", "kind", "parent_id", "color"),
@@ -364,6 +376,44 @@ class LocalBackupRepositoryTest {
         assertEquals(
             setOf("name", "target_minor", "currency", "target_date", "account_id"),
             payloadKeys(byEntity.getValue("goal").first()),
+        )
+    }
+
+    @Test
+    fun restoreQueuesArchivedAccountsWithArchivedTrueAndActiveAccountsWithFalse() = runTest {
+        seedDeviceLedger()
+        val base = Json.parseToJsonElement(RICH_BACKUP).jsonObject
+        val archivedAt = "2026-01-05T09:00:00Z"
+        val accounts = base.arr("accounts").map { row ->
+            if (row.string("id") == ACCOUNT_B) {
+                JsonObject(row + mapOf("archived_at" to JsonPrimitive(archivedAt)))
+            } else {
+                row
+            }
+        }
+        val backup = JsonObject(base + mapOf("accounts" to JsonArray(accounts)))
+
+        assertEquals(BackupRestore.Restored, repository.restore(readyLedger(backup.toString())))
+
+        assertEquals(archivedAt, store.account(ACCOUNT_B)?.archivedAt)
+        assertNull(store.account(ACCOUNT_A)?.archivedAt)
+        val outbox = store.pendingMutations(100).filter { it.entity == "account" }
+        val active = outbox.single { it.entityId == ACCOUNT_A }
+        val archived = outbox.single { it.entityId == ACCOUNT_B }
+        val activePayload = Json.parseToJsonElement(active.payloadJson).jsonObject
+        val archivedPayload = Json.parseToJsonElement(archived.payloadJson).jsonObject
+        assertEquals(JsonPrimitive(false), activePayload["archived"])
+        assertEquals(JsonPrimitive(true), archivedPayload["archived"])
+        assertEquals(
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
+            archivedPayload.keys,
         )
     }
 

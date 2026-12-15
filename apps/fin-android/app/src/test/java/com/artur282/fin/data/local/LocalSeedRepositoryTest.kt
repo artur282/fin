@@ -98,13 +98,21 @@ class LocalSeedRepositoryTest {
             outbox.single { it.entity == "account" }.payloadJson,
         ).jsonObject
         assertEquals(
-            setOf("name", "type", "currency", "institution", "opening_balance_minor"),
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
             account.keys,
         )
         assertEquals("\"Cash\"", account["name"].toString())
         assertEquals("\"cash\"", account["type"].toString())
         assertEquals("\"ARS\"", account["currency"].toString())
         assertEquals("0", account["opening_balance_minor"].toString())
+        assertEquals("false", account["archived"].toString())
 
         val salary = Json.parseToJsonElement(
             outbox.single { it.entityId == store.activeCategories().single { it.name == "Salary" }.id }

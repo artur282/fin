@@ -7,6 +7,7 @@ import com.artur282.fin.data.api.AccountDto
 import com.artur282.fin.data.api.AppliedMutationDto
 import com.artur282.fin.data.api.BootstrapDto
 import com.artur282.fin.data.api.PushResponseDto
+import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.FinDatabase
 import com.artur282.fin.data.db.LocalStore
 import com.artur282.fin.data.db.OutboxMutationEntity
@@ -62,7 +63,7 @@ class AccountsRepositoryTest {
     }
 
     @Test
-    fun createQueuesACreatePayloadWithNormalizedValuesAndNoArchivedField() = runTest {
+    fun createQueuesACreatePayloadWithNormalizedValuesAndArchivedFalse() = runTest {
         val id = repo.create(
             AccountInput(
                 name = "  Checking  ",
@@ -92,7 +93,14 @@ class AccountsRepositoryTest {
 
         val payload = mutation.payload()
         assertEquals(
-            setOf("name", "type", "currency", "institution", "opening_balance_minor"),
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
             payload.keys,
         )
         assertEquals(JsonPrimitive("Checking"), payload["name"])
@@ -100,6 +108,7 @@ class AccountsRepositoryTest {
         assertEquals(JsonPrimitive("EUR"), payload["currency"])
         assertEquals(JsonPrimitive("Bank"), payload["institution"])
         assertEquals(JsonPrimitive(12_345L), payload["opening_balance_minor"])
+        assertEquals(JsonPrimitive(false), payload["archived"])
     }
 
     @Test
@@ -115,6 +124,7 @@ class AccountsRepositoryTest {
         val payload = store.outboxForEntity(id).single().payload()
         assertEquals(JsonNull, payload["institution"])
         assertEquals(JsonPrimitive(0L), payload["opening_balance_minor"])
+        assertEquals(JsonPrimitive(false), payload["archived"])
     }
 
     @Test
@@ -207,12 +217,20 @@ class AccountsRepositoryTest {
         assertEquals(0, mutation.baseVersion)
         val payload = mutation.payload()
         assertEquals(
-            setOf("name", "type", "currency", "institution", "opening_balance_minor"),
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
             payload.keys,
         )
         assertEquals(JsonPrimitive("Savings"), payload["name"])
         assertEquals(JsonPrimitive("USD"), payload["currency"])
         assertEquals(JsonPrimitive(-500L), payload["opening_balance_minor"])
+        assertEquals(JsonPrimitive(false), payload["archived"])
     }
 
     @Test
@@ -412,11 +430,19 @@ class AccountsRepositoryTest {
         assertEquals(1, archive.baseVersion)
         assertTrue(archive.createdAt > create.createdAt)
         assertEquals(mapOf("archived" to JsonPrimitive(true)), archive.payload())
-        // The create schema has no archive field: never send archived_at/archived there.
+        // Active creates carry archived false; the archive update still follows.
         assertEquals(
-            setOf("name", "type", "currency", "institution", "opening_balance_minor"),
+            setOf(
+                "name",
+                "type",
+                "currency",
+                "institution",
+                "opening_balance_minor",
+                "archived",
+            ),
             create.payload().keys,
         )
+        assertEquals(JsonPrimitive(false), create.payload()["archived"])
 
         // Editing while archived rewrites the create payload and keeps the archive update.
         repo.update(
@@ -434,6 +460,7 @@ class AccountsRepositoryTest {
         assertEquals(archive.mutationId, afterEdit[1].mutationId)
         assertEquals(JsonPrimitive("Daily wallet"), afterEdit[0].payload()["name"])
         assertEquals(JsonPrimitive(250L), afterEdit[0].payload()["opening_balance_minor"])
+        assertEquals(JsonPrimitive(true), afterEdit[0].payload()["archived"])
         assertEquals(mapOf("archived" to JsonPrimitive(true)), afterEdit[1].payload())
 
         // Push order: the create assigns version 1, then the archive update applies on top.
@@ -466,6 +493,58 @@ class AccountsRepositoryTest {
         assertEquals(1, remaining.size)
         assertEquals("create", remaining.single().op)
         assertNull(store.account(second)?.archivedAt)
+    }
+
+    @Test
+    fun editingAndUnarchivingARestoredArchivedCreateUpdatesItsArchivedFlag() = runTest {
+        store.inTransaction {
+            store.putAccount(
+                AccountEntity(
+                    id = "restored",
+                    name = "Old savings",
+                    type = "savings",
+                    currency = "EUR",
+                    archivedAt = "2026-01-05T09:00:00Z",
+                    version = 1,
+                    createdAt = "2026-01-01T00:00:00Z",
+                    updatedAt = "2026-01-05T09:00:00Z",
+                ),
+            )
+            store.putOutbox(
+                OutboxMutationEntity(
+                    mutationId = "restored-create",
+                    clientId = store.clientId(),
+                    entity = "account",
+                    entityId = "restored",
+                    op = "create",
+                    baseVersion = 0,
+                    payloadJson = """{"name":"Old savings","type":"savings","currency":"EUR","institution":null,"opening_balance_minor":0,"archived":true}""",
+                    createdAt = 1_000L,
+                ),
+            )
+        }
+
+        repo.update(
+            "restored",
+            AccountInput(
+                name = "Edited savings",
+                type = "savings",
+                currency = "EUR",
+                openingBalanceMinor = 10,
+            ),
+        )
+
+        val edited = store.outboxForEntity("restored").single()
+        assertEquals("create", edited.op)
+        assertEquals(JsonPrimitive("Edited savings"), edited.payload()["name"])
+        assertEquals(JsonPrimitive(true), edited.payload()["archived"])
+
+        repo.unarchive("restored")
+
+        assertNull(store.account("restored")?.archivedAt)
+        val unarchived = store.outboxForEntity("restored").single()
+        assertEquals("create", unarchived.op)
+        assertEquals(JsonPrimitive(false), unarchived.payload()["archived"])
     }
 
     @Test

@@ -419,16 +419,17 @@ fn api_payload(document: &Value) -> Value {
 }
 
 /// The outbox projection: the API payload plus the per-entity translation of
-/// mirror columns that the REST contract spells differently. An account create
-/// has no `archived` field; an update does, so the archive timestamp stays in
-/// the mirror and only an update translates it.
+/// mirror columns that the REST contract spells differently. An account sends
+/// `archived` instead of the mirror's `archived_at`; a create only spells it
+/// out when archived, so an active AccountCreate keeps its optional default.
 fn outbox_payload(entity: Entity, document: &Value, op: MutationOp) -> Value {
     let mut projected = api_payload(document);
     if entity == Entity::Account {
         if let Value::Object(map) = &mut projected {
             if let Some(archived_at) = map.remove("archived_at") {
-                if op == MutationOp::Update {
-                    map.insert("archived".to_string(), Value::Bool(!archived_at.is_null()));
+                let archived = !archived_at.is_null();
+                if archived || op == MutationOp::Update {
+                    map.insert("archived".to_string(), Value::Bool(archived));
                 }
             }
         }

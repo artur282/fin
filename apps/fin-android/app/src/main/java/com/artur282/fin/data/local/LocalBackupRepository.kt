@@ -191,6 +191,8 @@ class LocalBackupRepository(
      * One create per restored row (A4): a later connect-to-empty-server upload
      * pushes the restored ledger through the normal outbox path. The payload is
      * the server create schema only; ids and versions travel in the mutation.
+     * An archived account carries `archived: true` so the server restores its
+     * archived state on upload instead of creating it active.
      */
     private fun BackupLedger.toOutbox(clientId: String): List<OutboxMutationEntity> {
         val stamp = nowMillis()
@@ -242,6 +244,7 @@ private fun AccountEntity.toCreatePayload(): String = PayloadJson.encodeToString
         currency = currency,
         institution = institution,
         openingBalanceMinor = openingBalanceMinor,
+        archived = archivedAt != null,
     ),
 )
 
@@ -323,6 +326,7 @@ private data class BackupAccountPayload(
     val currency: String,
     val institution: String? = null,
     @SerialName("opening_balance_minor") val openingBalanceMinor: Long = 0,
+    val archived: Boolean = false,
 )
 
 @Serializable

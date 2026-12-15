@@ -102,7 +102,8 @@ platform default policy.
   and one coalesced outbox mutation in a transaction with the API validation
   (name 1..120, type enum, three-letter currency, institution at most 120, int64
   opening balance) and reject a currency change while the account has live
-  transactions. A pending create keeps the create schema; archiving an unsynced
+  transactions. A pending create carries the full create schema including
+  `archived` (true only for a restored archived account); archiving an unsynced
   account queues a follow-up `update` (`{"archived": true}`) based on version
   1; a synced account merges edits and the `archived` flag into one update.
   Local mode updates Room immediately; server mode queues the mutation and
@@ -227,8 +228,9 @@ With a passphrase, export writes the portable v2 encrypted envelope instead:
   `last_seq = 0, bootstrap_done = false`, and one `create` with base version
   0 is queued per restored row, so connecting later to an empty server uploads
   the restored ledger. Categories are queued parent-first so the server accepts
-  the tree. The transaction payload is the server create schema only
-  (no id, version or timestamps).
+  the tree. A restored archived account is queued with `archived: true` so the
+  upload keeps its archived state. The remaining payloads are the server create
+  schema only (no id, version or timestamps).
 - **Local only.** A server profile keeps the server export and sync contract;
   the card is hidden and both operations return a typed message. The
   **Use server data** confirmation in the connect flow offers **Export backup**

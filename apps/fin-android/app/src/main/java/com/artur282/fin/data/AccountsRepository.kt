@@ -38,10 +38,12 @@ data class AccountInput(
  * Offline-first writes for accounts, mirroring [MovesRepository].
  *
  * Each action writes the local row and coalesces the open outbox mutations in
- * one Room transaction. A pending create keeps the create schema (which has no
- * archive field); archiving an unsynced account queues a follow-up update with
- * base version 1 so the server applies the create first and the archive next.
- * A synced account coalesces edits and the archived flag into one update.
+ * one Room transaction. A create payload carries the full AccountCreate schema,
+ * including the `archived` flag that preserves a restored archived account.
+ * Archiving an unsynced account queues a follow-up update with base version 1 so
+ * the server applies the create first and the archive next; editing a pending
+ * create rewrites its payload from the local row. A synced account coalesces
+ * edits and the archived flag into one update.
  */
 class AccountsRepository(
     private val store: LocalStore,
@@ -116,7 +118,9 @@ class AccountsRepository(
                     // server has not seen the row; a queued archive update stays.
                     store.putOutbox(
                         pendingCreate.copy(
-                            payloadJson = PayloadJson.encodeToString(clean.createPayload()),
+                            payloadJson = PayloadJson.encodeToString(
+                                clean.createPayload(archived = row.archivedAt != null),
+                            ),
                         ),
                     )
                 } else {
@@ -180,10 +184,18 @@ class AccountsRepository(
                                 ),
                             )
                         }
-                    } else if (pendingUpdate != null) {
+                    } else {
                         // Unarchiving before the first sync: the create alone
-                        // matches the server row, so drop the redundant update.
-                        store.deleteOutbox(pendingUpdate.mutationId)
+                        // matches the server row, so clear its archived flag
+                        // and drop any redundant update.
+                        store.putOutbox(
+                            pendingCreate.copy(
+                                payloadJson = mergeArchived(pendingCreate.payloadJson, false),
+                            ),
+                        )
+                        if (pendingUpdate != null) {
+                            store.deleteOutbox(pendingUpdate.mutationId)
+                        }
                     }
                 } else {
                     val latest = pending.lastOrNull()
@@ -271,12 +283,13 @@ class AccountsRepository(
         )
     }
 
-    private fun CleanAccount.createPayload() = AccountCreatePayload(
+    private fun CleanAccount.createPayload(archived: Boolean = false) = AccountCreatePayload(
         name = name,
         type = type,
         currency = currency,
         institution = institution,
         openingBalanceMinor = openingBalanceMinor,
+        archived = archived,
     )
 
     private fun CleanAccount.updatePayload(): String = buildJsonObject {
@@ -350,4 +363,5 @@ private data class AccountCreatePayload(
     val currency: String,
     val institution: String? = null,
     @SerialName("opening_balance_minor") val openingBalanceMinor: Long = 0,
+    val archived: Boolean = false,
 )
