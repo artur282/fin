@@ -15,7 +15,7 @@ Branch: main. Delivery: direct commits on main. Test runner: make check, cargo t
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1-S4 | delegated | done | Upgraded rich/mypy/reportlab + locks, web deps, sha2 0.11, action SHA pins, dependabot ecosystems, CI audits, dependency policy tests; make check green; cargo test/clippy green with GNOME SDK env (exact command needs host libs) |
-| T2 | S5 + verification | inline | pending | Parent: close superseded PRs #2,#4,#5,#6,#7,#10,#32-#41 and #29 after push; Docker PRs #30/#31 deferred (python 3.15 / node 26 mismatch CI 3.12/24) |
+| T2 | S5 + verification | inline | done | Superseded Dependabot PRs closed after push; #30/#31 Docker majors closed as deferred (CI 3.12/24); #29 closed with alerts at 0; full make check green |
 
 ## Log
 
@@ -30,3 +30,5 @@ L4 (T1, 2026-12-14): S2-S4 CI/ecosystem/tests. Actions pinned to commit SHAs wit
 L5 (T1 verification, 2026-12-14): make check green (py-core 64, API 203, CLI 90, web 198). Exact "cd apps/fin-desktop/src-tauri && cargo test && cargo clippy --all-targets -- -D warnings" fails on this host because system pkg-config lacks cairo, gdk-pixbuf, libsoup-3.0 and javascriptcoregtk-4.1. With the documented GNOME SDK env from scripts/desktop-build.sh (PKG_CONFIG_PATH, PKG_CONFIG_SYSROOT_DIR, RUST_FONTCONFIG_DLOPEN) cargo test passes (89 lib + 63 bin, 1 network E2E ignored) and cargo clippy --all-targets -- -D warnings passes. Local audits with pinned pip-audit on fin-api/fin-cli found no known vulnerabilities; npm audit on fin-web/fin-desktop reports 0 vulnerabilities.
 
 L6 (T2 for parent): Deferred Docker PRs #30 (python 3.15-alpine) and #31 (node 26-alpine) conflict with CI python 3.12 / node 24 and requires-python >=3.12. Superseded open PRs to close after push: #2, #4, #5, #6, #7, #10, #32-#41. Close issue #29 once alerts stay at zero.
+
+L6 (closure, 2026-12-14): full integration gates green (80/307/116/295, Android, cargo 126+72, clippy); Dependabot alerts 0; superseded PRs and #29 closed; Docker major bumps #30/#31 closed as deferred.

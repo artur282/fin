@@ -24,7 +24,11 @@ stdout is reserved for JSON-RPC; diagnostics go to stderr.
 | `add_transaction` | write | `{account_id, date, amount_minor, currency, counterparty?, description?, category_id?}` | `{"transaction": {...}}` |
 
 Every tool publishes a JSON Schema object, a description and at least one valid
-example in `tools/list`.
+example in `tools/list`. `forecast_cashflow` accepts an ISO-4217 `currency`
+and, when matching FX rates exist, converts foreign rows and returns
+`converted_transactions`, `excluded_transactions` and `applied_rates`.
+There is no FX-rate CRUD or OCR tool in the MCP surface; use the CLI or API
+for those.
 
 ## Write safety
 

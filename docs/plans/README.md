@@ -12,7 +12,7 @@ This directory contains the complete plan for this product and the shared platfo
 
 ## Status
 
-Phase 0 and Phase 1 are implemented in this repository: the shared platform core, the Fin API (auth, accounts, categories, transactions, sync, subscriptions, budgets, goals, reports, forecast and CSV/PDF imports), the web client for all of them, and the `fin` CLI with its MCP stdio proxy. Desktop, Android, scanned-PDF OCR, the AI gateway and a real VPS deployment are not implemented yet. See the root `README.md` and `ROADMAP.md` for the honest current state.
+Phase 0 and Phase 1 are implemented in this repository: the shared platform core, the Fin API (auth with rate limiting and password/email recovery, accounts, categories, transactions, sync, subscriptions, budgets, goals, reports, forecast, manual FX conversion, CSV/PDF imports with scanned-PDF OCR, optional AI gateway with cost caps/usage ledger/master-key rotation and receipt OCR, and local backup/encryption hardening), the web client (including `/receipts`, auth recovery pages, FX rates and the PWA app-shell service worker), the `fin` CLI with its MCP stdio proxy, the Tauri 2 desktop shell and Android client with local-first profiles and sync. Remaining limits are at-rest database encryption (#53), Android physical-device verification/release, embeddings and signed desktop packages/.deb; permanent VPS/public hosting remains out of scope. See the root `README.md` and `ROADMAP.md` for the honest current state.
 
 ## How to use it
 

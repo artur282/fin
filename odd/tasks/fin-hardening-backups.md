@@ -19,7 +19,7 @@ Branch: main. Delivery: feature commits on main. Test runner: make check, cargo 
 | T2a | S5 Android backup follow-ups | delegated | done | parent-first categories, strict UTF-8, cap constant; android-check green |
 | T2b-desktop | S5 desktop backup follow-ups | delegated | done | read-tx export, 501-row test, profile-before-parse, version/name parity; cargo 125+72/+1 ignored clippy green |
 | T2b-web | S5 web backup follow-ups | delegated | done | shared 10 MiB constants, deferred revoke, download notices; web 295 tests+build green; A6 clients done Android/desktop |
-| T3 | verification/docs | inline | pending | |
+| T3 | verification/docs | inline | done | README/ROADMAP/docs updated; full make check (80/307/116/295), android-check, cargo 126+72 (+1 ignored), clippy green |
 
 ## Log
 
@@ -33,3 +33,5 @@ L4 (desktop Rust follow-ups, 2026-12-14): export reads in one read transaction s
 
 L5 (API, 2026-12-14): csv strict parsing + field limits -> typed invalid_input; pdfplumber errors wrapped, 50-page/1000-row/10000-cell caps, header-only error; import commit FOR UPDATE and replay rows_ok=created+skipped; schema 10 MiB content limits; int64 bounds on money inputs; AccountCreate archived/archived_at; UTC utc_today() helper; budgets category cache. API 307 tests green.
 L6 (clients, 2026-12-14): web shared MAX_FILE_BYTES/constants, deferred URL.revokeObjectURL via downloadJsonFile, honest download notices; Android and desktop account create payloads now send archived true for archived restored accounts (active omit/false); android-check, cargo 126+72 clippy green.
+
+L7 (final verification, 2026-12-14): full gates green: make check 80/307/116/295, android-check, cargo 126+72 (+1 ignored) + clippy; alembic single head f4a7c2e9b1d6.

@@ -48,6 +48,40 @@ recovery path.
 - Server `GET /v1/export`, the sync protocol and the server-profile behavior are
   unchanged.
 
-Related: [ADR 0007](0007-local-first-clients.md), issue #42,
+## Amendment (2026-12-14): encrypted v2 backup envelope
+
+The plaintext v1 document above remains supported and is still the default when the
+export passphrase is empty. The following additions are optional and backward
+compatible:
+
+- **Portable v2 envelope.** Exporting with a passphrase writes
+  `{kind: "fin-local-backup", schema_version: 2, encryption: {alg: "AES-256-GCM", kdf:
+  "PBKDF2-HMAC-SHA256", iterations: 600000, salt, nonce}, ciphertext}`. The PBKDF2 key
+  uses the UTF-8 passphrase, a 16-byte random salt, 600000 iterations and 32 output
+  bytes; AES-256-GCM uses a 12-byte random nonce and the UTF-8 AAD
+  `fin-local-backup:v2`; standard padded base64 wraps the salt, nonce and
+  `ciphertext||tag`. The plaintext inside is the exact v1 JSON document. Android and
+  desktop share the same fixed test vector and byte format.
+- **Strict validation, typed failures.** The envelope is validated before decryption
+  (kind, schema version 2, algorithm, KDF, iteration count, salt/nonce lengths,
+  non-empty ciphertext) and the inner v1 document then runs the existing validator. A
+  wrong passphrase or tampered ciphertext is a typed wrong-passphrase error
+  (`The passphrase is wrong or the backup file is corrupted`) and never touches the
+  ledger; a v2 file imported without a passphrase is a typed needs-passphrase error.
+  A v1 import ignores an unused passphrase.
+- **Cap and safety.** The 10 MiB cap applies to the input file, the plaintext document
+  and the encrypted output. The passphrase is never stored on the device or in the
+  backup and cannot be recovered; losing it makes the backup unrecoverable, and the UI
+  says so. Desktop export reads the ledger in one transaction (so large ledgers export
+  consistently), validates the profile before parsing and matches Android's
+  version/name validation.
+- **fx_rates and restore hardening.** Backups include an optional `fx_rates` array;
+  older files without it restore with no rates. Restore validates archived account
+  state, re-enqueues categories parent-first, queues restored archived accounts with
+  `archived: true`, and keeps every row untouched on rejection. Only local profiles
+  export/restore; server profiles keep the server export. Database encryption at rest
+  remains separate follow-up work (#53).
+
+Related: [ADR 0007](0007-local-first-clients.md), issue #42, issue #46,
 [`docs/local-first.md`](../local-first.md),
 [`odd/tasks/local-backup-restore.md`](../../odd/tasks/local-backup-restore.md).

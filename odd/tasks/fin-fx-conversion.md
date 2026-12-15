@@ -18,7 +18,7 @@ Branch: main. Delivery: feature commits on main. Test runner: make check, cargo 
 | T1 | S1-S3, S5 | delegated | done | commit FX API+CLI: 214 API + 106 CLI tests green; alembic c4f1a9d2b7e6 |
 | T2 | S4 web/offline | delegated | done | FX card, currency selectors, local-ledger BigInt parity, offline mirror; web 251 tests + build green |
 | T3 | S4 desktop/Android mirrors | delegated | done | Android Room v3 + desktop SQLite v4 fx_rates sync/backup/conversion; android 210 tests, cargo 121+72/+1 ignored, clippy green |
-| T4 | verification/docs | inline | pending | |
+| T4 | verification/docs | inline | done | README/ROADMAP/docs/ADR 0009 updated; full make check (80/307/116/295), android-check, cargo 126+72, clippy green |
 
 ## Log
 
@@ -30,3 +30,5 @@ L3 (API+CLI, 2026-12-14): fx_rates model/migration c4f1a9d2b7e6, fx_rate sync en
 
 L4 (web+offline, 2026-12-14): FxRate/AppliedFxRate types, /v1/fx-rates API/queries, Settings FX card server+local, Reports/Forecast currency selectors with conversion metadata, BigInt local conversion parity, offline mirror fx_rate read/write; web typecheck, 251 tests, build green.
 L5 (Android+desktop mirrors, 2026-12-14): Android Room v3 migration + fx_rate sync/backup/ledger conversion/Settings card/Reports currency selector (210 tests, android-check green); desktop schema v4 migration + fx_rate entity bootstrap/apply/push/write/backup optional arrays (cargo 121 lib + 72 bin +1 ignored, clippy green).
+
+L6 (final verification, 2026-12-14): full gates green: make check (py-core 80, API 307, CLI 116, web 295), make android-check, desktop cargo 126 lib + 72 bin (+1 ignored) + clippy -D warnings; alembic single head f4a7c2e9b1d6.

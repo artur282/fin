@@ -69,6 +69,46 @@ exports `fin-backup-YYYY-MM-DD.json` and can atomically replace its ledger from 
 without a server. The file is plaintext and capped at 10 MiB; restore clears and
 re-enqueues sync state. Server profiles keep the server export. See ADR 0008.
 
+## Amendment (2026-12-14): FX, encrypted backups, keyring credentials, Android accounts and PWA shell scope
+
+These changes extend the local-first clients while preserving the profile and sync
+rules above:
+
+- **FX conversion mirrors the server.** Android Room schema v3 and desktop SQLite schema
+  v4 add `fx_rates` to the synced entities and outbox. Local reports and budgets convert
+  foreign rows with the latest rate on or before each transaction date (direct then
+  reciprocal, integer micros, half away from zero), matching the API; the web local
+  ledger uses BigInt parity. The web Settings FX card, report currency selector and
+  conversion metadata apply in the native local mode and server mode. Forecast stays
+  server-only in local mode. This supersedes the earlier consequence that local reports
+  had no FX conversion; see ADR 0009.
+- **Encrypted backups and fx_rates in backups.** The backup envelope gains an optional
+  passphrase v2 format shared with Android (ADR 0008 amendment). Plaintext v1 stays the
+  default without a passphrase. Backups include optional `fx_rates`; older backups
+  without that key restore with no rates. Restored archived accounts upload as archived
+  and categories are re-enqueued parent-first.
+- **Desktop server credentials persist in the OS keyring.** The refresh token, normalized
+  server base URL and account email are stored under the `fin-desktop` keyring service;
+  the access token stays in memory only and is restored/rotated through the keyring.
+  Sign-out and 401 responses clear the keyring entry. When the keyring is unavailable the
+  command returns a typed error; login still succeeds as a memory-only session with an
+  explicit notice, and credentials are never written to plaintext files or SQLite. This
+  supersedes the earlier consequence that desktop credentials were session-only.
+- **Android accounts CRUD.** Android can list accounts with All/Active/Archived filters
+  and create, edit, archive and unarchive accounts beyond the seeded `Cash` account,
+  with API validation, outbox coalescing and currency-change rejection while live
+  transactions exist. This supersedes the earlier seeded-account-only limitation.
+- **PWA offline scope is the app shell only.** `public/sw.js` caches the app shell
+  (network-first navigation falling back to `/index.html`, cache-first static assets,
+  versioned cache, bypass for `/v1`, `/health`, non-GET, cross-origin and `/sw.js`)
+  and registration is production-gated. The browser data layer and auth flow are
+  unchanged: browser offline data still requires the desktop native local mode; the
+  service worker does not make financial data available offline in a browser.
+- **Remaining limits.** Room/SQLite databases are still not encrypted at rest
+  (follow-up issue #53); local mode remains single-profile and upload still requires an
+  empty server account. Desktop server profiles with no restored keyring session fall
+  back to the device copy with a notice.
+
 ## Alternatives considered
 
 - **Embed the API in the clients:** impossible on Android with the PostgreSQL-backed

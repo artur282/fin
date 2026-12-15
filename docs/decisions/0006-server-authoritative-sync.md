@@ -86,4 +86,14 @@ sync writes must not diverge, and PostgreSQL is the only canonical store.
   read model; bootstrap reads the entity tables. Full replay would add complexity without
   a v1 requirement.
 
+## Amendment (2026-12-14): FX rates join the synced entity set
+
+ADR 0009 adds `fx_rate` as a seventh synced entity (`fx_rates` table, migration
+`c4f1a9d2b7e6`). `bootstrap`, `push`, `pull` and `/v1/export` carry the same
+mutation service, `mutation_id`, `seq` cursor and soft-delete rules for it; the
+clients mirror it in Room v3, SQLite v4 and the web local ledger. Per-device sync
+rate limiting remains unimplemented (the auth-route limiter added later in issue
+#51 is a separate control). The original six-entity descriptions above are kept
+as historical context.
+
 Related: [ADR 0002](0002-mutation-service.md), [001 — Sincronización sin CRDT](../learning/001-sincronizacion-sin-crdt.md).

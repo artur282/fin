@@ -4,16 +4,20 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 
 [![CI](https://github.com/artur282/fin/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/artur282/fin/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Status: Phase 1](https://img.shields.io/badge/status-phase%201%20%C2%B7%20api%20%2B%20web-yellow)](ROADMAP.md)
+[![Status: Phase 1](https://img.shields.io/badge/status-phase%201%20%C2%B7%20local--first-yellow)](ROADMAP.md)
 
-> **Status: Phase 1.** The API, the web client, the `fin` CLI and its MCP stdio proxy cover
-> auth, accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
-> goals, monthly reports, cashflow forecast, CSV and text-based PDF imports. An optional AI
-> gateway covers provider configuration, ask and categorization. A Docker Compose deployment
-> exists. Android and the Tauri 2 desktop shell also work with no server: first run offers
-> **Use on this device** (a local Room/SQLite ledger with seeded accounts and categories, local
-> Home/Reports and optional connect/upload) or **Connect to a server**; the browser and
-> server-profile paths keep the existing API behavior. Scanned-PDF OCR is not built yet.
+> **Status: Phase 1, local-first and hardening slices landed on `main`.** The API, the web
+> client, the `fin` CLI and its MCP stdio proxy cover auth with rate limiting and
+> password/email recovery, accounts, categories, transactions, server-authoritative sync,
+> subscriptions, budgets, goals, monthly reports and cashflow forecast with manual FX
+> conversion, CSV/PDF imports including scanned-PDF OCR, and an optional AI gateway with cost
+> caps, usage ledger, master-key rotation and receipt OCR. A Docker Compose deployment exists.
+> Android and the Tauri 2 desktop shell also work with no server: first run offers **Use on
+> this device** (a local Room/SQLite ledger with seeded accounts and categories, account CRUD
+> on Android, FX mirrors/conversion, encrypted backups and keyring-backed desktop credentials)
+> or **Connect to a server**; the browser and server-profile paths keep the existing API
+> behavior, and browser offline support is the app shell only. Latest tagged release:
+> `v0.1.3`; features below reflect `main`.
 
 ## Why Fin
 
@@ -22,7 +26,8 @@ Personal finance is fragmented across a bank app, a spreadsheet, a subscriptions
 The product rules are deliberately boring:
 
 - The deterministic core works without an AI key.
-- Money is stored as integer minor units plus an ISO-4217 currency; never as a float.
+- Money is stored as integer minor units plus an ISO-4217 currency; never as a float. FX
+  conversion uses manual per-user rates in integer micros with explicit as-of dates.
 - The server is the source of truth; clients keep an outbox and sync through a monotonic change log.
 - Every AI feature is optional and brings its own provider key.
 - No bank connections in v1. No tax advice. No invented metrics.
@@ -31,56 +36,55 @@ The product rules are deliberately boring:
 
 **`apps/fin-api`** — FastAPI + SQLAlchemy 2 async + PostgreSQL:
 
-- Argon2id passwords, 15-minute JWT access tokens, opaque refresh tokens with rotation and reuse detection, device list and revocation, and an httpOnly refresh cookie for the web.
+- Argon2id passwords, 15-minute JWT access tokens, opaque refresh tokens with rotation and reuse detection, device list and revocation, and an httpOnly refresh cookie for the web. Single-process in-memory rate limiting on auth routes, single-use SHA-256 password-reset and email-verification tokens, console/SMTP mailer, generic recovery responses, reset revokes devices/refresh tokens, and `DELETE /v1/me` clears the cookie (#51).
 - Accounts, hierarchical categories and transactions with integer minor units, optimistic `version`, soft delete, filters and cursor pagination.
 - Server-authoritative sync: `push` with idempotency by `mutation_id` and explicit conflicts, `pull` with a monotonic `seq` cursor, and `bootstrap` snapshots.
 - One mutation service for REST and sync, so every write appends to the change log (ADR 0002).
 - Subscriptions detected deterministically from recurring expenses (cadence, next renewal, confidence) with detected/confirmed/ignored/cancelled statuses.
 - Budgets by category subtree or total, with 80%/100% alerts and rollover flag; goals with progress from a linked account balance.
-- Single-currency monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and a cashflow forecast with an observed lower/upper band (ADR 0003).
-- CSV and text-based PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). Scanned PDFs return a clear "OCR not supported" error.
-- Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005).
-- Alembic migrations, a CLI (`serve`, `migrate`, `seed`), deterministic demo data and 191 tests.
-- Full JSON export of the six financial entities and password-confirmed account deletion with FK cascade (#26).
-- Local JSON backup and restore for Android and desktop profiles:
-  `fin-backup-YYYY-MM-DD.json`, versioned and token-free, atomic destructive
-  restore, plaintext file warning and a 10 MiB cap (#42).
+- Manual per-user FX rates: `fx_rates` table, `/v1/fx-rates` CRUD, sync/bootstrap/export and integer-micros direct/reciprocal as-of conversion (round half away from zero, no floats) (ADR 0009).
+- Monthly report (income, expenses, net, top categories and counterparties, subscription total, budget variance) and cashflow forecast with an observed lower/upper band; both convert foreign rows with the selected currency and return additive `converted_transactions`, `excluded_transactions` and `applied_rates` metadata. Missing rates exclude rows and preserve the legacy note when no conversion happens (ADR 0003, ADR 0009).
+- CSV and PDF import preview/commit with column mapping, per-row errors, duplicate detection, a stored file hash/format and idempotent re-commit (ADR 0004). A PDF with a text table is parsed directly; scanned PDFs without a text table fall back to bounded vision OCR (at most 10 rendered pages; PDF caps 50 pages, 1000 rows, 10,000 cells) when a vision-capable provider is configured, otherwise a typed error says OCR is required.
+- Optional AI gateway: per-user providers with AES-256-GCM encrypted keys, a bounded ask pipeline with validated citations and deterministic-first categorization (ADR 0005); integer-micros pricing with env overrides, additive `estimated_cost_micros`, per-request and daily cost caps with typed `cost_cap_exceeded`, persistent `ai_usage` ledger, receipt OCR (`POST /v1/ai/ocr`: JPEG/PNG/WebP up to 5 MiB, metadata stripped, no image storage) and provider secret rotation via `fin-api rotate-master-key` (#49, #50).
+- Alembic migrations, a CLI (`serve`, `migrate`, `seed`, `rotate-master-key`), deterministic demo data and tests.
+- Full JSON export of the seven financial entities (including `fx_rates`) and password-confirmed account deletion with FK cascade (#26).
+- Local JSON backup and restore for Android and desktop profiles: `fin-backup-YYYY-MM-DD.json`, versioned and token-free, atomic destructive restore, plaintext v1 or optional passphrase-encrypted v2 AES-256-GCM envelope, 10 MiB cap (#42, #46).
 
 **`apps/fin-web`** — React 19 + TypeScript + Vite + TanStack Query + Recharts + Tailwind:
 
-- Login/register, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices and logout.
-- Subscriptions, budgets, goals, monthly reports, forecast and CSV/PDF import screens backed by real API data.
+- Login/register, forgot-password, reset-password and verify-email pages, dashboard with real monthly cashflow, accounts CRUD, transactions with filters and "load more", and settings with devices, backup, FX rates, resend verification and logout.
+- Subscriptions, budgets, goals, monthly reports, forecast, CSV/PDF import and `/receipts` OCR flow (image preview, extracted fields, account/category and confirm as an expense) backed by real API data; Reports and Forecast offer currency selectors and conversion metadata.
 - Señal design system: white paper, black ink and one signal red; Archivo, square 2 px surfaces, no shadows, a black desktop sidebar and a mobile bottom nav + drawer. Tokens live in [`design/senal/`](design/senal/).
 - Ask page with provider status, citation-only answers and AI settings; stored keys are never rendered.
 - Access token in memory only, refresh token in an httpOnly cookie, single refresh + retry on 401.
-- PWA install metadata (no service worker yet) and 186 unit tests.
+- PWA manifest with Señal colors and an app-shell service worker (`public/sw.js`, production-gated, network-first navigation fallback, cache-first static assets, `/v1`/`/health`/non-GET/cross-origin bypass, versioned cache, nginx `/sw.js` no-cache); browser offline data/auth is unchanged, so browser local data still requires the desktop native local mode. Unit tests cover the client and service worker rules.
 
 **`apps/fin-cli`** — Typer + Rich + httpx:
 
 - `fin login`/`logout` with the refresh token in the OS keyring, transparent rotation and a `FIN_CLI_*` fallback for CI.
-- `accounts`, `transactions`, `subscriptions`, `budget status`, `report`, `forecast`, `import` (CSV/PDF), `sync`, `providers`, `ask` and `categorize`.
-- `--json` for scripts, stable exit codes 0/2/3/4/5, and no token or AI key ever printed.
+- `accounts`, `transactions`, `subscriptions`, `budget status`, `fx list|add|remove`, `report`/`forecast` with `--currency`, `import` (CSV/PDF), `sync`, `providers`, `ask`, `ocr` and `categorize`.
+- `--json` for scripts, stable exit codes 0/2/3/4/5 (3 includes AI unavailable, no vision provider and `cost_cap_exceeded`), and no token or AI key ever printed.
 - `fin mcp` serves read tools and guarded write tools over stdio with JSON Schemas; write tools need `--allow-write` plus a confirmation.
-- 78 tests across auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
+- Unit tests cover auth, the API client, every command and the MCP tools; see [`docs/cli.md`](docs/cli.md) and [`docs/mcp.md`](docs/mcp.md).
 
 **`apps/fin-android`** — Kotlin + Jetpack Compose + Room + WorkManager:
 
 - Señal theme, login against the API, access/refresh tokens in EncryptedSharedPreferences and a single mutex 401 refresh.
-- Room mirrors the six sync entities; Moves lists, creates, edits and deletes offline through a coalesced outbox with pending markers and an explicit conflict dialog (Use server / Retry). Schema v2 persists the last sync error and Settings shows it.
-- Local profile: first run offers **Use on this device** or **Connect to a server**. The local profile has no tokens, seeds one `Cash` account and seven categories in one Room transaction, and reads Home/Reports from Room with the server's report rules. Settings can connect to an empty server; the outbox is pushed before the bootstrap and a push conflict stops before any mirror change.
+- Room mirrors the seven sync entities including `fx_rates` (schema v3); Moves lists, creates, edits and deletes offline through a coalesced outbox with pending markers and an explicit conflict dialog (Use server / Retry). Schema v2 persists the last sync error and Settings shows it. Accounts support All/Active/Archived filters and create/edit/archive/unarchive with API validation and outbox coalescing (#47).
+- Local profile: first run offers **Use on this device** or **Connect to a server**. The local profile has no tokens, seeds one `Cash` account and seven categories in one Room transaction, and reads Home/Reports from Room with the server's report rules, including local FX conversion with the mirrored rates. Settings can connect to an empty server; the outbox is pushed before the bootstrap and a push conflict stops before any mirror change. Backups support optional encrypted v2 envelopes and include optional `fx_rates`.
 - Server mode keeps WorkManager sync (6 h periodic + one-time on login/start, manual Sync now, backoff); local mode runs no sync. Home and Reports read Room locally and the API in server mode.
-- `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` (JDK 21 + Android SDK 37); 104 JVM tests and 2 instrumented Room migration/persistence tests. Runtime verified on the `lite_phone_37` emulator (login, local mode, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager). A GitHub-release updater checks the latest APK, verifies SHA-256 and opens the Android installer (never silent); over-install requires the same signing key. A physical device remains (issue #16).
+- `./gradlew :app:testDebugUnitTest :app:connectedDebugAndroidTest :app:assembleDebug` (JDK 21 + Android SDK 37); JVM unit tests and instrumented Room migration/persistence tests cover the client. Runtime verified on the `lite_phone_37` emulator (login, local mode, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager). A GitHub-release updater checks the latest APK, verifies SHA-256 and opens the Android installer (never silent); over-install requires the same signing key. Physical-device verification and release remain (issue #16).
 
 **`apps/fin-desktop`** — Tauri 2 shell:
 
 - Wraps the existing `apps/fin-web` build (Señal) in a native 1280x800 window with no UI duplication and no tray/appindicator/rsvg features.
-- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror is the default data source in local mode: a first-run welcome, an idempotent seeded ledger, local balances/reports/budget status, paged reads and an optional connect/upload to an empty server; a server profile with no restored session falls back to the device copy with a notice. The outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes (76 lib + 59 bin tests), sync bar, conflict UI and the offline-first web data layer remain: when a server profile is offline, reads come from the mirror and writes queue in the outbox. The runtime helper path (`WEBKIT_EXEC_PATH`) remains environmental (#27).
+- Build with `make desktop-install` once and `make desktop-build` against the Flatpak GNOME SDK WebKitGTK; automatic updates from this repository's GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, `FIN_DESKTOP_AUTO_UPDATE=0` opt-out, Ed25519-signature- and checksum-verified); `FIN_DESKTOP_WEB_URL` loads a self-hosted web origin for same-origin API/cookies (unset uses the bundled web build). The native SQLite mirror (schema v4 with `fx_rates`) is the default data source in local mode: a first-run welcome, an idempotent seeded ledger, local balances/reports/budget status with FX conversion, paged reads and an optional connect/upload to an empty server. Desktop server credentials persist in the OS keyring (refresh token + base URL/email; access token memory-only; restore/rotate/logout/clear; typed memory-only fallback when the keyring is unavailable, never plaintext); a server profile with no restored session falls back to the device copy with a notice. Local backups support optional v2 encryption with a passphrase. The outbox, sync engine (bootstrap/push/pull with conflict capture), HTTP client, Tauri command layer with optimistic offline writes, sync bar, conflict UI and the offline-first web data layer remain: when a server profile is offline, reads come from the mirror and writes queue in the outbox. The runtime helper path (`WEBKIT_EXEC_PATH`) remains environmental (#27).
 
 **`deploy/fin`** — optional self-hosting stack: Docker Compose with PostgreSQL 16, the API, the web app, Caddy TLS and a nightly `pg_dump` backup service with retention. The API image runs migrations before serving. Smoke-tested locally and on a borrowed VPS (isolated Compose project, Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie, backup/restore and full cleanup; [docs/deploy-local.md](docs/deploy-local.md)); permanent VPS/public DNS/TLS/Cloudflare Tunnel are out of scope.
 
-**Local-first mode** — Android and the desktop shell start without a server. A local profile keeps the ledger in Room/SQLite, seeds a usable starter set, computes balances/reports/budget status with the server rules, and never needs a URL or account. The server becomes optional sync: connecting an empty server uploads the local outbox first; a server with data is never overwritten without an explicit destructive confirmation. See [`docs/local-first.md`](docs/local-first.md) and [ADR 0007](docs/decisions/0007-local-first-clients.md).
+**Local-first mode** — Android and the desktop shell start without a server. A local profile keeps the ledger in Room/SQLite (seven sync entities including `fx_rates`), seeds a usable starter set, supports Android account CRUD, computes balances/reports/budget status with the server rules including integer-micros FX conversion, offers optional passphrase-encrypted backups, and never needs a URL or account. On desktop, server credentials persist in the OS keyring once connected. The server becomes optional sync: connecting an empty server uploads the local outbox first; a server with data is never overwritten without an explicit destructive confirmation. The browser PWA service worker only caches the app shell; browser offline data still requires the desktop native local mode. See [`docs/local-first.md`](docs/local-first.md), [ADR 0007](docs/decisions/0007-local-first-clients.md), [ADR 0008](docs/decisions/0008-local-backup-restore.md) and [ADR 0009](docs/decisions/0009-multi-currency-fx.md).
 
-**`packages/py-core`** — the shared core: configuration, provider catalog and adapters, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
+**`packages/py-core`** — the shared core: configuration, provider catalog and adapters (including multimodal image attachments), integer-micros pricing and cost estimates, secret store, typed errors, MCP stdio kit, CLI kit, money, UUIDv7 and redacted JSON logging.
 
 ## Quick start
 
@@ -112,7 +116,9 @@ Use the CLI against the same API:
 cd apps/fin-cli
 uv run fin login --api-url http://127.0.0.1:8000
 uv run fin accounts list
-uv run fin report --month 2026-12
+uv run fin fx add USD EUR --rate 0.92 --date 2026-12-14
+uv run fin report --month 2026-12 --currency EUR
+uv run fin ocr receipt.png
 uv run fin mcp
 ```
 
@@ -120,6 +126,26 @@ Full check (py-core + API + CLI + web):
 
 ```bash
 make check
+```
+
+## Configuration
+
+The API reads `FIN_*` environment variables (or a local `.env`; never commit it). Key
+settings are `FIN_DATABASE_URL`, `FIN_JWT_SECRET` (at least 32 characters in production),
+`FIN_CORS_ORIGINS`, `FIN_MASTER_KEY` (base64 32 bytes for AI provider secrets),
+`FIN_AI_MAX_COST_MICROS_PER_REQUEST` and `FIN_AI_DAILY_COST_CAP_MICROS` (integer micros;
+0 disables), `FIN_AI_PRICING`, `FIN_MAILER_BACKEND`/`FIN_SMTP_*`, `FIN_WEB_BASE_URL`,
+`FIN_EMAIL_VERIFICATION_REQUIRED` (default `false`) and `FIN_RATE_LIMIT_*`. The full
+reference with safe defaults lives in [`docs/deploy-local.md`](docs/deploy-local.md); AI
+pricing, caps, OCR and rotation are in [`docs/ai.md`](docs/ai.md).
+
+Rotate stored AI provider secrets transactionally without printing keys:
+
+```bash
+cd apps/fin-api
+export FIN_MASTER_KEY_NEW="$(openssl rand -base64 32)"
+uv run fin-api rotate-master-key   # reads FIN_MASTER_KEY and FIN_MASTER_KEY_NEW
+# then set FIN_MASTER_KEY to the new value, restart the API and remove FIN_MASTER_KEY_NEW
 ```
 
 ## Demo
@@ -161,7 +187,7 @@ Deployment stack:
 
 ```bash
 cd deploy/fin
-cp .env.example .env            # fill DOMAIN, POSTGRES_PASSWORD, FIN_JWT_SECRET
+cp .env.example .env            # fill DOMAIN, POSTGRES_PASSWORD, FIN_JWT_SECRET, FIN_MASTER_KEY
 docker compose up -d --build
 ```
 
@@ -183,9 +209,13 @@ Project documentation:
 - [`docs/demo.md`](docs/demo.md) — the 60-second tour and the seeded numbers.
 - [`docs/evidence.md`](docs/evidence.md) — measured tests, CI, seed counts and screenshots.
 - [`docs/reviewer-guide.md`](docs/reviewer-guide.md) — a ten-minute review path.
+- [`docs/ai.md`](docs/ai.md) — AI providers, ask/categorize, OCR, cost caps, pricing, rotation and security.
+- [`docs/cli.md`](docs/cli.md) — `fin` commands, FX rates, OCR, imports and exit codes.
+- [`docs/local-first.md`](docs/local-first.md) — local profiles, FX conversion, backups, keyring credentials and PWA shell scope.
+- [`docs/deploy-local.md`](docs/deploy-local.md) — Compose smoke test and the `FIN_*` environment reference.
 - [`docs/learning/`](docs/learning/) — two Spanish notes on server-authoritative sync and integer money.
 
-Architecture decisions live in [`docs/decisions/`](docs/decisions/).
+Architecture decisions live in [`docs/decisions/`](docs/decisions/) (ADRs 0001–0009).
 
 ## Architecture
 
@@ -204,13 +234,13 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
     Fin/
       apps/fin-api/           FastAPI service: auth, domain, sync, reports, imports, migrations
       apps/fin-cli/           Typer CLI + MCP stdio proxy
-      apps/fin-android/       Kotlin + Compose + Room client (offline Moves, sync)
-      apps/fin-desktop/       Tauri 2 shell wrapping the fin-web build
-      apps/fin-web/           React PWA: dashboard, accounts, transactions, reports, imports
+      apps/fin-android/       Kotlin + Compose + Room client (local profile, offline Moves/accounts, sync)
+      apps/fin-desktop/       Tauri 2 shell wrapping the fin-web build (SQLite mirror, keyring creds)
+      apps/fin-web/           React PWA: dashboard, accounts, transactions, reports, imports, receipts
       deploy/fin/             Docker Compose, Caddyfile, backup script
-      packages/py-core/       Shared Python core (provider registry, MCP kit, CLI kit)
+      packages/py-core/       Shared Python core (provider registry, pricing, MCP kit, CLI kit)
       docs/plans/             Complete product and platform plan
-      docs/decisions/         Architecture decision records 0001-0006
+      docs/decisions/         Architecture decision records 0001-0009
       docs/learning/          Two Spanish learning notes
       docs/screenshots/       Real seeded desktop and mobile screenshots
       design/                 Five design directions; Señal tokens in design/senal/
@@ -229,10 +259,11 @@ Sync is server-authoritative: every mutation is appended to a change log, `push`
 ## Development
 
     make db-up       # disposable PostgreSQL for the API tests
-    make install     # py-core venv + fin-api uv environment
+    make install     # py-core venv + fin-api and fin-cli uv environments
     make web-install # fin-web dependencies
-    make check       # py-core, fin-api and fin-web checks
-    make build       # wheels/sdist for py-core and fin-api
+    make check       # py-core, fin-api, fin-cli and fin-web checks
+    make check-all   # check + Android assembleDebug and unit tests
+    make build       # wheels/sdist for py-core, fin-api and fin-cli
 
 The API tests run against PostgreSQL, not SQLite, because production uses JSONB and
 partial unique indexes. `FIN_TEST_DATABASE_URL` overrides the default test database.
@@ -241,32 +272,36 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 ## CI and releases
 
-- Every push and pull request to `main` runs seven jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests), fin-desktop (Tauri build with WebKitGTK) and workflow-lint.
-- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, the Ed25519-signed AppImage and the keystore-signed Android APK, merges `SHA256SUMS`, signs the merged file and publishes a GitHub release. Latest: `v0.1.3`.
+- Every push and pull request to `main` runs seven jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests), fin-desktop (Tauri build with WebKitGTK) and workflow-lint. Audit steps run `pip-audit` 2.10.1 for py-core/API/CLI, `npm audit --audit-level=high` for web and desktop (including dev dependencies) and the RustSec audit check on desktop; workflow actions are pinned to commit SHAs.
+- Dependabot covers pip (py-core/API/CLI), npm (web and desktop), cargo (desktop), Docker (API/web), GitHub Actions and Gradle (Android). Dependency policy tests validate manifest bounds and tracked lock files across py-core/API/CLI using packaging versions/specifiers.
+- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, the Ed25519-signed AppImage and the keystore-signed Android APK, merges `SHA256SUMS`, signs the merged file and publishes a GitHub release. Latest tagged release: `v0.1.3` (features listed above landed on `main` after that tag and await a new release).
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
 ## Security and privacy
 
 - No API keys in the repository, configuration files, logs or tests.
 - Passwords use Argon2id; refresh tokens are stored hashed, rotated and revoked on reuse.
+- Auth routes have a single-process in-memory rate limiter (typed `rate_limited`, HTTP 429); password-reset and email-verification tokens are single-use SHA-256 hashes with generic responses. Password reset revokes devices and refresh tokens and clears the cookie; `DELETE /v1/me` clears the refresh cookie. Email verification is opt-in (`FIN_EMAIL_VERIFICATION_REQUIRED=false` by default).
 - The web client keeps the access token in memory and the refresh token in an httpOnly cookie.
-- AI provider keys are encrypted with AES-256-GCM under `FIN_MASTER_KEY`; they are never returned, logged or stored in clear text.
+- AI provider keys are encrypted with AES-256-GCM under `FIN_MASTER_KEY`; they are never returned, logged or stored in clear text. Cost caps reject over-cap calls before provider access, usage is recorded in the `ai_usage` ledger with deterministic estimates, OCR strips image metadata and never stores uploaded images, and `fin-api rotate-master-key` re-encrypts provider secrets transactionally with counts-only output.
+- Local backups are plaintext v1 by default; with a passphrase they use the portable v2 AES-256-GCM envelope (PBKDF2-HMAC-SHA256, 600000 iterations, 16-byte salt, 12-byte nonce, AAD `fin-local-backup:v2`, standard base64 `ciphertext||tag`, 10 MiB cap). The passphrase is never stored; wrong passphrases return a typed error. Desktop server credentials live in the OS keyring (refresh token + base URL/email; access token memory-only; no plaintext fallback; typed memory-only fallback when the keyring is unavailable).
+- Local Room/SQLite databases and PostgreSQL volumes/dumps are not encrypted at rest yet (follow-up issue #53); protect the host and backup storage. Provider blobs stay encrypted inside dumps without the master key.
 - Logs redact bearer tokens and common key/value secret shapes.
+- Dependencies are audited in CI and tracked by Dependabot; workflow actions are pinned to commit SHAs.
 - The deployment keeps PostgreSQL unexposed, runs Caddy with TLS and security headers, and backs up nightly.
 - Report a vulnerability through [GitHub private advisory](https://github.com/artur282/fin/security/advisories/new), never in a public issue.
 
 ## Limitations
 
-- Phase 1: subscriptions, budgets, goals, reports, forecast, CSV/PDF import and the optional AI gateway work; PDF import requires a text-based table (scanned PDFs report OCR as unsupported), and the AI gateway has no key rotation command, embeddings or cost caps yet. Receipts are not built yet; Android and desktop now work with a local profile, and the server is optional sync.
-- The 60-second demo is local and seeded; there is no hosted demo.
-- Android: local mode (welcome, profile, seed, Room Home/Reports, connect/upload) and server mode (offline Moves, account/move detail, Room mirror, outbox and WorkManager) were verified on the lite_phone_37 emulator; the Room v1→v2 migration and persistence tests pass. The GitHub-release updater verifies the APK checksum and opens the installer; over-install needs the same signing key, and the install flow was not exercised on a device. Home/Reports read Room locally and the API in server mode; a physical device is the only remaining verification.
-- Desktop: the Tauri 2 shell builds and wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has a native SQLite mirror/outbox/sync/conflict foundation, a local profile, local balances/reports/budget status, a Tauri command layer, offline write commands, a sync bar, a conflict UI and an offline-first web data layer; the release is signed with a user-owned key, and running it needs the SDK WebKit helper path. Desktop server credentials are session-only in this slice.
-- CI and the demo use the deterministic `mock` AI provider; real providers require a key and network.
-- Local-first limits: one profile per install, no at-rest encryption for Room/SQLite, no FX conversion (reports use the base currency), and upload requires an empty server account. Desktop server credentials are session-only; a restart falls back to the device copy.
-- The web app has PWA metadata but no service worker or offline cache.
-- Multi-currency cashflow in the dashboard is limited to the user's base currency; there is no FX conversion yet.
-- Registration is a bootstrap path in single-user mode; multi-user mode exists but email verification, password reset and rate limiting are not implemented.
-- The Compose stack is an optional self-hosting path, validated with `docker compose config`, image builds, a local smoke test and a borrowed-VPS smoke test (Caddy internal TLS, migrations, auth/CRUD/export, backup/restore, full cleanup). Permanent VPS hosting, public DNS/TLS, Cloudflare Tunnel and a hosted demo are out of scope.
+- **Database encryption at rest:** local Room/SQLite databases and PostgreSQL volumes/dumps are not encrypted at rest yet; SQLCipher/at-rest database encryption is tracked as follow-up issue #53. Local backup encryption is optional (v1 plaintext remains the default); without a passphrase, backup files are readable by anyone.
+- **PWA offline scope:** the service worker caches the app shell only. Browser offline data/auth is unchanged, so browser local data still requires the desktop native local mode; API responses, tokens and financial data are never cached by the service worker.
+- **AI/OCR:** there are no embeddings. Cost figures are deterministic estimates from the local pricing catalog, not provider invoices or billing reconciliation. Receipt OCR requires a vision-capable provider (or the test `mock` provider); scanned-PDF OCR renders at most 10 pages within the PDF caps (50 pages, 1000 rows, 10,000 cells) and images are not stored. CI and demos use the deterministic `mock` provider; real providers require a key and network.
+- **FX rates:** rates are manual per user; there is no automatic rate provider, historical import or triangulation beyond direct/reciprocal lookup. A missing rate excludes the row and counts it as excluded. The dashboard's six-month cashflow is still base-currency only; FX conversion is in Reports, budgets and forecast (and local Android/desktop report/budget views).
+- **Auth/multi-user:** email verification is opt-in (`FIN_EMAIL_VERIFICATION_REQUIRED=false` default); production delivery requires SMTP and the default console mailer suppresses message bodies. `UserOut` does not expose `email_verified_at`, so Settings can resend verification but does not display verification status. Rate limiting is an in-memory, single-process limiter keyed by the ASGI peer address; each worker or replica keeps its own counters and `X-Forwarded-For` is not trusted.
+- **Android:** JVM tests and instrumented Room migration/persistence tests cover account CRUD, offline Moves, schema v2/v3, encrypted backup v2 and sync; earlier runtime flows (login, local mode, Home, account detail, Moves, move detail, offline create/sync, Reports, Settings, WorkManager) were verified on the `lite_phone_37` emulator. Physical-device verification and a signed release remain (issue #16); the GitHub-release updater verifies the APK checksum and opens the installer, but over-install needs the same signing key and the install flow was not exercised on a device. Categories, subscriptions, budgets and goals remain read-only mirrors on Android; accounts can be archived but not deleted on device.
+- **Desktop:** the Tauri 2 shell wraps the web UI, auto-updates from GitHub releases (AppImage + `SHA256SUMS` + `SHA256SUMS.sig`, signature- and checksum-verified, AppImage-only), loads a configurable self-hosted origin and has the SQLite mirror/outbox/sync/conflict foundation, local profile, FX mirrors, encrypted backup option, keyring server credentials with a typed memory-only fallback, offline write commands, sync bar, conflict UI and offline-first web data layer. The release is signed with a user-owned key; running it needs the SDK WebKit helper path, and a signed `.deb` package is not built. Credentials are never written to plaintext files or SQLite.
+- **Local-first:** one profile per install; upload requires an empty server account; local backups replace rather than merge; server profiles keep using the server export. Forecast, imports, AI and OCR remain server-only in local mode.
+- **Self-hosting/demo:** the 60-second demo is local and seeded; there is no hosted demo. The Compose stack is an optional self-hosting path, validated with `docker compose config`, image builds, a local smoke test and a borrowed-VPS smoke test (Caddy internal TLS, migrations, auth/CRUD/export, backup/restore, full cleanup). Permanent VPS hosting, public DNS/TLS, Cloudflare Tunnel and a hosted demo are out of scope.
 - The provider catalog is a starting point, not a live model registry.
 - The Python core lives in `packages/py-core`; product code must never leak into it.
 

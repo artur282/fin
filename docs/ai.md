@@ -1,7 +1,8 @@
 # AI gateway
 
-Fin works without AI. This page covers the optional assistant and
-categorization, the provider setup and the security model.
+Fin works without AI. This page covers the optional assistant, categorization,
+receipt OCR, provider setup, cost controls, key rotation and the security
+model.
 
 ## Configure a provider
 
@@ -31,6 +32,13 @@ Supported provider ids: `mock`, `openai`, `anthropic`, `gemini`,
 `openrouter`, `groq`, `deepseek`, `mistral`, `together`. `mock` is
 deterministic and needs no key; it is for tests and demos only.
 
+Vision-capable providers are required for receipt OCR and scanned-PDF OCR. The
+built-in catalog marks `mock`, `openai`, `anthropic`, `gemini` and
+`openrouter` as vision-capable; other built-in providers default to chat only.
+Requesting OCR with an explicitly selected non-vision provider returns
+`unsupported_provider` (400), and having no enabled vision provider returns
+`ai_unavailable` (503) with `reason: "no_vision_provider"`.
+
 ## Ask
 
 ```bash
@@ -43,7 +51,7 @@ month report, budgets, six forecast months, active subscriptions and the last 20
 transactions. The model must cite `transaction_ids` and/or `aggregate_ids`;
 the API validates them and returns `insufficient_data` when the answer has no
 valid citation. The web renders the answer with an "AI" label and the cited
-rows.
+rows. Responses include usage counts and additive `estimated_cost_micros`.
 
 Without a provider, `/ask` returns `ai_unavailable` (503) and the CLI exits
 with code 3. `fin ask --no-ai` always exits 3 without a network call.
@@ -60,6 +68,94 @@ a category-name match, then an optional AI fallback constrained to the user's
 categories. Nothing is written unless `--apply` is passed; the update goes
 through the mutation service and appends a change row.
 
+## OCR
+
+```bash
+fin ocr receipt.png
+fin --json --provider openai ocr receipt.jpg
+```
+
+`POST /v1/ai/ocr` accepts `{"image_base64": "..."}` plus optional
+`provider_id`/`model` and returns `{merchant, date, amount_minor, currency,
+provider, model, usage}`. The image is decoded strictly from base64, capped at
+5 MiB, checked for JPEG/PNG/WebP magic bytes and re-encoded with Pillow to strip
+metadata (including EXIF) before the provider call. Images are never stored.
+The request goes through the same cost caps and records an `ai_usage` row with
+kind `ocr`. `fin --no-ai ocr IMAGE`, cost caps and no configured vision provider
+map to exit 3; an explicitly selected non-vision provider
+(`unsupported_provider`) exits 2.
+
+The web `/receipts` page previews the selected image, fills merchant, date,
+amount and currency from OCR, lets the user choose account and category, and
+creates a negative expense transaction on confirmation (a positive receipt
+total is saved as an expense). Local profiles see a server-required notice.
+
+For PDF imports, when `/v1/imports/preview-pdf` finds no text table it renders
+pages as bounded JPEGs and OCRs each one with the same vision provider, then
+reuses the existing preview/commit pipeline. PDF processing is capped at 50
+pages, 1000 table rows and 10,000 table cells; the OCR fallback renders at most
+10 pages. Without a vision provider the scanned-PDF path returns a typed error
+instead of silently failing.
+
+## Cost controls and usage ledger
+
+Model pricing is integer micros per million tokens from the built-in catalog in
+`packages/py-core`; no floats are used. Override prices with `FIN_AI_PRICING`
+on the API as a JSON object keyed by provider and model:
+
+```bash
+export FIN_AI_PRICING='{
+  "openai": {
+    "gpt-4.1-mini": {
+      "input_micros_per_million": 400000,
+      "output_micros_per_million": 1600000
+    }
+  }
+}'
+```
+
+`packages/py-core` also reads `PY_CORE_AI_PRICING` directly at library level;
+an explicit API override wins when both are set. Ask and OCR responses report
+tokens and `estimated_cost_micros`; every provider call records the same
+estimate in the usage ledger. The cost is a deterministic estimate from tokens
+and the configured catalog, not a provider invoice.
+
+Two API settings cap spend in integer micros; `0` or unset disables each cap:
+
+- `FIN_AI_MAX_COST_MICROS_PER_REQUEST` compares the worst-case pre-call estimate
+  (conservative 4 UTF-8 bytes per token plus the request's max output tokens).
+- `FIN_AI_DAILY_COST_CAP_MICROS` sums the user's `ai_usage` rows for the current
+  UTC day plus the estimate.
+
+Over-cap requests are rejected before decrypting provider keys or calling the
+provider with the typed `cost_cap_exceeded` error (HTTP 429). The CLI maps it to
+exit code 3. Every completed call appends one `ai_usage` row (provider, kind
+`ask`/`categorize`/`probe`/`ocr`, token counts and estimated micros) in the request
+transaction; migrations `d9f3b2a7c1e4` and `e7b4c2d9a1f3` add the ledger and
+the OCR kind.
+
+## Rotate the master key
+
+`fin-api rotate-master-key` re-encrypts every stored AI provider secret with a
+new master key. It reads the current key from `FIN_MASTER_KEY` and the new key
+from `FIN_MASTER_KEY_NEW` (override the variable names with `--old-env` and
+`--new-env`):
+
+```bash
+cd apps/fin-api
+export FIN_MASTER_KEY_NEW="$(openssl rand -base64 32)"
+uv run fin-api rotate-master-key
+# Rotated N provider secret(s); skipped M without a secret.
+# then set FIN_MASTER_KEY to the new value and restart the API
+```
+
+The command validates both keys, re-encrypts every provider secret in one
+transaction, verifies each new blob before commit and prints counts only (never
+keys). Any failure rolls back and leaves the stored blobs unchanged. After
+success, replace `FIN_MASTER_KEY` with the new value, restart the API and remove
+`FIN_MASTER_KEY_NEW`; the old key no longer decrypts the rotated provider
+secrets.
+
 ## Security
 
 - `FIN_MASTER_KEY` is base64 32 bytes, from the environment, never committed.
@@ -68,12 +164,18 @@ through the mutation service and appends a change row.
 - Provider blobs stay encrypted inside database dumps; the v1 Compose stack
   does not encrypt the PostgreSQL volume or the dump files, so protect the host
   and the backup storage. Without the master key the blobs remain unreadable.
-- Rotating the master key currently requires re-adding provider keys; a rotation
-  command is a later task.
+- OCR processes stripped images in memory and does not store uploaded images.
+- Cost caps reject over-cap calls before provider access; usage estimates are
+  recorded per user and never include prompts or keys.
 
 ## Limitations
 
-- No embeddings, OCR, provider billing or per-request cost caps yet.
+- No embeddings and no provider billing/invoice reconciliation yet; cost
+  figures are deterministic estimates from the local pricing catalog.
 - The model never executes SQL; the context is fixed by the API.
 - A configured provider can still fail or rate-limit; the API returns a typed
   error and the core remains usable.
+- OCR requires a vision-capable provider; `mock` is for tests and demos, and
+  scanned-PDF OCR only covers the first 10 rendered pages within the PDF caps.
+- Database volumes and dumps are not encrypted at rest; at-rest encryption is
+  tracked as follow-up issue #53.

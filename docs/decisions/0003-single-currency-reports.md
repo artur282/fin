@@ -24,3 +24,16 @@ that says so. Budget status is filtered to the same currency.
   API shape already accepts a currency parameter, so adding conversion does not
   break clients.
 - The web shows the note next to the totals so the exclusion is visible.
+
+## Amendment (2026-12-14): superseded by ADR 0009
+
+The single-currency rule above is superseded for conversion behavior by
+[ADR 0009](0009-multi-currency-fx.md). Reports, budgets and the forecast now convert
+foreign-currency rows with manual per-user FX rates resolved as of each transaction's date
+(integer micros, direct then reciprocal, half away from zero), and return additive
+`converted_transactions`, `excluded_transactions` and `applied_rates` metadata.
+
+The v1 defaults remain the compatibility baseline: the default currency is still the
+user's base currency, a missing rate excludes the row and counts it in
+`excluded_transactions`, and when no conversion happens the legacy single-currency note
+is still returned. The original decision text is kept unchanged for history.

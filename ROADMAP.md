@@ -1,11 +1,18 @@
 # Fin roadmap
 
-**Status:** Phase 1 is mostly implemented. The API, web client, CLI and MCP proxy cover auth,
-accounts, categories, transactions, sync, subscriptions, budgets, goals, monthly reports,
-cashflow forecast, CSV/PDF imports and an optional AI gateway. Android and the Tauri 2 desktop
-shell also work with no server through a local profile; the server is optional sync. The Compose
-stack is an optional self-hosting path, smoke-tested locally and on a borrowed test host;
-permanent VPS deployment is out of scope. Scanned-PDF OCR is not built.
+**Status:** Phase 1 is implemented on `main` beyond the latest `v0.1.3` tag. The API, web
+client, CLI and MCP proxy cover auth with rate limiting and password/email recovery,
+accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
+goals, monthly reports, cashflow forecast and manual FX conversion, CSV/PDF imports with
+scanned-PDF OCR, an optional AI gateway with cost caps, usage ledger, master-key rotation
+and receipt OCR, plus local backup/encryption and import hardening. Android and the Tauri 2
+desktop shell work with no server through a local profile (account CRUD on Android, FX
+mirrors/conversion, encrypted backup option and keyring-backed desktop credentials); the
+server is optional sync. The web PWA ships an app-shell service worker (offline data in a
+browser still requires the desktop native local mode). The Compose stack is an optional
+self-hosting path, smoke-tested locally and on a borrowed test host; permanent VPS
+deployment is out of scope. Remaining limits are listed in [Next](#next) and
+[Later](#later) and in the root README.
 
 ## Now
 
@@ -19,33 +26,38 @@ permanent VPS deployment is out of scope. Scanned-PDF OCR is not built.
 - [x] Phase 1: local Compose smoke test — Caddy internal TLS, migrations, register/login, CRUD, export, Secure cookie and backup/restore (issue #14).
 - [x] Phase 1: borrowed-VPS smoke test — isolated Compose project, Caddy internal TLS, migrations, auth/CRUD/export, backup/restore and full cleanup (test-only; permanent VPS/public DNS/TLS/Cloudflare out of scope; issue #14).
 - [x] Phase 1: subscriptions, budgets, goals, reports, cashflow forecast and CSV import (issue #19).
-- [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned PDFs report OCR as unsupported in v1.
+- [x] Phase 1: text-based PDF import through the same preview/commit pipeline (issue #23); scanned-PDF OCR fallback added in issue #50.
 - [x] Phase 8: `fin` CLI (accounts, transactions, subscriptions, budgets, reports, forecast, imports, sync) and the MCP stdio proxy with guarded write tools (issue #18).
 - [x] Phase 7: optional AI gateway with encrypted per-user keys, grounded ask with citations and deterministic-first categorization (issue #17).
 - [x] Phase 1: reproducible 60-second local demo with real screenshots, measured evidence, six ADRs, two Spanish learning notes and a reviewer guide (issue #20; local only).
 - [x] Phase 1: Señal design system applied to the web client (desktop sidebar, mobile bottom nav/drawer, self-hosted Archivo) with reusable tokens for desktop/Android (issue #25).
 - [x] Phase 1: commit-order-safe sync change log with a per-user advisory lock and a two-connection test (issue #24).
 - [x] Phase 1: full JSON export and password-confirmed account deletion from Settings (issue #26).
-- [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts, a v1→v2 Room migration and a GitHub-release APK updater (issue #16; physical-device verification and stable signing pending).
+- [x] Phase 4 first slice: Android Compose with Señal, Room mirror, outbox, WorkManager sync, offline Moves, account/move detail, explicit conflicts, a v1→v2 Room migration and a GitHub-release APK updater (issue #16; physical-device verification and signed release remain in Next).
 - [x] Phase 2 first slice: Tauri 2 desktop shell wrapping the fin-web build, GitHub-release auto-update (AppImage + SHA256SUMS), the AppImage release workflow, a configurable self-hosted web origin, the native SQLite mirror/outbox foundation, the sync engine with its conflict store, the Tauri command layer, optimistic offline writes, the sync bar, the conflict UI and the offline-first web data layer (issue #15; #27 closed except the environmental WebKit helper path).
-- [x] Local-first Android and desktop: first-run local profile, seeded Room/SQLite ledger, local balances/reports/budget status, paged local reads, optional connect/upload to an empty server, conflict-safe upload and session fallback (issue #28).
+- [x] Local-first Android and desktop: first-run local profile, seeded Room/SQLite ledger, local balances/reports/budget status, optional connect/upload to an empty server, conflict-safe upload and session fallback (issue #28).
+- [x] Local backup and restore for Android and desktop local profiles: versioned JSON export, atomic destructive restore, portable projection, plaintext warning and a 10 MiB cap (issue #42); optional encrypted v2 envelope added in issue #46.
+- [x] Phase 2: offline-first web data layer — mirrored reads and queued writes when the desktop is offline, online behavior unchanged (sync bar, conflict UI, auto-sync on reconnect).
+- [x] Dependency automation: Dependabot for pip/npm/cargo/docker/GitHub Actions/Gradle (desktop npm and Android Gradle), SHA-pinned workflow actions, `pip-audit` 2.10.1 for py-core/API/CLI, npm audit for web/desktop and Rust audit checks, plus dependency policy tests over manifests and tracked lock files (issue #29).
+- [x] Multi-currency FX: manual per-user `fx_rates` entity with migration, `/v1/fx-rates` CRUD, sync/bootstrap/export, integer-micros as-of direct/reciprocal conversion (round half away from zero), additive converted/excluded/applied-rate metadata in reports/budgets/forecast with missing-rate exclusion and legacy note, CLI `fin fx`, web Settings/Reports/Forecast updates and Android/desktop/web local parity (issue #45; ADR 0009).
+- [x] Encrypted local backup v2 envelope (AES-256-GCM, PBKDF2-HMAC-SHA256 600000 iterations, shared Android/desktop vector, v1 compatibility, typed passphrase errors) and desktop OS-keyring server credentials with memory-only fallback when unavailable (issue #46; ADR 0008 and ADR 0007 amendments).
+- [x] Android accounts CRUD beyond the seeded `Cash` account: All/Active/Archived filters, create/edit/archive/unarchive, outbox coalescing and currency-change validation (issue #47).
+- [x] PWA app-shell service worker: production-gated versioned registration, network-first navigation fallback, cache-first static assets, `/v1`/`/health`/non-GET/cross-origin bypass and nginx `/sw.js` no-cache; browser offline data/auth unchanged (issue #48).
+- [x] AI cost controls and key rotation: integer-micros pricing with env overrides, additive `estimated_cost_micros`, per-request/daily caps with typed `cost_cap_exceeded`, `ai_usage` ledger, CLI cost display/exit mapping and transactional `fin-api rotate-master-key` (issue #49; ADR 0005 amendment).
+- [x] Receipt OCR and scanned-PDF fallback: `POST /v1/ai/ocr` with strict 5 MiB image/magic-byte/EXIF-strip handling, vision provider gating, structured receipt output, usage kind `ocr`, web `/receipts` confirmation flow, CLI `fin ocr` and bounded scanned-PDF OCR through imports (issue #50; ADR 0005 amendment).
+- [x] Auth hardening: in-memory single-process auth rate limiting, pluggable Console/SMTP mailer, single-use SHA-256 reset/verify tokens, forgot/reset/verify/resend endpoints, opt-in email verification default false, `DELETE /v1/me` cookie clearing and web recovery pages (issue #51).
+- [x] Hardening and backups: strict CSV parsing and field limits, typed PDF errors/caps, import commit locking and replay accounting, 10 MiB schema content limits, int64 money bounds, archived-account create payloads, UTC date defaults, budget category cache, desktop backup snapshot/validation parity, Android restore ordering/UTF-8/cap and web centralized file-size/revoke/download notices (issue #52).
 
 ## Next
 
-- [x] Local backup and restore for Android and desktop local profiles: versioned JSON
-  export, atomic destructive restore, portable projection, plaintext warning and a
-  10 MiB cap (issue #42).
-- [x] Phase 2: offline-first web data layer — mirrored reads and queued writes when the desktop is offline, online behavior unchanged (sync bar, conflict UI, auto-sync on reconnect).
-- [ ] Phase 4: Android physical-device verification and release.
+- [ ] At-rest database encryption: local Room/SQLite (SQLCipher) and encrypted server data storage/dumps — follow-up issue #53.
+- [ ] Android physical-device verification and signed release (issue #16).
+- [ ] Signed desktop packages, including a signed `.deb` package (the AppImage release is signed; `.deb` is not built).
 
 ## Later
 
-- [ ] Reports, forecast and CSV/PDF import hardening.
-- [ ] Android account creation beyond the seeded `Cash` account.
-- [ ] At-rest encryption for local Room/SQLite and persistent desktop server credentials.
-- [ ] AI master-key rotation, embeddings, OCR and per-request cost caps.
-- [ ] Receipt OCR.
-- [ ] Signed desktop packages and an Android release.
+- [ ] Embeddings and semantic retrieval for the optional AI assistant (not in v1).
+- [ ] Automatic FX rate ingestion/provider beyond manual per-user rates (evaluate later; manual rates and missing-rate exclusion ship now).
 
 ## Out of scope for v1
 
