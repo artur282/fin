@@ -27,6 +27,27 @@ export interface RegisterResult {
   authenticated: boolean;
 }
 
+export interface MessageResponse {
+  message: string;
+}
+
+export interface ForgotPasswordInput {
+  email: string;
+}
+
+export interface ResetPasswordInput {
+  token: string;
+  new_password: string;
+}
+
+export interface VerifyEmailInput {
+  token: string;
+}
+
+export interface ResendVerificationEmailInput {
+  email: string;
+}
+
 export interface Device {
   id: string;
   name: string;

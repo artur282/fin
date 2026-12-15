@@ -26,7 +26,7 @@ vi.mock("../lib/api", () => ({
   }),
 }));
 
-import { MAX_IMPORT_BYTES } from "../lib/imports";
+import { MAX_FILE_BYTES, MAX_FILE_LABEL } from "../lib/constants";
 import { ImportsPage } from "./ImportsPage";
 
 const account: Account = {
@@ -173,17 +173,17 @@ describe("ImportsPage", () => {
     expect(mocks.previewPdfImport).not.toHaveBeenCalled();
   });
 
-  it("rejects files over 10 MiB with a clear message", async () => {
+  it("rejects files over the centralized size limit with a clear message", async () => {
     renderPage();
     expect(await screen.findByRole("option", { name: /Everyday/ })).toBeTruthy();
 
-    const file = new File([new Uint8Array(MAX_IMPORT_BYTES + 1)], "big.csv", {
+    const file = new File([new Uint8Array(MAX_FILE_BYTES + 1)], "big.csv", {
       type: "text/csv",
     });
     await chooseFile(file);
 
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("10 MiB");
+    expect(alert.textContent).toContain(MAX_FILE_LABEL);
     expect(screen.queryByText("big.csv loaded.")).toBeNull();
   });
 
@@ -196,6 +196,7 @@ describe("ImportsPage", () => {
         /Scanned PDFs are read with OCR when a vision-capable provider is configured\./,
       ),
     ).toBeTruthy();
+    expect(screen.getByText(new RegExp(`Maximum ${MAX_FILE_LABEL}\\.`))).toBeTruthy();
     expect(screen.queryByText(/scanned PDFs are not supported/i)).toBeNull();
     expect(screen.queryByText(/OCR is not supported/i)).toBeNull();
   });

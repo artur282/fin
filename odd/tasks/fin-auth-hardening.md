@@ -14,7 +14,7 @@ Branch: main. Delivery: feature commits on main. Test runner: make check.
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1-S3 API | delegated | done (migration f4a7c2e9b1d6) | rate limiter, mailer, auth_tokens/reset/verify; 282 API tests green |
-| T2 | S4 web | delegated | pending | |
+| T2 | S4 web | delegated | done | forgot/reset/verify pages, resend, login link, api/tests; web 295 tests + build green |
 | T3 | verification/docs | inline | pending | |
 
 ## Log
@@ -24,3 +24,5 @@ L1 (user, verbatim): "que cosas quedan pendientes y que mejoras o funcionalidade
 L2 (exploration, 2026-12-14): no mailer or rate limit exists; errors.py already maps 429; register immediately returns AuthResponse in single_user default; conftest truncates explicit table list and does not run Alembic.
 
 L3 (API, 2026-12-14): ratelimit.py in-memory sliding window (test-disabled, configurable, typed 429) on auth routes; mailer.py Mailer/ConsoleMailer/SmtpMailer injectable; AuthToken table + User.email_verified_at migration f4a7c2e9b1d6 on e7b4c2d9a1f3 with existing users backfilled verified; forgot/reset/verify/resend endpoints single-use SHA-256 tokens, reset revokes devices/refresh and clears cookie, DELETE /me clears cookie; email_verification_required opt-in preserving default contract. 282 API tests green. Web pages and docs pending.
+
+L4 (web, 2026-12-14): public /forgot-password, /reset-password, /verify-email routes with Señal AuthLayout, validation, generic notices, typed errors, resend; Login link; Register no-token check-email notice; Settings resend action; api/types/tests. Web 295 tests + typecheck + build green.

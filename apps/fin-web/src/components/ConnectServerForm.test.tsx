@@ -196,6 +196,12 @@ describe("ConnectServerForm", () => {
 
     await waitFor(() => expect(mocks.nativeExportBackup).toHaveBeenCalledTimes(1));
     expect(mocks.downloadBackup).toHaveBeenCalledWith(exported);
+    expect(
+      await screen.findByText(
+        "Download started for fin-backup-2026-12-14.json. Check your browser downloads to confirm the file was saved.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/^Saved /)).toBeNull();
     expect(mocks.nativeUseServer).not.toHaveBeenCalled();
     expect(mocks.completeServerConnect).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Use server data" })).toBeTruthy();
@@ -218,6 +224,7 @@ describe("ConnectServerForm", () => {
       await screen.findByText("local backup is available only for a local profile"),
     ).toBeTruthy();
     expect(mocks.downloadBackup).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Download started for/)).toBeNull();
     expect(screen.getByRole("button", { name: "Use server data" })).toBeTruthy();
   });
 

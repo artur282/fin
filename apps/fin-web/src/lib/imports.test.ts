@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { MAX_FILE_BYTES } from "./constants";
 import {
+  MAX_IMPORT_BYTES,
   buildImportMapping,
   DEFAULT_IMPORT_MAPPING_FORM,
   fileKind,
@@ -61,6 +63,12 @@ describe("buildImportMapping", () => {
     expect(() => buildImportMapping({ ...DEFAULT_IMPORT_MAPPING_FORM, delimiter: "\n" })).toThrow(
       /Delimiter/,
     );
+  });
+});
+
+describe("import size cap", () => {
+  it("uses the centralized web file cap", () => {
+    expect(MAX_IMPORT_BYTES).toBe(MAX_FILE_BYTES);
   });
 });
 

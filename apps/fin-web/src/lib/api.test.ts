@@ -4,6 +4,7 @@ import {
   ApiError,
   api,
   configureApiBaseUrl,
+  getAccessToken,
   refreshAccessToken,
   setAccessToken,
   subscribeSession,
@@ -196,6 +197,102 @@ describe("api client", () => {
       api.register({ email: "new@example.com", password: "password123", base_currency: "EUR" }),
     ).rejects.toThrow("registration is closed on this instance");
     expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("treats a register response without tokens as an unauthenticated account", async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(user, 201));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.register({ email: "new@example.com", password: "password123", base_currency: "EUR" }),
+    ).resolves.toEqual({ user, authenticated: false });
+    expect(getAccessToken()).toBeNull();
+  });
+
+  it("calls the password reset and email verification endpoints", async () => {
+    const forgotMessage = "if the email is registered, a password reset link has been sent";
+    const resendMessage =
+      "if the account exists and is unverified, a verification link has been sent";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = String(input);
+      if (path === "/v1/auth/password/forgot") {
+        return jsonResponse({ message: forgotMessage }, 202);
+      }
+      if (path === "/v1/auth/password/reset") {
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/v1/auth/email/verify") {
+        return new Response(null, { status: 204 });
+      }
+      if (path === "/v1/auth/email/resend") {
+        return jsonResponse({ message: resendMessage }, 202);
+      }
+      throw new Error("unexpected request " + path);
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.forgotPassword({ email: "user@example.com" })).resolves.toEqual({
+      message: forgotMessage,
+    });
+    await expect(
+      api.resetPassword({ token: "reset-token", new_password: "a new password" }),
+    ).resolves.toBeUndefined();
+    await expect(api.verifyEmail({ token: "verify-token" })).resolves.toBeUndefined();
+    await expect(api.resendVerificationEmail({ email: "user@example.com" })).resolves.toEqual({
+      message: resendMessage,
+    });
+
+    const calls = fetchMock.mock.calls as unknown as [string, RequestInit][];
+    expect(calls.map(([url]) => url)).toEqual([
+      "/v1/auth/password/forgot",
+      "/v1/auth/password/reset",
+      "/v1/auth/email/verify",
+      "/v1/auth/email/resend",
+    ]);
+    expect(calls.map(([, init]) => init.method)).toEqual(["POST", "POST", "POST", "POST"]);
+    expect(calls.map(([, init]) => JSON.parse(String(init.body)))).toEqual([
+      { email: "user@example.com" },
+      { token: "reset-token", new_password: "a new password" },
+      { token: "verify-token" },
+      { email: "user@example.com" },
+    ]);
+    expect(calls.every(([, init]) => headerOf(init, "Authorization") === null)).toBe(true);
+  });
+
+  it("does not refresh the session when a public auth endpoint returns 401", async () => {
+    const fetchMock = vi.fn(async () =>
+      errorResponse(401, "unauthorized", "access token expired"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.forgotPassword({ email: "user@example.com" })).rejects.toMatchObject({
+      status: 401,
+      code: "unauthorized",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps typed invalid-token errors for reset and verify", async () => {
+    const fetchMock = vi.fn(async () =>
+      errorResponse(400, "invalid_input", "invalid or expired token", "req-token"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      api.resetPassword({ token: "bad", new_password: "a new password" }),
+    ).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_input",
+      message: "invalid or expired token",
+      requestId: "req-token",
+    });
+    await expect(api.verifyEmail({ token: "bad" })).rejects.toMatchObject({
+      status: 400,
+      code: "invalid_input",
+      message: "invalid or expired token",
+      requestId: "req-token",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   it("calls the FX rate endpoints with the documented paths and bodies", async () => {

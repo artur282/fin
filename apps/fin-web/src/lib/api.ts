@@ -34,6 +34,7 @@ import type {
   DeleteAccountInput,
   Device,
   ForecastResponse,
+  ForgotPasswordInput,
   FxRate,
   FxRateCreateInput,
   FxRatePatch,
@@ -45,8 +46,11 @@ import type {
   ImportPreviewInput,
   ImportPreviewResponse,
   ImportSummary,
+  MessageResponse,
   MonthlyReport,
   RegisterResult,
+  ResendVerificationEmailInput,
+  ResetPasswordInput,
   Subscription,
   SubscriptionDetectionSummary,
   SubscriptionFilters,
@@ -57,6 +61,7 @@ import type {
   TransactionFilters,
   TransactionPage,
   User,
+  VerifyEmailInput,
 } from "./types";
 
 import { localRequestActive, offlineRequest } from "./offline";
@@ -368,6 +373,38 @@ export const api = {
     }
     const user = result as User;
     return { user, authenticated: false };
+  },
+
+  forgotPassword(input: ForgotPasswordInput): Promise<MessageResponse> {
+    return request<MessageResponse>("/v1/auth/password/forgot", {
+      method: "POST",
+      body: input,
+      retryAuth: false,
+    });
+  },
+
+  resetPassword(input: ResetPasswordInput): Promise<void> {
+    return request<void>("/v1/auth/password/reset", {
+      method: "POST",
+      body: input,
+      retryAuth: false,
+    });
+  },
+
+  verifyEmail(input: VerifyEmailInput): Promise<void> {
+    return request<void>("/v1/auth/email/verify", {
+      method: "POST",
+      body: input,
+      retryAuth: false,
+    });
+  },
+
+  resendVerificationEmail(input: ResendVerificationEmailInput): Promise<MessageResponse> {
+    return request<MessageResponse>("/v1/auth/email/resend", {
+      method: "POST",
+      body: input,
+      retryAuth: false,
+    });
   },
 
   async logout(): Promise<void> {

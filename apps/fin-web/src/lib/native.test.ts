@@ -29,6 +29,8 @@ import {
   nativeUseServer,
   type TauriGlobal,
 } from "./native";
+import { MAX_FILE_BYTES } from "./constants";
+import { DOWNLOAD_REVOKE_DELAY_MS } from "./download";
 import type { LocalBackupDocument } from "./types";
 
 const backupDocument: LocalBackupDocument = {
@@ -572,47 +574,59 @@ describe("native bridge", () => {
     });
   });
 
-  it("rejects the backup wrappers without a bridge and caps the file at 10 MiB", async () => {
-    expect(MAX_BACKUP_BYTES).toBe(10 * 1024 * 1024);
+  it("rejects the backup wrappers without a bridge and shares the centralized file cap", async () => {
+    expect(MAX_BACKUP_BYTES).toBe(MAX_FILE_BYTES);
     await expect(nativeExportBackup()).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
     await expect(nativePreviewBackup("{}")).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
     await expect(nativeRestoreBackup("{}")).rejects.toThrow(NATIVE_UNAVAILABLE_MESSAGE);
   });
 
-  it("downloads the backup as a JSON blob with the native file name", async () => {
-    const createObjectURL = vi.fn((_blob: Blob) => "blob:fin-backup");
-    const revokeObjectURL = vi.fn();
-    const anchors: HTMLAnchorElement[] = [];
-    Object.defineProperty(URL, "createObjectURL", {
-      configurable: true,
-      writable: true,
-      value: createObjectURL,
-    });
-    Object.defineProperty(URL, "revokeObjectURL", {
-      configurable: true,
-      writable: true,
-      value: revokeObjectURL,
-    });
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        anchors.push(this);
+  it("downloads the backup as a JSON blob with the native file name and defers URL revocation", async () => {
+    vi.useFakeTimers();
+    try {
+      const createObjectURL = vi.fn((_blob: Blob) => "blob:fin-backup");
+      const revokeObjectURL = vi.fn();
+      const anchors: HTMLAnchorElement[] = [];
+      Object.defineProperty(URL, "createObjectURL", {
+        configurable: true,
+        writable: true,
+        value: createObjectURL,
+      });
+      Object.defineProperty(URL, "revokeObjectURL", {
+        configurable: true,
+        writable: true,
+        value: revokeObjectURL,
+      });
+      const click = vi
+        .spyOn(HTMLAnchorElement.prototype, "click")
+        .mockImplementation(function (this: HTMLAnchorElement) {
+          anchors.push(this);
+        });
+
+      downloadBackup({
+        fileName: "fin-backup-2026-12-14.json",
+        document: backupDocument,
       });
 
-    downloadBackup({
-      fileName: "fin-backup-2026-12-14.json",
-      document: backupDocument,
-    });
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
+      const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
+      expect(blob.type).toBe("application/json");
+      const payload = JSON.parse(await blob.text()) as { kind: string };
+      expect(payload.kind).toBe("fin-local-backup");
+      expect(anchors).toHaveLength(1);
+      expect(anchors[0]?.download).toBe("fin-backup-2026-12-14.json");
+      expect(anchors[0]?.href).toBe("blob:fin-backup");
+      expect(revokeObjectURL).not.toHaveBeenCalled();
 
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
-    expect(blob.type).toBe("application/json");
-    const payload = JSON.parse(await blob.text()) as { kind: string };
-    expect(payload.kind).toBe("fin-local-backup");
-    expect(anchors).toHaveLength(1);
-    expect(anchors[0]?.download).toBe("fin-backup-2026-12-14.json");
-    expect(anchors[0]?.href).toBe("blob:fin-backup");
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:fin-backup");
+      vi.advanceTimersByTime(DOWNLOAD_REVOKE_DELAY_MS - 1);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
 
-    click.mockRestore();
-  });});
+      vi.advanceTimersByTime(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:fin-backup");
+
+      click.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -13,6 +13,8 @@
  * camelCase TypeScript type here so no component sees the wire shape.
  */
 
+import { MAX_FILE_BYTES } from "./constants";
+import { downloadJsonFile } from "./download";
 import type { LocalBackupFile, TokenPair, User } from "./types";
 
 /** The invoke function Tauri installs on the page. */
@@ -473,7 +475,7 @@ export async function nativeUseServer(
  * The native store enforces the same cap; checking here first means a huge
  * file is never read into the page at all.
  */
-export const MAX_BACKUP_BYTES = 10 * 1024 * 1024;
+export const MAX_BACKUP_BYTES = MAX_FILE_BYTES;
 
 /** How many rows of each entity a backup document holds. */
 export interface NativeBackupCounts {
@@ -580,15 +582,5 @@ export async function nativeRestoreBackup(
 
 /** Hands an exported backup to the browser as a JSON file. */
 export function downloadBackup(exported: NativeBackupExport): void {
-  const blob = new Blob([JSON.stringify(exported.document, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = exported.fileName;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+  downloadJsonFile(exported.fileName, exported.document);
 }

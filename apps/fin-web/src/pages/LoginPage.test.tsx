@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
@@ -14,6 +14,10 @@ vi.mock("../lib/auth", () => ({
 import { LoginPage } from "./LoginPage";
 
 describe("LoginPage", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
   it("renders labelled fields and an explicit submit button", () => {
     render(
       <MemoryRouter>
@@ -31,5 +35,25 @@ describe("LoginPage", () => {
 
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "Register" })).toBeTruthy();
+  });
+
+  it("links to password recovery and shows a session notice", () => {
+    render(
+      <MemoryRouter
+        initialEntries={[
+          {
+            pathname: "/login",
+            state: { notice: "Password reset. Sign in with your new password." },
+          },
+        ]}
+      >
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Forgot password?" }).getAttribute("href"),
+    ).toBe("/forgot-password");
+    expect(screen.getByRole("status").textContent).toContain("Password reset.");
   });
 });

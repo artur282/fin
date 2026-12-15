@@ -72,21 +72,34 @@ fields and an explicit submit button).
   layout redirects to `/login`.
 - On page load the app tries to restore the session from the refresh cookie.
 - Register is a bootstrap path: the API rejects it once the instance has a user
-  (`403`). The server error is shown verbatim.
+  (`403`). The server error is shown verbatim. When the server requires a verified
+  email, registration returns the account without tokens and the login page tells
+  the user to check their email.
+- Forgot password sends `POST /v1/auth/password/forgot` and shows the generic
+  response. `/reset-password` reads `token` from the query string, enforces an
+  8-128 character password with confirmation, and returns to `/login` with a notice.
+- `/verify-email` posts the query token once; when it is missing or invalid the
+  page offers to resend the verification email through
+  `POST /v1/auth/email/resend`. Settings also offers a resend action for a signed-in
+  profile.
 
 ## Routes
 
 | Route | Content |
 |---|---|
-| `/login` | Sign in |
+| `/login` | Sign in; links to password recovery |
 | `/register` | Bootstrap registration; server errors shown verbatim |
+| `/forgot-password` | Request a password reset link |
+| `/reset-password?token=...` | Choose a new password; returns to `/login` |
+| `/verify-email?token=...` | Verify the email address or resend the link |
 | `/` | Dashboard: base-currency net cashflow, 6-month chart, balances, latest 10 |
 | `/accounts` | List (including archived), create and archive accounts; balances from real transactions |
 | `/transactions` | Cursor-paginated ledger with filters, load more, create form |
 | `/settings` | Profile, devices with revoke, honest disabled data actions, sign out |
 
-Every route except `/login` and `/register` is protected and redirects to `/login`
-when there is no session.
+Every route except the public auth pages (`/login`, `/register`, `/forgot-password`,
+`/reset-password`, `/verify-email`) and `/welcome` is protected and redirects to
+`/login` when there is no session.
 
 ## Money rules
 

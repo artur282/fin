@@ -19,6 +19,7 @@ import {
   TextField,
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
+import { MAX_FILE_LABEL } from "../lib/constants";
 import { formatDate, formatDateTime } from "../lib/format";
 import {
   buildImportMapping,
@@ -147,7 +148,7 @@ export function ImportsPage() {
       setFileInfo(null);
       event.target.value = "";
       setFormError({
-        message: "CSV and PDF files must be 10 MiB or smaller.",
+        message: `CSV and PDF files must be ${MAX_FILE_LABEL} or smaller.`,
         requestId: null,
       });
       return;
@@ -281,7 +282,7 @@ export function ImportsPage() {
                   <p className="text-xs text-slate-500">
                     {fileInfo
                       ? `${fileInfo.filename} loaded.`
-                      : "Maximum 10 MiB. Up to 5000 data rows are accepted by the API. Scanned PDFs are read with OCR when a vision-capable provider is configured."}
+                      : `Maximum ${MAX_FILE_LABEL}. Up to 5000 data rows are accepted by the API. Scanned PDFs are read with OCR when a vision-capable provider is configured.`}
                   </p>
                 </div>
               </div>

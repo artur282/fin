@@ -12,15 +12,18 @@ import { BudgetsPage } from "./pages/BudgetsPage";
 import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForecastPage } from "./pages/ForecastPage";
+import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { GoalsPage } from "./pages/GoalsPage";
 import { ImportsPage } from "./pages/ImportsPage";
 import { LoginPage } from "./pages/LoginPage";
 import { ReceiptsPage } from "./pages/ReceiptsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ReportsPage } from "./pages/ReportsPage";
+import { ResetPasswordPage } from "./pages/ResetPasswordPage";
 import { SettingsPage } from "./pages/SettingsPage";
 import { SubscriptionsPage } from "./pages/SubscriptionsPage";
 import { TransactionsPage } from "./pages/TransactionsPage";
+import { VerifyEmailPage } from "./pages/VerifyEmailPage";
 import { WelcomePage } from "./pages/WelcomePage";
 
 const queryClient = new QueryClient({
@@ -61,6 +64,9 @@ export default function App() {
                   </PublicOnly>
                 }
               />
+              <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+              <Route path="/reset-password" element={<ResetPasswordPage />} />
+              <Route path="/verify-email" element={<VerifyEmailPage />} />
               <Route path="/welcome" element={<WelcomePage />} />
               <Route element={<RequireAuth />}>
                 <Route index element={<DashboardPage />} />

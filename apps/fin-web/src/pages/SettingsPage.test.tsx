@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   exportData: vi.fn(),
   deleteAccount: vi.fn(),
   revokeDevice: vi.fn(),
+  resendVerificationEmail: vi.fn(),
   fxRates: vi.fn(),
   createFxRate: vi.fn(),
   updateFxRate: vi.fn(),
@@ -40,6 +41,7 @@ vi.mock("../lib/api", () => ({
     exportData: mocks.exportData,
     deleteAccount: mocks.deleteAccount,
     revokeDevice: mocks.revokeDevice,
+    resendVerificationEmail: mocks.resendVerificationEmail,
     fxRates: mocks.fxRates,
     createFxRate: mocks.createFxRate,
     updateFxRate: mocks.updateFxRate,
@@ -71,7 +73,6 @@ vi.mock("../lib/auth", () => ({
 }));
 
 vi.mock("../lib/native", () => ({
-  MAX_BACKUP_BYTES: 10 * 1024 * 1024,
   downloadBackup: mocks.downloadBackup,
   nativeErrorMessage: (error: unknown) => String(error),
   nativeExportBackup: mocks.exportBackup,
@@ -84,6 +85,8 @@ vi.mock("../lib/native", () => ({
   nativeUseServer: vi.fn(),
 }));
 
+import { MAX_FILE_BYTES, MAX_FILE_LABEL } from "../lib/constants";
+import { DOWNLOAD_REVOKE_DELAY_MS } from "../lib/download";
 import { RESTORE_LEDGER_CONFIRMATION, SettingsPage } from "./SettingsPage";
 
 const exportDocument: DataExport = {
@@ -167,6 +170,7 @@ describe("SettingsPage data controls", () => {
     mocks.devices.mockResolvedValue([]);
     mocks.exportData.mockResolvedValue(exportDocument);
     mocks.deleteAccount.mockResolvedValue(undefined);
+    mocks.resendVerificationEmail.mockReset();
     mocks.fxRates.mockResolvedValue([]);
     mocks.createFxRate.mockResolvedValue(undefined);
     mocks.deleteFxRate.mockResolvedValue(undefined);
@@ -189,28 +193,50 @@ describe("SettingsPage data controls", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
   });
 
-  it("downloads the export as a dated JSON file and revokes the object URL", async () => {
+  it("downloads the export as a dated JSON file, acknowledges it and revokes the object URL later", async () => {
     renderPage();
+    const exportButton = await screen.findByRole("button", { name: "Export data" });
+    vi.useFakeTimers();
+    try {
+      await act(async () => {
+        fireEvent.click(exportButton);
+        await vi.advanceTimersByTimeAsync(0);
+        await vi.advanceTimersByTimeAsync(0);
+      });
 
-    fireEvent.click(await screen.findByRole("button", { name: "Export data" }));
+      expect(mocks.exportData).toHaveBeenCalledTimes(1);
+      expect(createObjectURL).toHaveBeenCalledTimes(1);
 
-    await waitFor(() => expect(mocks.exportData).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(createObjectURL).toHaveBeenCalledTimes(1));
+      const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
+      expect(blob.type).toBe("application/json");
+      const payload = JSON.parse(await blob.text()) as DataExport;
+      expect(payload.schema_version).toBe(1);
+      expect(payload.user.email).toBe("user@example.com");
+      expect(payload.accounts).toHaveLength(1);
 
-    const blob = createObjectURL.mock.calls[0]?.[0] as Blob;
-    expect(blob.type).toBe("application/json");
-    const payload = JSON.parse(await blob.text()) as DataExport;
-    expect(payload.schema_version).toBe(1);
-    expect(payload.user.email).toBe("user@example.com");
-    expect(payload.accounts).toHaveLength(1);
+      expect(clickedAnchors).toHaveLength(1);
+      expect(clickedAnchors[0]?.download).toBe("fin-export-2026-12-11.json");
+      expect(clickedAnchors[0]?.href).toBe("blob:fin-export");
+      expect(
+        screen.getByText(
+          "Download started for fin-export-2026-12-11.json. Check your browser downloads to confirm the file was saved.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/^Saved /)).toBeNull();
+      expect(revokeObjectURL).not.toHaveBeenCalled();
 
-    expect(clickedAnchors).toHaveLength(1);
-    expect(clickedAnchors[0]?.download).toBe("fin-export-2026-12-11.json");
-    expect(clickedAnchors[0]?.href).toBe("blob:fin-export");
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:fin-export");
+      vi.advanceTimersByTime(DOWNLOAD_REVOKE_DELAY_MS - 1);
+      expect(revokeObjectURL).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:fin-export");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("shows an error banner when the export fails", async () => {
@@ -222,6 +248,38 @@ describe("SettingsPage data controls", () => {
     expect(await screen.findByText("export is unavailable")).toBeTruthy();
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("resends the verification email from the profile card", async () => {
+    mocks.resendVerificationEmail.mockResolvedValue({
+      message: "if the account exists and is unverified, a verification link has been sent",
+    });
+    renderPage();
+    await screen.findByText("user@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
+
+    await waitFor(() =>
+      expect(mocks.resendVerificationEmail).toHaveBeenCalledTimes(1),
+    );
+    expect(mocks.resendVerificationEmail.mock.calls[0]?.[0]).toEqual({
+      email: "user@example.com",
+    });
+    expect(
+      await screen.findByText(
+        "if the account exists and is unverified, a verification link has been sent",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("shows the typed error when resending verification fails", async () => {
+    mocks.resendVerificationEmail.mockRejectedValue(new Error("rate limit exceeded"));
+    renderPage();
+    await screen.findByText("user@example.com");
+
+    fireEvent.click(screen.getByRole("button", { name: "Resend verification email" }));
+
+    expect(await screen.findByText("rate limit exceeded")).toBeTruthy();
   });
 
   it("keeps deletion disabled until DELETE is typed and signs out afterwards", async () => {
@@ -582,10 +640,11 @@ describe("SettingsPage in local mode", () => {
     expect(screen.getByLabelText("Restore passphrase (optional)")).toBeTruthy();
     expect(screen.getAllByText(/plaintext/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/cannot be recovered/).length).toBeGreaterThan(0);
+    expect(screen.getByText(new RegExp(`up to ${MAX_FILE_LABEL}`))).toBeTruthy();
     expect(mocks.exportBackup).not.toHaveBeenCalled();
   });
 
-  it("downloads the exported document and reports the file name", async () => {
+  it("downloads the exported document and acknowledges the started download by file name", async () => {
     mocks.exportBackup.mockResolvedValue(exportBackupResult());
     renderPage();
 
@@ -594,7 +653,8 @@ describe("SettingsPage in local mode", () => {
     await waitFor(() =>
       expect(mocks.downloadBackup).toHaveBeenCalledWith(exportBackupResult()),
     );
-    expect(await screen.findByText(/Saved fin-backup-2026-12-14\.json/)).toBeTruthy();
+    expect(await screen.findByText(/Download started for fin-backup-2026-12-14\.json/)).toBeTruthy();
+    expect(screen.queryByText(/^Saved /)).toBeNull();
   });
 
   it("shows the typed error when the export is refused", async () => {
@@ -664,12 +724,14 @@ describe("SettingsPage in local mode", () => {
     expect(mocks.applyProfile).not.toHaveBeenCalled();
   });
 
-  it("rejects a file over ten mebibytes before reading it", async () => {
+  it("rejects a file over the centralized size limit before reading it", async () => {
     renderPage();
 
-    selectBackup(10 * 1024 * 1024 + 1);
+    selectBackup(MAX_FILE_BYTES + 1);
 
-    expect(await screen.findByText(/larger than 10 MiB/)).toBeTruthy();
+    expect(
+      await screen.findByText(`The backup file is larger than ${MAX_FILE_LABEL}.`),
+    ).toBeTruthy();
     expect(mocks.previewBackup).not.toHaveBeenCalled();
     expect(mocks.restoreBackup).not.toHaveBeenCalled();
   });

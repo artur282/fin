@@ -1,7 +1,8 @@
+import { MAX_FILE_BYTES } from "./constants";
 import type { ImportMappingInput } from "./types";
 
-/** The server rejects import bodies above 10 MiB; fail fast before reading one. */
-export const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+/** The server rejects import bodies above the shared file cap; fail fast before reading one. */
+export const MAX_IMPORT_BYTES = MAX_FILE_BYTES;
 
 export type ImportFileKind = "csv" | "pdf" | "other";
 

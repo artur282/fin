@@ -108,6 +108,14 @@ export function LoginPage() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
+              <div className="flex justify-end">
+                <Link
+                  className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]"
+                  to="/forgot-password"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <ErrorBanner message={error?.message ?? null} requestId={error?.requestId} />
               <Button type="submit" className="w-full" disabled={submitting}>
                 {submitting ? "Signing in…" : "Sign in"}

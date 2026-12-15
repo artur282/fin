@@ -14,9 +14,10 @@ import {
 } from "../components/ui";
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { MAX_FILE_BYTES, MAX_FILE_LABEL } from "../lib/constants";
+import { downloadJsonFile } from "../lib/download";
 import { formatDateTime } from "../lib/format";
 import {
-  MAX_BACKUP_BYTES,
   downloadBackup,
   nativeErrorMessage,
   nativeExportBackup,
@@ -37,8 +38,12 @@ const DELETE_CONFIRMATION = "DELETE";
 export const RESTORE_LEDGER_CONFIRMATION =
   "Restore this backup over the ledger on this device? The current ledger, outbox and conflicts are replaced. This cannot be undone.";
 
-/** What a backup file over the native 10 MiB cap reports. */
-const BACKUP_TOO_LARGE = "The backup file is larger than 10 MiB.";
+/** What a backup file over the shared web file cap reports. */
+const BACKUP_TOO_LARGE = `The backup file is larger than ${MAX_FILE_LABEL}.`;
+
+/** The generic fallback when the resend endpoint omits its message. */
+const RESEND_VERIFICATION_FALLBACK =
+  "If the account exists and is unverified, a verification link has been sent.";
 
 /** One line of entity counts for the restore preview. */
 function describeBackupCounts(counts: NativeBackupCounts): string {
@@ -52,17 +57,11 @@ function describeBackupCounts(counts: NativeBackupCounts): string {
   ].join(" · ");
 }
 
-/** Hand the export to the browser as a file without keeping a server URL around. */
-function downloadExport(data: DataExport) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = `fin-export-${data.exported_at.slice(0, 10)}.json`;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  URL.revokeObjectURL(url);
+/** Hand the export to the browser as a file and return the file name it started. */
+function downloadExport(data: DataExport): string {
+  const fileName = `fin-export-${data.exported_at.slice(0, 10)}.json`;
+  downloadJsonFile(fileName, data);
+  return fileName;
 }
 
 /**
@@ -86,6 +85,8 @@ function ServerSettings() {
   const navigate = useNavigate();
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
+  const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const queryClient = useQueryClient();
   const meQuery = useMe();
   const devicesQuery = useDevices();
@@ -100,7 +101,20 @@ function ServerSettings() {
   const exportMutation = useMutation({
     mutationFn: api.exportData,
     onSuccess: (data) => {
-      downloadExport(data);
+      const fileName = downloadExport(data);
+      setExportNotice(
+        `Download started for ${fileName}. Check your browser downloads to confirm the file was saved.`,
+      );
+    },
+  });
+
+  const resendVerificationMutation = useMutation({
+    mutationFn: api.resendVerificationEmail,
+    onSuccess: (result) => {
+      setVerificationNotice(result.message || RESEND_VERIFICATION_FALLBACK);
+    },
+    onError: () => {
+      setVerificationNotice(null);
     },
   });
 
@@ -127,7 +141,11 @@ function ServerSettings() {
   const queryError = meQuery.error ?? devicesQuery.error ?? null;
   const queryErrorInfo = queryError ? describeError(queryError) : null;
   const mutationError =
-    revokeMutation.error ?? exportMutation.error ?? deleteMutation.error ?? null;
+    revokeMutation.error ??
+    exportMutation.error ??
+    resendVerificationMutation.error ??
+    deleteMutation.error ??
+    null;
   const mutationErrorInfo = mutationError ? describeError(mutationError) : null;
 
   function handleDelete(event: FormEvent<HTMLFormElement>) {
@@ -179,31 +197,60 @@ function ServerSettings() {
           {meQuery.isLoading ? (
             <Spinner label="Loading profile" />
           ) : user ? (
-            <dl className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Email
-                </dt>
-                <dd className="mt-1 break-all text-sm text-slate-900">{user.email}</dd>
+            <>
+              <dl className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Email
+                  </dt>
+                  <dd className="mt-1 break-all text-sm text-slate-900">{user.email}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Base currency
+                  </dt>
+                  <dd className="mt-1 text-sm text-slate-900">{user.base_currency}</dd>
+                  <p className="mt-1 text-xs text-slate-500">
+                    Changing the base currency is not available yet.
+                  </p>
+                </div>
+                <div>
+                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                    Member since
+                  </dt>
+                  <dd className="mt-1 text-sm text-slate-900">
+                    {formatDateTime(user.created_at)}
+                  </dd>
+                </div>
+              </dl>
+              <div className="mt-4 space-y-2 border-t-2 border-[#111] pt-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    variant="secondary"
+                    onClick={() => {
+                      setVerificationNotice(null);
+                      resendVerificationMutation.mutate({ email: user.email });
+                    }}
+                    disabled={resendVerificationMutation.isPending}
+                  >
+                    {resendVerificationMutation.isPending
+                      ? "Sending…"
+                      : "Resend verification email"}
+                  </Button>
+                  <p className="text-xs text-slate-500">
+                    Sends a new verification link if this server requires a verified email.
+                  </p>
+                </div>
+                {verificationNotice ? (
+                  <p
+                    role="status"
+                    className="border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-sm text-[#111]"
+                  >
+                    {verificationNotice}
+                  </p>
+                ) : null}
               </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Base currency
-                </dt>
-                <dd className="mt-1 text-sm text-slate-900">{user.base_currency}</dd>
-                <p className="mt-1 text-xs text-slate-500">
-                  Changing the base currency is not available yet.
-                </p>
-              </div>
-              <div>
-                <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                  Member since
-                </dt>
-                <dd className="mt-1 text-sm text-slate-900">
-                  {formatDateTime(user.created_at)}
-                </dd>
-              </div>
-            </dl>
+            </>
           ) : (
             <EmptyState title="Profile unavailable" description="The API returned no profile." />
           )}
@@ -274,7 +321,10 @@ function ServerSettings() {
             <div>
               <Button
                 variant="secondary"
-                onClick={() => exportMutation.mutate()}
+                onClick={() => {
+                  setExportNotice(null);
+                  exportMutation.mutate();
+                }}
                 disabled={exportMutation.isPending}
               >
                 {exportMutation.isPending ? "Exporting" : "Export data"}
@@ -284,6 +334,14 @@ function ServerSettings() {
                 subscriptions, budgets, goals and FX rates. It never includes passwords,
                 tokens or provider keys.
               </p>
+              {exportNotice ? (
+                <p
+                  role="status"
+                  className="mt-2 border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[11px] font-semibold text-[#111]"
+                >
+                  {exportNotice}
+                </p>
+              ) : null}
             </div>
             <form onSubmit={handleDelete} className="space-y-3 border-t-2 border-[#111] pt-4">
               <p className="text-sm text-slate-600">
@@ -476,8 +534,8 @@ function BackupCard() {
       downloadBackup(exported);
       setNotice(
         passphrase !== ""
-          ? `Saved ${exported.fileName}. The file is encrypted; if you lose the passphrase it cannot be recovered.`
-          : `Saved ${exported.fileName}. The file is plaintext: keep it somewhere safe.`,
+          ? `Download started for ${exported.fileName}. The file is encrypted; if you lose the passphrase it cannot be recovered.`
+          : `Download started for ${exported.fileName}. The file is plaintext: keep it somewhere safe.`,
       );
     } catch (caught) {
       setError(nativeErrorMessage(caught));
@@ -496,7 +554,7 @@ function BackupCard() {
     setError(null);
     setNotice(null);
     setPreview(null);
-    if (file.size > MAX_BACKUP_BYTES) {
+    if (file.size > MAX_FILE_BYTES) {
       setError(BACKUP_TOO_LARGE);
       return;
     }
@@ -544,7 +602,7 @@ function BackupCard() {
   return (
     <Card
       title="Backup"
-      description="Copy this ledger to a JSON file, or replace it with a backup. Leave the passphrase empty for a plaintext v1 file, or set one to encrypt it as v2 (AES-256-GCM). A lost passphrase cannot be recovered."
+      description={`Copy this ledger to a JSON file, or replace it with a backup (up to ${MAX_FILE_LABEL}). Leave the passphrase empty for a plaintext v1 file, or set one to encrypt it as v2 (AES-256-GCM). A lost passphrase cannot be recovered.`}
     >
       <div className="space-y-3">
         <div className="grid gap-3 sm:grid-cols-2">

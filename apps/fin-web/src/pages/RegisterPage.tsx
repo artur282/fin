@@ -39,7 +39,10 @@ export function RegisterPage() {
       } else {
         navigate("/login", {
           replace: true,
-          state: { notice: "Account created. Sign in to continue." },
+          state: {
+            notice:
+              "Account created. Check your email for a verification link before signing in.",
+          },
         });
       }
     } catch (caught) {

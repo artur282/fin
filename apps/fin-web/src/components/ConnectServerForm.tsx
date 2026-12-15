@@ -38,6 +38,7 @@ export function ConnectServerForm() {
   const [stage, setStage] = useState<Stage>("idle");
   const [pending, setPending] = useState<NativeLogin | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const busy = stage === "connecting";
@@ -49,9 +50,14 @@ export function ConnectServerForm() {
    */
   async function handleExportBackup() {
     setError(null);
+    setBackupNotice(null);
     setExporting(true);
     try {
-      downloadBackup(await nativeExportBackup());
+      const exported = await nativeExportBackup();
+      downloadBackup(exported);
+      setBackupNotice(
+        `Download started for ${exported.fileName}. Check your browser downloads to confirm the file was saved.`,
+      );
     } catch (caught) {
       setError(nativeErrorMessage(caught));
     } finally {
@@ -118,6 +124,7 @@ export function ConnectServerForm() {
   function cancel() {
     setPending(null);
     setError(null);
+    setBackupNotice(null);
     setStage("idle");
   }
 
@@ -134,6 +141,14 @@ export function ConnectServerForm() {
           undone.
         </p>
         <ErrorBanner message={error} />
+        {backupNotice ? (
+          <p
+            role="status"
+            className="border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[11px] font-semibold text-[#111]"
+          >
+            {backupNotice}
+          </p>
+        ) : null}
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
