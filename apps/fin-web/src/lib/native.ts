@@ -13,7 +13,7 @@
  * camelCase TypeScript type here so no component sees the wire shape.
  */
 
-import type { LocalBackupDocument, TokenPair, User } from "./types";
+import type { LocalBackupFile, TokenPair, User } from "./types";
 
 /** The invoke function Tauri installs on the page. */
 export type TauriInvoke = (
@@ -272,10 +272,53 @@ export interface NativeProfile {
   createdAt: string;
 }
 
-/** The `local_login` response: the user plus the in-memory token pair. */
+/** The `local_login` response: the user, the token pair and keyring status. */
 export interface NativeLogin {
   user: User;
   tokens: TokenPair;
+  /** True when the refresh token, URL and email were saved in the OS keyring. */
+  credentialsPersisted: boolean;
+  /** Memory-only session notice when the OS keyring was unavailable. */
+  credentialsNotice: string | null;
+}
+
+interface RawLogin {
+  user: User;
+  tokens: TokenPair;
+  credentials_persisted?: boolean;
+  credentials_notice?: string | null;
+}
+
+/** A server session restored from the OS keyring after a restart. */
+export interface NativeRestoredSession {
+  user: User;
+  accessToken: string;
+  baseUrl: string;
+  credentialsPersisted: boolean;
+  credentialsNotice: string | null;
+}
+
+interface RawRestoredSession {
+  user: User;
+  access_token: string;
+  base_url: string;
+  credentials_persisted: boolean;
+  credentials_notice: string | null;
+}
+
+/** A refreshed access token after the keyring rotated the refresh token. */
+export interface NativeRefreshedSession {
+  accessToken: string;
+  baseUrl: string;
+  credentialsPersisted: boolean;
+  credentialsNotice: string | null;
+}
+
+interface RawRefreshedSession {
+  access_token: string;
+  base_url: string;
+  credentials_persisted: boolean;
+  credentials_notice: string | null;
 }
 
 interface RawProfile {
@@ -314,8 +357,10 @@ export async function nativeSetBaseCurrency(currency: string): Promise<NativePro
 }
 
 /**
- * Logs in to a server once. The credentials travel to the Rust command and are
- * never stored; the tokens live in the returned value and in memory only.
+ * Logs in to a server once. The Rust command stores the refresh token, server
+ * URL and email in the OS keyring; the access token stays in memory only.
+ * When the keyring is unavailable the login still succeeds with a notice and
+ * no plaintext fallback.
  */
 export async function nativeLogin(
   baseUrl: string,
@@ -326,8 +371,59 @@ export async function nativeLogin(
     baseUrl,
     email,
     password,
-  })) as NativeLogin;
-  return { user: raw.user, tokens: raw.tokens };
+  })) as RawLogin;
+  return {
+    user: raw.user,
+    tokens: raw.tokens,
+    credentialsPersisted: raw.credentials_persisted ?? false,
+    credentialsNotice: raw.credentials_notice ?? null,
+  };
+}
+
+/**
+ * Restores the native server session from the OS keyring after a restart.
+ *
+ * Returns null when no credentials exist or the server revoked the refresh
+ * token (the Rust command clears the keyring on 401).
+ */
+export async function nativeRestoreSession(): Promise<NativeRestoredSession | null> {
+  const raw = (await requireBridge()("local_restore_session")) as
+    | RawRestoredSession
+    | null;
+  if (raw === null) {
+    return null;
+  }
+  return {
+    user: raw.user,
+    accessToken: raw.access_token,
+    baseUrl: raw.base_url,
+    credentialsPersisted: raw.credentials_persisted,
+    credentialsNotice: raw.credentials_notice,
+  };
+}
+
+/**
+ * Refreshes the native server session. The keyring overwrites the refresh
+ * token with the rotated one before this returns the new access token.
+ */
+export async function nativeRefreshSession(): Promise<NativeRefreshedSession | null> {
+  const raw = (await requireBridge()("local_refresh_session")) as
+    | RawRefreshedSession
+    | null;
+  if (raw === null) {
+    return null;
+  }
+  return {
+    accessToken: raw.access_token,
+    baseUrl: raw.base_url,
+    credentialsPersisted: raw.credentials_persisted,
+    credentialsNotice: raw.credentials_notice,
+  };
+}
+
+/** Clears the keyring-held server session on sign-out. */
+export async function nativeClearCredentials(): Promise<void> {
+  await requireBridge()("local_clear_credentials");
 }
 
 /** True when the server account holds no financial data at all. */
@@ -396,12 +492,14 @@ export interface NativeBackupPreview {
   /** The base currency the device adopts when it restores the document. */
   baseCurrency: string;
   counts: NativeBackupCounts;
+  /** True when the file is a v2 encrypted envelope. */
+  encrypted: boolean;
 }
 
 /** The exported document and the dated file name it must be saved under. */
 export interface NativeBackupExport {
   fileName: string;
-  document: LocalBackupDocument;
+  document: LocalBackupFile;
 }
 
 /** What a restore wrote and the profile it left behind. */
@@ -412,7 +510,7 @@ export interface NativeRestoreReport {
 
 interface RawBackupExport {
   file_name: string;
-  document: LocalBackupDocument;
+  document: LocalBackupFile;
 }
 
 interface RawBackupPreview {
@@ -420,6 +518,7 @@ interface RawBackupPreview {
   app_version: string;
   base_currency: string;
   counts: NativeBackupCounts;
+  encrypted?: boolean;
 }
 
 interface RawRestoreReport {
@@ -430,36 +529,52 @@ interface RawRestoreReport {
 /**
  * Exports the local ledger as a `fin-local-backup` document.
  *
+ * An empty passphrase writes the plaintext v1 file; a passphrase encrypts the
+ * document as the portable v2 AES-256-GCM envelope shared with Android.
  * Only a local profile has one: the command refuses a server profile with the
  * typed message pointing at the server export.
  */
-export async function nativeExportBackup(): Promise<NativeBackupExport> {
-  const raw = (await requireBridge()("local_export_backup")) as RawBackupExport;
+export async function nativeExportBackup(passphrase = ""): Promise<NativeBackupExport> {
+  const raw = (passphrase === ""
+    ? await requireBridge()("local_export_backup")
+    : await requireBridge()("local_export_backup", { passphrase })) as RawBackupExport;
   return { fileName: raw.file_name, document: raw.document };
 }
 
 /**
  * Validates a backup document and reports what a restore would write.
  *
- * Nothing is written: this is what the destructive confirmation shows.
+ * A v2 encrypted document needs its passphrase; an unused passphrase is
+ * ignored for a plaintext v1 file. Nothing is written.
  */
-export async function nativePreviewBackup(contents: string): Promise<NativeBackupPreview> {
-  const raw = (await requireBridge()("local_backup_preview", {
-    contents,
-  })) as RawBackupPreview;
+export async function nativePreviewBackup(
+  contents: string,
+  passphrase = "",
+): Promise<NativeBackupPreview> {
+  const args: Record<string, unknown> = { contents };
+  if (passphrase !== "") {
+    args.passphrase = passphrase;
+  }
+  const raw = (await requireBridge()("local_backup_preview", args)) as RawBackupPreview;
   return {
     exportedAt: raw.exported_at,
     appVersion: raw.app_version,
     baseCurrency: raw.base_currency,
     counts: raw.counts,
+    encrypted: raw.encrypted ?? false,
   };
 }
 
-/** Replaces the local ledger with a validated backup document. */
-export async function nativeRestoreBackup(contents: string): Promise<NativeRestoreReport> {
-  const raw = (await requireBridge()("local_restore_backup", {
-    contents,
-  })) as RawRestoreReport;
+/** Replaces the local ledger with a validated plaintext or encrypted backup. */
+export async function nativeRestoreBackup(
+  contents: string,
+  passphrase = "",
+): Promise<NativeRestoreReport> {
+  const args: Record<string, unknown> = { contents };
+  if (passphrase !== "") {
+    args.passphrase = passphrase;
+  }
+  const raw = (await requireBridge()("local_restore_backup", args)) as RawRestoreReport;
   return { profile: toProfile(raw.profile), counts: raw.counts };
 }
 

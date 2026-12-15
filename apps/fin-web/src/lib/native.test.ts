@@ -5,6 +5,7 @@ import {
   NATIVE_UNAVAILABLE_MESSAGE,
   downloadBackup,
   nativeAvailable,
+  nativeClearCredentials,
   nativeConflicts,
   nativeCreate,
   nativeDelete,
@@ -15,8 +16,10 @@ import {
   nativeLogin,
   nativePreviewBackup,
   nativeProfile,
+  nativeRefreshSession,
   nativeResolveConflict,
   nativeRestoreBackup,
+  nativeRestoreSession,
   nativeServerEmpty,
   nativeSetBaseCurrency,
   nativeStatus,
@@ -305,16 +308,94 @@ describe("native bridge", () => {
         token_type: "bearer",
         expires_in: 900,
       },
+      credentials_persisted: true,
+      credentials_notice: null,
     });
 
     const login = await nativeLogin("https://fin.example.test", "demo@example.com", "secret");
     expect(login.user.email).toBe("demo@example.com");
     expect(login.tokens.access_token).toBe("token-1");
+    expect(login.credentialsPersisted).toBe(true);
+    expect(login.credentialsNotice).toBeNull();
     expect(invoke).toHaveBeenCalledWith("local_login", {
       baseUrl: "https://fin.example.test",
       email: "demo@example.com",
       password: "secret",
     });
+  });
+
+  it("maps a memory-only login notice when the keyring is unavailable", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      user: {
+        id: "user-1",
+        email: "demo@example.com",
+        base_currency: "EUR",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      tokens: {
+        access_token: "token-1",
+        refresh_token: "refresh-1",
+        token_type: "bearer",
+        expires_in: 900,
+      },
+      credentials_persisted: false,
+      credentials_notice: "Server credentials could not be saved in the OS keyring",
+    });
+
+    const login = await nativeLogin("https://fin.example.test", "demo@example.com", "secret");
+    expect(login.credentialsPersisted).toBe(false);
+    expect(login.credentialsNotice).toContain("keyring");
+  });
+
+  it("restores and refreshes the desktop session through the keyring commands", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      user: {
+        id: "user-1",
+        email: "demo@example.com",
+        base_currency: "EUR",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      access_token: "token-restored",
+      base_url: "https://fin.example.test",
+      credentials_persisted: true,
+      credentials_notice: null,
+    });
+    await expect(nativeRestoreSession()).resolves.toEqual({
+      user: {
+        id: "user-1",
+        email: "demo@example.com",
+        base_currency: "EUR",
+        created_at: "2026-01-01T00:00:00Z",
+      },
+      accessToken: "token-restored",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: true,
+      credentialsNotice: null,
+    });
+    expect(invoke).toHaveBeenCalledWith("local_restore_session");
+
+    invoke.mockResolvedValue(null);
+    await expect(nativeRestoreSession()).resolves.toBeNull();
+
+    invoke.mockResolvedValue({
+      access_token: "token-refreshed",
+      base_url: "https://fin.example.test",
+      credentials_persisted: true,
+      credentials_notice: null,
+    });
+    await expect(nativeRefreshSession()).resolves.toEqual({
+      accessToken: "token-refreshed",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: true,
+      credentialsNotice: null,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_refresh_session");
+
+    invoke.mockResolvedValue(undefined);
+    await expect(nativeClearCredentials()).resolves.toBeUndefined();
+    expect(invoke).toHaveBeenLastCalledWith("local_clear_credentials");
   });
 
   it("checks the server, uploads and adopts the server snapshot", async () => {
@@ -387,12 +468,14 @@ describe("native bridge", () => {
       app_version: "0.1.3",
       base_currency: "USD",
       counts,
+      encrypted: false,
     });
     await expect(nativePreviewBackup("{backup}")).resolves.toEqual({
       exportedAt: "2026-12-14T10:00:00.000Z",
       appVersion: "0.1.3",
       baseCurrency: "USD",
       counts,
+      encrypted: false,
     });
     expect(invoke).toHaveBeenLastCalledWith("local_backup_preview", {
       contents: "{backup}",
@@ -418,6 +501,74 @@ describe("native bridge", () => {
     });
     expect(invoke).toHaveBeenLastCalledWith("local_restore_backup", {
       contents: "{backup}",
+    });
+  });
+
+  it("passes the optional backup passphrase only when present and maps the encrypted preview", async () => {
+    const invoke = installBridge("core");
+    invoke.mockResolvedValue({
+      file_name: "fin-backup-2026-12-14.json",
+      document: {
+        kind: "fin-local-backup",
+        schema_version: 2,
+        encryption: {
+          alg: "AES-256-GCM",
+          kdf: "PBKDF2-HMAC-SHA256",
+          iterations: 600000,
+          salt: "AAECAwQFBgcICQoLDA0ODw==",
+          nonce: "EBESExQVFhcYGRob",
+        },
+        ciphertext: "ZHcRqX/fzh6lmvupr5gBimpJNx6GNd4qV+Zb/KkExEI=",
+      },
+    });
+
+    await nativeExportBackup("secret passphrase");
+    expect(invoke).toHaveBeenLastCalledWith("local_export_backup", {
+      passphrase: "secret passphrase",
+    });
+
+    invoke.mockResolvedValue({
+      exported_at: "2026-12-14T10:00:00.000Z",
+      app_version: "0.1.3",
+      base_currency: "USD",
+      counts: {
+        accounts: 1,
+        categories: 2,
+        transactions: 3,
+        subscriptions: 4,
+        budgets: 5,
+        goals: 6,
+      },
+      encrypted: true,
+    });
+    await expect(nativePreviewBackup("{encrypted}", "secret")).resolves.toMatchObject({
+      encrypted: true,
+    });
+    expect(invoke).toHaveBeenLastCalledWith("local_backup_preview", {
+      contents: "{encrypted}",
+      passphrase: "secret",
+    });
+
+    invoke.mockResolvedValue({
+      profile: {
+        mode: "local",
+        profile_id: "0194f0a0-0000-7000-8000-0000000000cc",
+        base_currency: "USD",
+        created_at: "2026-12-14T09:00:00.000Z",
+      },
+      counts: {
+        accounts: 1,
+        categories: 2,
+        transactions: 3,
+        subscriptions: 4,
+        budgets: 5,
+        goals: 6,
+      },
+    });
+    await nativeRestoreBackup("{encrypted}", "secret");
+    expect(invoke).toHaveBeenLastCalledWith("local_restore_backup", {
+      contents: "{encrypted}",
+      passphrase: "secret",
     });
   });
 

@@ -4,6 +4,7 @@ import {
   ApiError,
   api,
   configureApiBaseUrl,
+  refreshAccessToken,
   setAccessToken,
   subscribeSession,
 } from "./api";
@@ -264,3 +265,75 @@ describe("api client", () => {
     expect(categorizeBody).toEqual({ transaction_id: "t-1", apply: false });
   });
 });
+
+describe("api client in the desktop shell", () => {
+  const invoke = vi.fn<
+    (command: string, args?: Record<string, unknown>) => Promise<unknown>
+  >();
+
+  beforeEach(() => {
+    setAccessToken(null);
+    configureApiBaseUrl(null);
+    invoke.mockReset();
+    window.__TAURI__ = { core: { invoke } };
+  });
+
+  afterEach(() => {
+    delete window.__TAURI__;
+    configureApiBaseUrl(null);
+    setAccessToken(null);
+    vi.unstubAllGlobals();
+  });
+
+  it("refreshes through the native keyring command instead of the browser cookie", async () => {
+    invoke.mockResolvedValue({
+      access_token: "native-access",
+      base_url: "https://fin.example.test",
+      credentials_persisted: true,
+      credentials_notice: null,
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(refreshAccessToken()).resolves.toBe("native-access");
+    expect(invoke).toHaveBeenCalledWith("local_refresh_session");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the browser cookie refresh when no native session is stored", async () => {
+    invoke.mockResolvedValue(null);
+    const fetchMock = vi.fn(async () => jsonResponse(tokens));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(refreshAccessToken()).resolves.toBe("access-token-1");
+    expect(invoke).toHaveBeenCalledWith("local_refresh_session");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/v1/auth/refresh");
+    expect(init.credentials).toBe("include");
+  });
+
+  it("clears native credentials on logout", async () => {
+    invoke.mockResolvedValue(undefined);
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("access-1");
+
+    await api.logout();
+
+    expect(invoke).toHaveBeenCalledWith("local_clear_credentials");
+  });
+
+  it("clears native credentials when an authenticated request receives a 401", async () => {
+    invoke.mockResolvedValue(undefined);
+    const fetchMock = vi.fn(async () =>
+      errorResponse(401, "invalid_token", "token is not valid"),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("stale-token");
+
+    await expect(api.accounts()).rejects.toMatchObject({ status: 401 });
+    expect(invoke).toHaveBeenCalledWith("local_clear_credentials");
+  });
+});
+

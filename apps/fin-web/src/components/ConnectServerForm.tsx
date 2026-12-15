@@ -66,7 +66,11 @@ export function ConnectServerForm() {
     setAccessToken(login.tokens.access_token);
     setPassword("");
     resetLocalMode();
-    completeServerConnect(login.user, profile);
+    if (login.credentialsNotice) {
+      completeServerConnect(login.user, profile, login.credentialsNotice);
+    } else {
+      completeServerConnect(login.user, profile);
+    }
   }
 
   async function handleConnect(event: FormEvent<HTMLFormElement>) {
@@ -184,7 +188,9 @@ export function ConnectServerForm() {
         {busy ? "Connecting…" : "Connect"}
       </Button>
       <p className="text-[11px] leading-relaxed text-slate-500">
-        The tokens stay in memory for this session. A restart keeps the ledger on this device.
+        The refresh token is stored in the OS keyring; the access token stays in memory for
+        this session. If the keyring is unavailable the session stays in memory only and no
+        plaintext credential is written.
       </p>
     </form>
   );

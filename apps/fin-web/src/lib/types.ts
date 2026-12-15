@@ -484,7 +484,7 @@ export interface DeleteAccountInput {
 }
 
 /**
- * The `fin-local-backup` document a local profile exports (schema version 1).
+ * The plaintext `fin-local-backup` v1 document a local profile exports.
  *
  * Each array is the server `*Out` projection in snake_case: the entity fields,
  * `version`, `created_at` and `updated_at`, ordered by `(created_at, id)`. It
@@ -508,3 +508,26 @@ export interface LocalBackupDocument {
   budgets: Budget[];
   goals: Goal[];
 }
+
+/**
+ * The portable v2 encrypted envelope shared with Android (S1).
+ *
+ * The plaintext inside is the v1 document above, encrypted with AES-256-GCM
+ * under PBKDF2-HMAC-SHA256 (600000 iterations, 16-byte salt, 12-byte nonce,
+ * AAD `fin-local-backup:v2`). A lost passphrase cannot be recovered.
+ */
+export interface LocalEncryptedBackupDocument {
+  kind: "fin-local-backup";
+  schema_version: 2;
+  encryption: {
+    alg: "AES-256-GCM";
+    kdf: "PBKDF2-HMAC-SHA256";
+    iterations: 600000;
+    salt: string;
+    nonce: string;
+  };
+  ciphertext: string;
+}
+
+/** A backup file exported by either client: plaintext v1 or encrypted v2. */
+export type LocalBackupFile = LocalBackupDocument | LocalEncryptedBackupDocument;

@@ -25,7 +25,14 @@
 //! disk, a log or a crash report; the caller decides where it is saved.
 
 use std::collections::{HashMap, HashSet};
+use std::num::NonZeroU32;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine as _;
+use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
+use ring::pbkdf2;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 
 use super::bootstrap::{clear_mirror, order_categories};
@@ -45,8 +52,40 @@ pub const BACKUP_APP: &str = "fin";
 /// The `kind` value every local backup carries.
 pub const BACKUP_KIND: &str = "fin-local-backup";
 
-/// The backup schema this build writes and reads.
+/// The plaintext backup schema this build writes and reads.
 pub const BACKUP_SCHEMA_VERSION: i64 = 1;
+
+/// The portable encrypted envelope schema shared with Android.
+pub const BACKUP_ENVELOPE_SCHEMA_VERSION: i64 = 2;
+
+/// The authenticated cipher of the portable encrypted envelope.
+pub const BACKUP_ENCRYPTION_ALG: &str = "AES-256-GCM";
+
+/// The key derivation function of the portable encrypted envelope.
+pub const BACKUP_ENCRYPTION_KDF: &str = "PBKDF2-HMAC-SHA256";
+
+/// The PBKDF2 iteration count fixed by the portable encrypted envelope.
+pub const BACKUP_ENCRYPTION_ITERATIONS: u32 = 600_000;
+
+/// The random salt length in bytes.
+pub const BACKUP_SALT_BYTES: usize = 16;
+
+/// The random AES-GCM nonce length in bytes.
+pub const BACKUP_NONCE_BYTES: usize = 12;
+
+/// The additional authenticated data of the portable encrypted envelope.
+pub const BACKUP_ENCRYPTION_AAD: &str = "fin-local-backup:v2";
+
+/// The message shown when AES-GCM rejects the passphrase or ciphertext.
+pub const WRONG_PASSPHRASE_MESSAGE: &str =
+    "The passphrase is wrong or the backup file is corrupted";
+
+/// The message shown when a v2 backup is opened without a passphrase.
+pub const ENCRYPTED_BACKUP_NEEDS_PASSPHRASE_MESSAGE: &str =
+    "This backup is encrypted. Enter its passphrase to restore it.";
+
+/// The message when a decrypted payload is not valid UTF-8.
+const DECRYPT_FAILED_MESSAGE: &str = "The backup could not be decrypted";
 
 /// The message a server profile gets when it asks for a local backup.
 pub const NOT_LOCAL_PROFILE_MESSAGE: &str = "local backup is available only for a local profile; this device is connected to a server, use the server export instead";
@@ -189,6 +228,8 @@ pub struct BackupPreview {
     pub app_version: String,
     pub base_currency: String,
     pub counts: BackupCounts,
+    /// True when the file was a v2 encrypted envelope.
+    pub encrypted: bool,
 }
 
 /// The document plus the file name the user must save it under.
@@ -206,10 +247,20 @@ pub struct RestoreReport {
 }
 
 impl LocalStore {
-    /// Exports the active ledger as a `fin-local-backup` document.
+    /// Exports the active ledger as a plaintext v1 `fin-local-backup` document.
     ///
     /// A server profile has no local backup: it keeps the server export.
     pub fn export_backup(&self, app_version: &str) -> Result<BackupExport> {
+        self.export_backup_with_passphrase(app_version, None)
+    }
+
+    /// Exports the active ledger, encrypting it as the portable v2 envelope
+    /// when `passphrase` is present and not empty.
+    pub fn export_backup_with_passphrase(
+        &self,
+        app_version: &str,
+        passphrase: Option<&str>,
+    ) -> Result<BackupExport> {
         let profile = self.local_profile()?;
         let exported_at = now_iso(self.connection())?;
         let mut document = Map::new();
@@ -233,17 +284,29 @@ impl LocalStore {
             }
             document.insert(key.to_string(), Value::Array(projected));
         }
-        let document = Value::Object(document);
-        let encoded = serde_json::to_string_pretty(&document).map_err(|error| {
-            StoreError::InvalidBackup(format!("the backup could not be serialized: {error}"))
-        })?;
-        if encoded.len() > MAX_BACKUP_BYTES {
-            return Err(StoreError::InvalidBackup(format!(
-                "the backup would be {} bytes, over the {} MiB restore limit; remove some rows and export again",
-                encoded.len(),
-                MAX_BACKUP_BYTES / (1024 * 1024)
-            )));
+        let plaintext_document = Value::Object(document);
+        let encoded_plaintext =
+            serde_json::to_string_pretty(&plaintext_document).map_err(|error| {
+                StoreError::InvalidBackup(format!("the backup could not be serialized: {error}"))
+            })?;
+        if encoded_plaintext.len() > MAX_BACKUP_BYTES {
+            return Err(export_too_large(encoded_plaintext.len()));
         }
+        let document = match passphrase.filter(|value| !value.is_empty()) {
+            Some(passphrase) => {
+                let envelope =
+                    encrypt_backup_envelope_random(encoded_plaintext.as_bytes(), passphrase)?;
+                if envelope.len() > MAX_BACKUP_BYTES {
+                    return Err(export_too_large(envelope.len()));
+                }
+                serde_json::from_str(&envelope).map_err(|error| {
+                    StoreError::InvalidBackup(format!(
+                        "the encrypted backup could not be serialized: {error}"
+                    ))
+                })?
+            }
+            None => plaintext_document,
+        };
         Ok(BackupExport {
             file_name: backup_file_name(&exported_at),
             document,
@@ -257,8 +320,17 @@ impl LocalStore {
     /// device will adopt. A document the restore would reject fails here with
     /// the same message.
     pub fn preview_backup(&self, contents: &str) -> Result<BackupPreview> {
+        self.preview_backup_with_passphrase(contents, None)
+    }
+
+    /// Validates a plaintext or encrypted backup without touching the ledger.
+    pub fn preview_backup_with_passphrase(
+        &self,
+        contents: &str,
+        passphrase: Option<&str>,
+    ) -> Result<BackupPreview> {
         self.local_profile()?;
-        Ok(parse_backup(contents)?.preview())
+        Ok(parse_backup(contents, passphrase)?.preview())
     }
 
     /// Replaces the ledger with a backup document in one transaction.
@@ -269,7 +341,16 @@ impl LocalStore {
     /// currency, and every restored row is re-queued as a create so a later
     /// connection to an empty server uploads it.
     pub fn restore_backup(&mut self, contents: &str) -> Result<RestoreReport> {
-        let document = parse_backup(contents)?;
+        self.restore_backup_with_passphrase(contents, None)
+    }
+
+    /// Replaces the ledger with a plaintext or encrypted backup document.
+    pub fn restore_backup_with_passphrase(
+        &mut self,
+        contents: &str,
+        passphrase: Option<&str>,
+    ) -> Result<RestoreReport> {
+        let document = parse_backup(contents, passphrase)?;
         let counts = document.counts;
         let transaction = self.connection_mut().transaction()?;
         let profile = profile_in(&transaction)?.ok_or(StoreError::NoProfile)?;
@@ -431,6 +512,7 @@ struct BackupDocument {
     app_version: String,
     base_currency: String,
     counts: BackupCounts,
+    encrypted: bool,
     accounts: Vec<Value>,
     categories: Vec<Value>,
     transactions: Vec<Value>,
@@ -446,6 +528,7 @@ impl BackupDocument {
             app_version: self.app_version.clone(),
             base_currency: self.base_currency.clone(),
             counts: self.counts,
+            encrypted: self.encrypted,
         }
     }
 }
@@ -454,7 +537,7 @@ impl BackupDocument {
 ///
 /// Every rejection names the offending path, and a row-level one also carries
 /// the row id, so the user can fix the file instead of guessing.
-fn parse_backup(contents: &str) -> Result<BackupDocument> {
+fn parse_backup(contents: &str, passphrase: Option<&str>) -> Result<BackupDocument> {
     if contents.len() > MAX_BACKUP_BYTES {
         return Err(invalid(
             "file",
@@ -470,6 +553,33 @@ fn parse_backup(contents: &str) -> Result<BackupDocument> {
         .as_object()
         .ok_or_else(|| invalid("file", "the backup must be a JSON object"))?;
 
+    if is_encrypted_envelope(root) {
+        let plaintext = decrypt_envelope(root, passphrase)?;
+        if plaintext.len() > MAX_BACKUP_BYTES {
+            return Err(invalid(
+                "file",
+                format!(
+                    "the backup is larger than 10 MiB ({} bytes); split or trim it first",
+                    plaintext.len()
+                ),
+            ));
+        }
+        let text = String::from_utf8(plaintext)
+            .map_err(|_| StoreError::InvalidBackup(DECRYPT_FAILED_MESSAGE.to_string()))?;
+        let inner: Value = serde_json::from_str(&text)
+            .map_err(|error| invalid("file", format!("the backup is not valid JSON: {error}")))?;
+        let inner_root = inner
+            .as_object()
+            .ok_or_else(|| invalid("file", "the backup must be a JSON object"))?;
+        let mut document = parse_plaintext_document(inner_root)?;
+        document.encrypted = true;
+        return Ok(document);
+    }
+
+    parse_plaintext_document(root)
+}
+
+fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument> {
     let app = root_string(root, "app")?;
     if app != BACKUP_APP {
         return Err(invalid(
@@ -563,6 +673,7 @@ fn parse_backup(contents: &str) -> Result<BackupDocument> {
             budgets: budgets.len(),
             goals: goals.len(),
         },
+        encrypted: false,
         accounts,
         categories,
         transactions,
@@ -1114,4 +1225,275 @@ fn is_timestamp(value: &str) -> bool {
         return false;
     };
     hour <= 23 && minute <= 59 && second <= 60
+}
+
+fn export_too_large(bytes: usize) -> StoreError {
+    StoreError::InvalidBackup(format!(
+        "the backup would be {bytes} bytes, over the {} MiB restore limit; remove some rows and export again",
+        MAX_BACKUP_BYTES / (1024 * 1024)
+    ))
+}
+
+#[derive(Serialize)]
+struct EncryptedBackupEnvelope {
+    kind: &'static str,
+    schema_version: i64,
+    encryption: EncryptedBackupHeader,
+    ciphertext: String,
+}
+
+#[derive(Serialize)]
+struct EncryptedBackupHeader {
+    alg: &'static str,
+    kdf: &'static str,
+    iterations: u32,
+    salt: String,
+    nonce: String,
+}
+
+/// Encrypts a plaintext v1 backup document into the portable v2 envelope.
+///
+/// The fixed salt and nonce parameters exist so the cross-client vector can
+/// be asserted byte for byte; production callers use
+/// [`encrypt_backup_envelope_random`]. The output is compact JSON with the
+/// exact field order Android emits.
+pub fn encrypt_backup_envelope(
+    plaintext: &[u8],
+    passphrase: &str,
+    salt: &[u8],
+    nonce: &[u8],
+) -> Result<String> {
+    if salt.len() != BACKUP_SALT_BYTES {
+        return Err(envelope_invalid(
+            "encryption.salt must be 16 bytes of standard base64",
+        ));
+    }
+    if nonce.len() != BACKUP_NONCE_BYTES {
+        return Err(envelope_invalid(
+            "encryption.nonce must be 12 bytes of standard base64",
+        ));
+    }
+    let key = derive_backup_key(passphrase, salt)?;
+    let nonce_value = Nonce::try_assume_unique_for_key(nonce)
+        .map_err(|_| envelope_invalid("encryption.nonce must be 12 bytes of standard base64"))?;
+    let mut in_out = plaintext.to_vec();
+    key.seal_in_place_append_tag(nonce_value, Aad::from(BACKUP_ENCRYPTION_AAD), &mut in_out)
+        .map_err(|_| envelope_invalid("the backup could not be encrypted"))?;
+
+    let envelope = EncryptedBackupEnvelope {
+        kind: BACKUP_KIND,
+        schema_version: BACKUP_ENVELOPE_SCHEMA_VERSION,
+        encryption: EncryptedBackupHeader {
+            alg: BACKUP_ENCRYPTION_ALG,
+            kdf: BACKUP_ENCRYPTION_KDF,
+            iterations: BACKUP_ENCRYPTION_ITERATIONS,
+            salt: STANDARD.encode(salt),
+            nonce: STANDARD.encode(nonce),
+        },
+        ciphertext: STANDARD.encode(&in_out),
+    };
+    serde_json::to_string(&envelope).map_err(|error| {
+        StoreError::InvalidBackup(format!(
+            "the encrypted backup could not be serialized: {error}"
+        ))
+    })
+}
+
+/// Encrypts a plaintext v1 document with a fresh random salt and nonce.
+pub fn encrypt_backup_envelope_random(plaintext: &[u8], passphrase: &str) -> Result<String> {
+    let random = SystemRandom::new();
+    let mut salt = [0_u8; BACKUP_SALT_BYTES];
+    let mut nonce = [0_u8; BACKUP_NONCE_BYTES];
+    random
+        .fill(&mut salt)
+        .map_err(|_| envelope_invalid("the backup encryption could not generate a random salt"))?;
+    random
+        .fill(&mut nonce)
+        .map_err(|_| envelope_invalid("the backup encryption could not generate a random nonce"))?;
+    encrypt_backup_envelope(plaintext, passphrase, &salt, &nonce)
+}
+
+/// Decrypts the ciphertext of a v2 envelope.
+///
+/// AES-GCM authentication failures map to [`StoreError::WrongPassphrase`]:
+/// a wrong passphrase and a tampered ciphertext are indistinguishable.
+pub fn decrypt_backup_envelope(
+    salt: &[u8],
+    nonce: &[u8],
+    ciphertext: &[u8],
+    passphrase: &str,
+) -> Result<Vec<u8>> {
+    if salt.len() != BACKUP_SALT_BYTES {
+        return Err(envelope_invalid(
+            "encryption.salt must be 16 bytes of standard base64",
+        ));
+    }
+    if nonce.len() != BACKUP_NONCE_BYTES {
+        return Err(envelope_invalid(
+            "encryption.nonce must be 12 bytes of standard base64",
+        ));
+    }
+    let key = derive_backup_key(passphrase, salt)?;
+    let nonce_value = Nonce::try_assume_unique_for_key(nonce)
+        .map_err(|_| envelope_invalid("encryption.nonce must be 12 bytes of standard base64"))?;
+    let mut in_out = ciphertext.to_vec();
+    let plaintext = key
+        .open_in_place(nonce_value, Aad::from(BACKUP_ENCRYPTION_AAD), &mut in_out)
+        .map_err(|_| StoreError::WrongPassphrase)?;
+    Ok(plaintext.to_vec())
+}
+
+fn derive_backup_key(passphrase: &str, salt: &[u8]) -> Result<LessSafeKey> {
+    let iterations = NonZeroU32::new(BACKUP_ENCRYPTION_ITERATIONS)
+        .ok_or_else(|| envelope_invalid("encryption.iterations must be 600000"))?;
+    let mut key_bytes = [0_u8; 32];
+    pbkdf2::derive(
+        pbkdf2::PBKDF2_HMAC_SHA256,
+        iterations,
+        salt,
+        passphrase.as_bytes(),
+        &mut key_bytes,
+    );
+    let unbound = UnboundKey::new(&AES_256_GCM, &key_bytes)
+        .map_err(|_| envelope_invalid("the backup encryption key could not be derived"))?;
+    Ok(LessSafeKey::new(unbound))
+}
+
+fn envelope_invalid(message: impl Into<String>) -> StoreError {
+    StoreError::InvalidBackup(message.into())
+}
+
+fn is_encrypted_envelope(root: &Map<String, Value>) -> bool {
+    root.get("schema_version").and_then(Value::as_i64) == Some(BACKUP_ENVELOPE_SCHEMA_VERSION)
+        || root.contains_key("encryption")
+        || root.contains_key("ciphertext")
+}
+
+fn envelope_string(object: &Map<String, Value>, key: &str) -> Result<String> {
+    match object.get(key) {
+        Some(Value::String(value)) => Ok(value.clone()),
+        Some(other) => Err(envelope_invalid(format!(
+            "{key} must be a string, got {other}"
+        ))),
+        None => Err(envelope_invalid(format!("{key} is missing"))),
+    }
+}
+
+fn envelope_base64(
+    object: &Map<String, Value>,
+    key: &str,
+    expected_bytes: Option<usize>,
+    path: &str,
+) -> Result<Vec<u8>> {
+    let raw = match object.get(key) {
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => return Err(envelope_invalid(format!("{path} must be standard base64"))),
+        None => {
+            if expected_bytes.is_some() {
+                return Err(envelope_invalid(format!("{path} must be standard base64")));
+            }
+            return Err(envelope_invalid(format!("{path} is missing")));
+        }
+    };
+    let bytes = STANDARD
+        .decode(raw)
+        .map_err(|_| envelope_invalid(format!("{path} must be standard base64")))?;
+    if let Some(expected) = expected_bytes {
+        if bytes.len() != expected {
+            return Err(envelope_invalid(format!(
+                "{path} must be {expected} bytes of standard base64"
+            )));
+        }
+    }
+    Ok(bytes)
+}
+
+fn decrypt_envelope(root: &Map<String, Value>, passphrase: Option<&str>) -> Result<Vec<u8>> {
+    let kind = envelope_string(root, "kind")?;
+    if kind != BACKUP_KIND {
+        return Err(envelope_invalid(format!(
+            "kind must be \"{BACKUP_KIND}\", got \"{kind}\""
+        )));
+    }
+    let schema_version = match root.get("schema_version") {
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .ok_or_else(|| envelope_invalid("schema_version must be the integer 2"))?,
+        Some(_) => return Err(envelope_invalid("schema_version must be the integer 2")),
+        None => return Err(envelope_invalid("schema_version is missing")),
+    };
+    if schema_version != BACKUP_ENVELOPE_SCHEMA_VERSION {
+        return Err(envelope_invalid(format!(
+            "schema_version must be {BACKUP_ENVELOPE_SCHEMA_VERSION}; this file is version {schema_version}"
+        )));
+    }
+    let encryption = match root.get("encryption") {
+        Some(Value::Object(encryption)) => encryption,
+        Some(_) => return Err(envelope_invalid("encryption must be an object")),
+        None => {
+            return Err(envelope_invalid(
+                "schema_version 2 requires an encryption object",
+            ))
+        }
+    };
+    let alg = match encryption.get("alg") {
+        Some(Value::String(value)) => value.clone(),
+        Some(_) => {
+            return Err(envelope_invalid(format!(
+                "encryption.alg must be \"{BACKUP_ENCRYPTION_ALG}\""
+            )))
+        }
+        None => {
+            return Err(envelope_invalid(format!(
+                "encryption.alg must be \"{BACKUP_ENCRYPTION_ALG}\""
+            )))
+        }
+    };
+    if alg != BACKUP_ENCRYPTION_ALG {
+        return Err(envelope_invalid(format!(
+            "encryption.alg must be \"{BACKUP_ENCRYPTION_ALG}\""
+        )));
+    }
+    let kdf = match encryption.get("kdf") {
+        Some(Value::String(value)) => value.clone(),
+        _ => {
+            return Err(envelope_invalid(format!(
+                "encryption.kdf must be \"{BACKUP_ENCRYPTION_KDF}\""
+            )))
+        }
+    };
+    if kdf != BACKUP_ENCRYPTION_KDF {
+        return Err(envelope_invalid(format!(
+            "encryption.kdf must be \"{BACKUP_ENCRYPTION_KDF}\""
+        )));
+    }
+    let iterations = match encryption.get("iterations") {
+        Some(Value::Number(number)) => number.as_i64(),
+        _ => None,
+    };
+    if iterations != Some(i64::from(BACKUP_ENCRYPTION_ITERATIONS)) {
+        return Err(envelope_invalid(format!(
+            "encryption.iterations must be {BACKUP_ENCRYPTION_ITERATIONS}"
+        )));
+    }
+    let salt = envelope_base64(
+        encryption,
+        "salt",
+        Some(BACKUP_SALT_BYTES),
+        "encryption.salt",
+    )?;
+    let nonce = envelope_base64(
+        encryption,
+        "nonce",
+        Some(BACKUP_NONCE_BYTES),
+        "encryption.nonce",
+    )?;
+    let ciphertext = envelope_base64(root, "ciphertext", None, "ciphertext")?;
+    if ciphertext.is_empty() {
+        return Err(envelope_invalid("ciphertext must not be empty"));
+    }
+    let Some(passphrase) = passphrase.filter(|value| !value.is_empty()) else {
+        return Err(envelope_invalid(ENCRYPTED_BACKUP_NEEDS_PASSPHRASE_MESSAGE));
+    };
+    decrypt_backup_envelope(&salt, &nonce, &ciphertext, passphrase)
 }

@@ -23,10 +23,11 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
-    BackupCounts, BootstrapSnapshot, Conflict, ConnectHttpClient, Entity, LocalStore, LocalWrite,
-    LocalWriteRequest, LoginResponse, MutationOp, Profile, StoreError, SyncApi, SyncError,
-    SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
-    NOT_LOCAL_PROFILE_MESSAGE,
+    BackupCounts, BootstrapSnapshot, Conflict, ConnectHttpClient, CredentialError, CredentialStore,
+    Entity, KeyringCredentialStore, LocalStore, LocalWrite, LocalWriteRequest, LoginResponse,
+    LoginTokens, LoginUser, MutationOp, Profile, StoreError, StoredServerCredentials, SyncApi,
+    SyncError, SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
+    NOT_LOCAL_PROFILE_MESSAGE, CREDENTIALS_NOT_SAVED_NOTICE, WRONG_PASSPHRASE_MESSAGE,
 };
 use serde::ser::Serializer;
 use serde::Serialize;
@@ -183,6 +184,8 @@ pub struct BackupPreviewView {
     /// The base currency the device adopts when it restores the document.
     pub base_currency: String,
     pub counts: BackupCountsView,
+    /// True when the file was a v2 encrypted envelope.
+    pub encrypted: bool,
 }
 
 /// The `local_restore_backup` response.
@@ -191,6 +194,60 @@ pub struct RestoreReportView {
     /// The profile after the restore: local mode, same id, new base currency.
     pub profile: ProfileView,
     pub counts: BackupCountsView,
+}
+
+/// The `local_login` response: the server login plus whether the OS keyring
+/// saved the refresh token for the next restart.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct LoginResultView {
+    pub user: LoginUser,
+    pub tokens: LoginTokens,
+    pub credentials_persisted: bool,
+    pub credentials_notice: Option<String>,
+}
+
+/// The `local_restore_session` response.
+#[derive(Clone, PartialEq, Serialize)]
+pub struct RestoredSessionView {
+    pub user: LoginUser,
+    pub access_token: String,
+    pub base_url: String,
+    pub credentials_persisted: bool,
+    pub credentials_notice: Option<String>,
+}
+
+impl fmt::Debug for RestoredSessionView {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RestoredSessionView")
+            .field("user", &self.user)
+            .field("access_token", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("credentials_persisted", &self.credentials_persisted)
+            .field("credentials_notice", &self.credentials_notice)
+            .finish()
+    }
+}
+
+/// The `local_refresh_session` response.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct RefreshedSessionView {
+    pub access_token: String,
+    pub base_url: String,
+    pub credentials_persisted: bool,
+    pub credentials_notice: Option<String>,
+}
+
+impl fmt::Debug for RefreshedSessionView {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("RefreshedSessionView")
+            .field("access_token", &"<redacted>")
+            .field("base_url", &self.base_url)
+            .field("credentials_persisted", &self.credentials_persisted)
+            .field("credentials_notice", &self.credentials_notice)
+            .finish()
+    }
 }
 
 /// What a command can fail with.
@@ -220,8 +277,14 @@ pub enum CommandError {
     NoProfile,
     /// The backup document was rejected; the message names the offending path.
     InvalidBackup(String),
+    /// AES-GCM rejected the backup passphrase or the ciphertext was tampered with.
+    WrongPassphrase,
     /// The device profile is a server profile, so it has no local backup.
     NotLocalProfile,
+    /// The OS keyring is unavailable or returned malformed credentials.
+    CredentialsUnavailable(String),
+    /// The server rejected the stored refresh token; the keyring was cleared.
+    SessionExpired,
 }
 
 impl fmt::Display for CommandError {
@@ -253,7 +316,14 @@ impl fmt::Display for CommandError {
                 )
             }
             CommandError::InvalidBackup(message) => write!(formatter, "invalid backup: {message}"),
+            CommandError::WrongPassphrase => write!(formatter, "{WRONG_PASSPHRASE_MESSAGE}"),
             CommandError::NotLocalProfile => write!(formatter, "{NOT_LOCAL_PROFILE_MESSAGE}"),
+            CommandError::CredentialsUnavailable(message) => {
+                write!(formatter, "credentials unavailable: {message}")
+            }
+            CommandError::SessionExpired => {
+                write!(formatter, "the server session has expired; sign in again")
+            }
         }
     }
 }
@@ -279,6 +349,7 @@ impl From<StoreError> for CommandError {
             StoreError::InvalidPayload(message) => CommandError::InvalidPayload(message),
             StoreError::NoProfile => CommandError::NoProfile,
             StoreError::InvalidBackup(message) => CommandError::InvalidBackup(message),
+            StoreError::WrongPassphrase => CommandError::WrongPassphrase,
             StoreError::NotLocalProfile => CommandError::NotLocalProfile,
             other => CommandError::Store(other.to_string()),
         }
@@ -291,6 +362,12 @@ impl From<SyncError> for CommandError {
     }
 }
 
+impl From<CredentialError> for CommandError {
+    fn from(error: CredentialError) -> Self {
+        CommandError::CredentialsUnavailable(error.to_string())
+    }
+}
+
 /// The one managed state of the shell.
 ///
 /// Cloning the state clones an `Arc`, which is what lets `local_sync` move the
@@ -300,19 +377,33 @@ impl From<SyncError> for CommandError {
 #[derive(Clone)]
 pub struct LocalState {
     store: Option<Arc<Mutex<LocalStore>>>,
+    credentials: Arc<dyn CredentialStore>,
 }
 
 impl LocalState {
-    /// Wraps a store the shell opened.
+    /// Wraps a store the shell opened with the runtime OS keyring store.
     pub fn new(store: LocalStore) -> Self {
+        Self::new_with_credentials(store, Arc::new(KeyringCredentialStore::new()))
+    }
+
+    /// Wraps a store with an explicit credential store, for tests and callers
+    /// that need a deterministic keyring.
+    pub fn new_with_credentials(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+    ) -> Self {
         Self {
             store: Some(Arc::new(Mutex::new(store))),
+            credentials,
         }
     }
 
     /// A state whose database never opened.
     pub fn unavailable() -> Self {
-        Self { store: None }
+        Self {
+            store: None,
+            credentials: Arc::new(KeyringCredentialStore::new()),
+        }
     }
 
     /// Fails before any network work when the database never opened.
@@ -551,11 +642,22 @@ impl LocalState {
         Ok(ProfileView::from(store.adopt_server_snapshot(&snapshot)?))
     }
 
-    /// Exports the local ledger as a `fin-local-backup` document.
+    /// Exports the local ledger as a plaintext `fin-local-backup` document.
     ///
     /// A server profile is refused: it keeps the server export.
+    #[allow(dead_code)] // Used by the command tests; the command passes an optional passphrase.
     pub fn export_backup(&self) -> Result<BackupExportView, CommandError> {
-        let export = self.lock()?.export_backup(env!("CARGO_PKG_VERSION"))?;
+        self.export_backup_with_passphrase(None)
+    }
+
+    /// Exports the local ledger, encrypting it when a passphrase is present.
+    pub fn export_backup_with_passphrase(
+        &self,
+        passphrase: Option<&str>,
+    ) -> Result<BackupExportView, CommandError> {
+        let export = self
+            .lock()?
+            .export_backup_with_passphrase(env!("CARGO_PKG_VERSION"), passphrase)?;
         Ok(BackupExportView {
             file_name: export.file_name,
             document: export.document,
@@ -566,27 +668,198 @@ impl LocalState {
     ///
     /// The preview never writes: it is what the destructive confirmation shows
     /// before `local_restore_backup` runs.
+    #[allow(dead_code)] // Used by the command tests; the command passes an optional passphrase.
     pub fn preview_backup(&self, contents: &str) -> Result<BackupPreviewView, CommandError> {
-        let preview = self.lock()?.preview_backup(contents)?;
+        self.preview_backup_with_passphrase(contents, None)
+    }
+
+    /// Validates a plaintext or encrypted backup without touching the ledger.
+    pub fn preview_backup_with_passphrase(
+        &self,
+        contents: &str,
+        passphrase: Option<&str>,
+    ) -> Result<BackupPreviewView, CommandError> {
+        let preview = self
+            .lock()?
+            .preview_backup_with_passphrase(contents, passphrase)?;
         Ok(BackupPreviewView {
             exported_at: preview.exported_at,
             app_version: preview.app_version,
             base_currency: preview.base_currency,
             counts: preview.counts.into(),
+            encrypted: preview.encrypted,
         })
     }
 
-    /// Replaces the local ledger with a validated backup document.
+    /// Replaces the local ledger with a validated plaintext backup document.
+    #[allow(dead_code)] // Used by the command tests; the command passes an optional passphrase.
     pub fn restore_backup(&self, contents: &str) -> Result<RestoreReportView, CommandError> {
-        let report = self.lock()?.restore_backup(contents)?;
+        self.restore_backup_with_passphrase(contents, None)
+    }
+
+    /// Replaces the local ledger with a validated plaintext or encrypted backup.
+    pub fn restore_backup_with_passphrase(
+        &self,
+        contents: &str,
+        passphrase: Option<&str>,
+    ) -> Result<RestoreReportView, CommandError> {
+        let report = self
+            .lock()?
+            .restore_backup_with_passphrase(contents, passphrase)?;
         Ok(RestoreReportView {
             profile: ProfileView::from(report.profile),
             counts: report.counts.into(),
         })
     }
+
+    /// Persists the refresh token, base URL and email in the configured store.
+    #[allow(dead_code)] // Used by the command tests and the credential-store path.
+    pub fn save_server_credentials(
+        &self,
+        base_url: &str,
+        email: &str,
+        refresh_token: &str,
+    ) -> Result<(), CommandError> {
+        self.credentials
+            .save(&StoredServerCredentials::new(
+                base_url,
+                email,
+                refresh_token,
+            ))
+            .map_err(CommandError::from)
+    }
+
+    /// Removes any persisted server credentials.
+    pub fn clear_credentials(&self) -> Result<(), CommandError> {
+        self.credentials.clear().map_err(CommandError::from)
+    }
+
+    fn clear_credentials_best_effort(&self) {
+        let _ = self.credentials.clear();
+    }
+
+    fn persist_credentials(
+        &self,
+        credentials: &StoredServerCredentials,
+    ) -> (bool, Option<String>) {
+        match self.credentials.save(credentials) {
+            Ok(()) => (true, None),
+            Err(_) => (false, Some(CREDENTIALS_NOT_SAVED_NOTICE.to_string())),
+        }
+    }
+
+    /// Logs in and persists the refresh token, base URL and email when the OS
+    /// keyring is available.
+    ///
+    /// An unavailable keyring never fails the login: the response carries the
+    /// memory-only notice instead, and no plaintext fallback is ever written.
+    pub fn login(
+        &self,
+        base_url: &str,
+        email: &str,
+        password: &str,
+    ) -> Result<LoginResultView, CommandError> {
+        let client = ConnectHttpClient::new(base_url)
+            .map_err(|error| CommandError::Connect(error.to_string()))?;
+        let response = client
+            .login(email, password)
+            .map_err(|error| CommandError::Connect(error.to_string()))?;
+        let stored = StoredServerCredentials::new(
+            client.base_url(),
+            response.user.email.clone(),
+            response.tokens.refresh_token.clone(),
+        );
+        let (credentials_persisted, credentials_notice) = self.persist_credentials(&stored);
+        Ok(LoginResultView {
+            user: response.user,
+            tokens: response.tokens,
+            credentials_persisted,
+            credentials_notice,
+        })
+    }
+
+    /// Refreshes the native server session from the stored refresh token.
+    ///
+    /// The rotated refresh token overwrites the keyring before the access
+    /// token is returned. A 401 clears the keyring and answers the typed
+    /// session-expired error; a transport failure keeps the stored token.
+    /// Returns `Ok(None)` when no native session is stored, so a browser-cookie
+    /// session inside the desktop shell can still refresh through its cookie.
+    pub fn refresh_session(&self) -> Result<Option<RefreshedSessionView>, CommandError> {
+        let Some(stored) = self.credentials.load().map_err(CommandError::from)? else {
+            return Ok(None);
+        };
+        let client = ConnectHttpClient::new(&stored.base_url)
+            .map_err(|error| CommandError::Connect(error.to_string()))?;
+        let tokens = match client.refresh(&stored.refresh_token) {
+            Ok(tokens) => tokens,
+            Err(SyncError::Status { status: 401, .. }) => {
+                self.clear_credentials_best_effort();
+                return Err(CommandError::SessionExpired);
+            }
+            Err(error) => return Err(CommandError::Connect(error.to_string())),
+        };
+        let rotated = StoredServerCredentials::new(
+            client.base_url(),
+            stored.email.clone(),
+            tokens.refresh_token.clone(),
+        );
+        let (credentials_persisted, credentials_notice) = self.persist_credentials(&rotated);
+        Ok(Some(RefreshedSessionView {
+            access_token: tokens.access_token,
+            base_url: client.base_url().to_string(),
+            credentials_persisted,
+            credentials_notice,
+        }))
+    }
+
+    /// Restores the native server session on restart from the keyring.
+    ///
+    /// Returns `Ok(None)` when no credentials are stored or the server
+    /// revoked the refresh token (after clearing the keyring). A keyring
+    /// failure is the typed [`CommandError::CredentialsUnavailable`].
+    pub fn restore_session(&self) -> Result<Option<RestoredSessionView>, CommandError> {
+        let Some(stored) = self.credentials.load().map_err(CommandError::from)? else {
+            return Ok(None);
+        };
+        let client = ConnectHttpClient::new(&stored.base_url)
+            .map_err(|error| CommandError::Connect(error.to_string()))?;
+        let tokens = match client.refresh(&stored.refresh_token) {
+            Ok(tokens) => tokens,
+            Err(SyncError::Status { status: 401, .. }) => {
+                self.clear_credentials_best_effort();
+                return Ok(None);
+            }
+            Err(error) => return Err(CommandError::Connect(error.to_string())),
+        };
+        // The server revokes the old refresh token as soon as this response is
+        // issued, so the rotated token is persisted before any later request.
+        let rotated = StoredServerCredentials::new(
+            client.base_url(),
+            stored.email.clone(),
+            tokens.refresh_token.clone(),
+        );
+        let (credentials_persisted, credentials_notice) = self.persist_credentials(&rotated);
+        let user = match client.me(&tokens.access_token) {
+            Ok(user) => user,
+            Err(SyncError::Status { status: 401, .. }) => {
+                self.clear_credentials_best_effort();
+                return Ok(None);
+            }
+            Err(error) => return Err(CommandError::Connect(error.to_string())),
+        };
+        Ok(Some(RestoredSessionView {
+            user,
+            access_token: tokens.access_token,
+            base_url: client.base_url().to_string(),
+            credentials_persisted,
+            credentials_notice,
+        }))
+    }
 }
 
 /// Logs in to a server once; the tokens never touch the local store.
+#[allow(dead_code)] // Kept as the shared login helper covered directly by tests.
 pub fn login_to_server(
     base_url: &str,
     email: &str,
@@ -730,16 +1003,48 @@ pub fn local_set_base_currency(
     state.set_base_currency(&currency)
 }
 
-/// `local_login`: one login against a server; the tokens stay in memory.
+/// `local_login`: one login against a server, persisting the refresh token,
+/// server URL and email in the OS keyring. The access token stays in memory.
 #[tauri::command]
 pub async fn local_login(
+    state: tauri::State<'_, LocalState>,
     base_url: String,
     email: String,
     password: String,
-) -> Result<LoginResponse, CommandError> {
-    tauri::async_runtime::spawn_blocking(move || login_to_server(&base_url, &email, &password))
+) -> Result<LoginResultView, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.login(&base_url, &email, &password))
         .await
         .map_err(|error| CommandError::Connect(format!("the login task did not finish: {error}")))?
+}
+
+/// `local_restore_session`: restores the native server session from the OS keyring.
+#[tauri::command]
+pub async fn local_restore_session(
+    state: tauri::State<'_, LocalState>,
+) -> Result<Option<RestoredSessionView>, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.restore_session())
+        .await
+        .map_err(|error| CommandError::Connect(format!("the restore task did not finish: {error}")))?
+}
+
+/// `local_refresh_session`: refreshes the native server session and rotates
+/// the refresh token in the OS keyring.
+#[tauri::command]
+pub async fn local_refresh_session(
+    state: tauri::State<'_, LocalState>,
+) -> Result<Option<RefreshedSessionView>, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.refresh_session())
+        .await
+        .map_err(|error| CommandError::Connect(format!("the refresh task did not finish: {error}")))?
+}
+
+/// `local_clear_credentials`: clears the keyring-held server session.
+#[tauri::command(async)]
+pub fn local_clear_credentials(state: tauri::State<'_, LocalState>) -> Result<(), CommandError> {
+    state.clear_credentials()
 }
 
 /// `local_server_empty`: true when the server account holds no data at all.
@@ -781,12 +1086,13 @@ pub async fn local_use_server(
         .map_err(|error| CommandError::Sync(format!("the adopt task did not finish: {error}")))?
 }
 
-/// `local_export_backup`: the local ledger as a `fin-local-backup` document.
+/// `local_export_backup`: the local ledger as a plaintext or encrypted backup.
 #[tauri::command(async)]
 pub fn local_export_backup(
     state: tauri::State<'_, LocalState>,
+    passphrase: Option<String>,
 ) -> Result<BackupExportView, CommandError> {
-    state.export_backup()
+    state.export_backup_with_passphrase(passphrase.as_deref())
 }
 
 /// `local_backup_preview`: validates a backup and reports the entity counts.
@@ -794,8 +1100,9 @@ pub fn local_export_backup(
 pub fn local_backup_preview(
     state: tauri::State<'_, LocalState>,
     contents: String,
+    passphrase: Option<String>,
 ) -> Result<BackupPreviewView, CommandError> {
-    state.preview_backup(&contents)
+    state.preview_backup_with_passphrase(&contents, passphrase.as_deref())
 }
 
 /// `local_restore_backup`: atomically replaces the ledger with a backup.
@@ -803,21 +1110,26 @@ pub fn local_backup_preview(
 pub fn local_restore_backup(
     state: tauri::State<'_, LocalState>,
     contents: String,
+    passphrase: Option<String>,
 ) -> Result<RestoreReportView, CommandError> {
-    state.restore_backup(&contents)
+    state.restore_backup_with_passphrase(&contents, passphrase.as_deref())
 }
 
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
     use std::fs;
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
     use std::path::PathBuf;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::thread::{self, JoinHandle};
+    use std::time::{Duration, Instant};
 
     use fin_desktop_local::{
         AppliedMutation, AppliedPush, BootstrapResponse, BootstrapSnapshot, ConflictEntry,
-        EnqueueOutcome, MutationOp, NewMutation, PendingMutation, PullResponse, PushConflict,
-        PushRequest, PushResponse, RemoteChange, SyncApi, SyncError,
+        EnqueueOutcome, MemoryCredentialStore, MutationOp, NewMutation, PendingMutation,
+        PullResponse, PushConflict, PushRequest, PushResponse, RemoteChange, SyncApi, SyncError,
     };
     use serde_json::json;
 
@@ -2755,6 +3067,438 @@ mod tests {
         assert_eq!(
             status.pending, 8,
             "the rejected restore kept the seed outbox"
+        );
+    }
+
+    #[test]
+    fn the_backup_commands_encrypt_with_a_passphrase_and_require_it_to_restore() {
+        let dir = TempDir::new("backup-commands-encrypted");
+        let state = local_state(&dir);
+
+        let export = state
+            .export_backup_with_passphrase(Some("correct horse battery staple"))
+            .expect("the encrypted export must succeed");
+        assert_eq!(export.document["kind"], json!("fin-local-backup"));
+        assert_eq!(export.document["schema_version"], json!(2));
+        assert_eq!(export.document["encryption"]["alg"], json!("AES-256-GCM"));
+        assert_eq!(
+            export.document["encryption"]["kdf"],
+            json!("PBKDF2-HMAC-SHA256")
+        );
+        assert_eq!(export.document["encryption"]["iterations"], json!(600000));
+        assert!(
+            export.document["encryption"].get("salt").is_some()
+                && export.document["encryption"].get("nonce").is_some()
+                && export.document["ciphertext"].is_string(),
+            "the envelope carries salt, nonce and ciphertext"
+        );
+        assert!(
+            !serde_json::to_string(&export.document)
+                .expect("serialize")
+                .contains("Cash"),
+            "the encrypted document must not expose the ledger rows"
+        );
+
+        let contents = serde_json::to_string(&export.document).expect("serialize");
+        let error = state
+            .preview_backup_with_passphrase(&contents, Some("wrong"))
+            .expect_err("a wrong passphrase must be rejected");
+        assert_eq!(error, CommandError::WrongPassphrase);
+        assert_eq!(error.to_string(), WRONG_PASSPHRASE_MESSAGE);
+        assert_eq!(
+            serde_json::to_value(&error).expect("serialize"),
+            json!(WRONG_PASSPHRASE_MESSAGE),
+            "the webview receives the stable wrong-passphrase line"
+        );
+
+        let error = state
+            .preview_backup_with_passphrase(&contents, None)
+            .expect_err("a missing passphrase must be rejected");
+        assert!(matches!(error, CommandError::InvalidBackup(_)), "{error:?}");
+        assert!(
+            error.to_string().contains("passphrase")
+                && error.to_string().contains("encrypted"),
+            "the error explains that a passphrase is needed: {error}"
+        );
+
+        let preview = state
+            .preview_backup_with_passphrase(&contents, Some("correct horse battery staple"))
+            .expect("the encrypted preview must succeed");
+        assert!(preview.encrypted);
+        assert_eq!(
+            serde_json::to_value(&preview).expect("serialize")["encrypted"],
+            json!(true),
+            "the webview learns that the file is encrypted"
+        );
+
+        let report = state
+            .restore_backup_with_passphrase(&contents, Some("correct horse battery staple"))
+            .expect("the encrypted restore must succeed");
+        assert_eq!(report.profile.mode, "local");
+        assert!(report.counts.accounts > 0);
+
+        let plaintext = state.export_backup().expect("the v1 export must work");
+        assert_eq!(plaintext.document["schema_version"], json!(1));
+        let plaintext_contents = serde_json::to_string(&plaintext.document).expect("serialize");
+        let plaintext_preview = state
+            .preview_backup(&plaintext_contents)
+            .expect("the v1 preview must work");
+        assert!(!plaintext_preview.encrypted);
+        assert_eq!(
+            serde_json::to_value(&plaintext_preview).expect("serialize")["encrypted"],
+            json!(false)
+        );
+    }
+
+    const LOGIN_RESPONSE: &str = r#"{"user":{"id":"0194f0a0-0000-7000-8000-0000000000aa","email":"demo@example.com","base_currency":"EUR","created_at":"2026-01-01T00:00:00Z"},"tokens":{"access_token":"access-token-0123456789","refresh_token":"refresh-token-0123456789","token_type":"bearer","expires_in":900}}"#;
+    const REFRESH_RESPONSE: &str = r#"{"access_token":"access-token-new-0123456789","refresh_token":"refresh-token-rotated-0123456789","token_type":"bearer","expires_in":900}"#;
+    const ME_RESPONSE: &str = r#"{"id":"0194f0a0-0000-7000-8000-0000000000aa","email":"demo@example.com","base_currency":"EUR","created_at":"2026-01-01T00:00:00Z"}"#;
+    const UNAUTHORIZED_RESPONSE: &str = r#"{"error":{"code":"unauthorized","message":"refresh token has been revoked","details":{},"request_id":null}}"#;
+
+    fn io_find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+        haystack
+            .windows(needle.len())
+            .position(|window| window == needle)
+    }
+
+    fn read_http_request(stream: &mut std::net::TcpStream) -> String {
+        stream
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("a read timeout must be set");
+        let mut buffer = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let Some(position) = io_find(&buffer, b"\r\n\r\n") else {
+                let read = stream.read(&mut chunk).expect("the request must read");
+                if read == 0 {
+                    return String::from_utf8_lossy(&buffer).into_owned();
+                }
+                buffer.extend_from_slice(&chunk[..read]);
+                continue;
+            };
+            let header_end = position + 4;
+            let head = String::from_utf8_lossy(&buffer[..position]).to_string();
+            let length = head
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if !name.trim().eq_ignore_ascii_case("content-length") {
+                        return None;
+                    }
+                    value.trim().parse::<usize>().ok()
+                })
+                .unwrap_or(0);
+            while buffer.len() < header_end + length {
+                let read = stream.read(&mut chunk).expect("the body must read");
+                if read == 0 {
+                    break;
+                }
+                buffer.extend_from_slice(&chunk[..read]);
+            }
+            return String::from_utf8_lossy(&buffer).into_owned();
+        }
+    }
+
+    fn serve_http(
+        responses: Vec<(&'static str, &'static str)>,
+    ) -> (String, JoinHandle<Vec<String>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("the mock server must bind");
+        let address = listener.local_addr().expect("the mock server address");
+        listener
+            .set_nonblocking(true)
+            .expect("the listener must be nonblocking");
+        let handle = thread::spawn(move || {
+            let mut requests = Vec::new();
+            for (status, body) in responses {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                let mut stream = loop {
+                    match listener.accept() {
+                        Ok((stream, _)) => break stream,
+                        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                            assert!(Instant::now() < deadline, "the client never connected");
+                            thread::sleep(Duration::from_millis(5));
+                        }
+                        Err(error) => panic!("the mock server cannot accept: {error}"),
+                    }
+                };
+                let request = read_http_request(&mut stream);
+                requests.push(request);
+                let response = format!(
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                stream
+                    .write_all(response.as_bytes())
+                    .expect("the response must write");
+                stream.flush().expect("the response must flush");
+            }
+            requests
+        });
+        (format!("http://{address}"), handle)
+    }
+
+    fn credential_state(
+        dir: &TempDir,
+        credentials: Arc<MemoryCredentialStore>,
+    ) -> LocalState {
+        LocalState::new_with_credentials(
+            LocalStore::open(dir.db()).expect("open"),
+            credentials,
+        )
+    }
+
+    #[test]
+    fn server_credentials_keep_only_refresh_token_url_and_email_in_the_store() {
+        let dir = TempDir::new("credentials-store");
+        let fake = Arc::new(MemoryCredentialStore::new());
+        let state = credential_state(&dir, fake.clone());
+
+        state
+            .save_server_credentials(
+                "https://fin.example.test",
+                "demo@example.com",
+                "refresh-token-0123456789",
+            )
+            .expect("saving credentials must succeed");
+        let stored = fake.stored().expect("the fake holds the session");
+        assert_eq!(stored.base_url, "https://fin.example.test");
+        assert_eq!(stored.email, "demo@example.com");
+        assert_eq!(stored.refresh_token, "refresh-token-0123456789");
+        let json = serde_json::to_string(&stored).expect("serialize");
+        assert!(!json.contains("access_token"), "{json}");
+        assert!(
+            !format!("{stored:?}").contains("refresh-token-0123456789"),
+            "the debug rendering must redact the refresh token"
+        );
+
+        state.clear_credentials().expect("clearing must succeed");
+        assert!(fake.stored().is_none());
+    }
+
+    #[test]
+    fn keyring_unavailable_is_a_typed_error_and_never_falls_back_to_plaintext() {
+        let dir = TempDir::new("credentials-unavailable");
+        let fake = Arc::new(MemoryCredentialStore::unavailable());
+        let state = credential_state(&dir, fake.clone());
+
+        let error = state
+            .save_server_credentials("https://fin.example.test", "demo@example.com", "refresh")
+            .expect_err("the unavailable keyring must fail the save");
+        assert!(
+            matches!(error, CommandError::CredentialsUnavailable(_)),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            error.to_string().contains("keyring"),
+            "the typed error names the keyring: {error}"
+        );
+        let error = state
+            .clear_credentials()
+            .expect_err("the unavailable keyring must fail the clear");
+        assert!(matches!(error, CommandError::CredentialsUnavailable(_)));
+        let error = state
+            .refresh_session()
+            .expect_err("the unavailable keyring must fail the refresh");
+        assert!(matches!(error, CommandError::CredentialsUnavailable(_)));
+        let error = state
+            .restore_session()
+            .expect_err("the unavailable keyring must fail the restore");
+        assert!(matches!(error, CommandError::CredentialsUnavailable(_)));
+        assert!(fake.stored().is_none());
+
+        let files: Vec<String> = fs::read_dir(&dir.path)
+            .expect("the temp dir must read")
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .filter(|name| !name.starts_with("fin.db"))
+            .collect();
+        assert!(
+            files.is_empty(),
+            "no plaintext credential file may be written: {files:?}"
+        );
+    }
+
+    #[test]
+    fn a_keyring_failure_on_login_still_signs_in_with_a_memory_only_notice() {
+        let dir = TempDir::new("credentials-login-unavailable");
+        let (base_url, handle) = serve_http(vec![("200 OK", LOGIN_RESPONSE)]);
+        let fake = Arc::new(MemoryCredentialStore::unavailable());
+        let state = credential_state(&dir, fake.clone());
+
+        let login = state
+            .login(&base_url, "demo@example.com", "secret")
+            .expect("the login must succeed without the keyring");
+        handle.join().expect("the mock server must finish");
+
+        assert_eq!(login.user.email, "demo@example.com");
+        assert_eq!(login.tokens.access_token, "access-token-0123456789");
+        assert!(!login.credentials_persisted);
+        let notice = login.credentials_notice.as_deref().unwrap_or_default();
+        assert!(
+            notice.contains("keyring") && notice.contains("memory"),
+            "the notice must explain the memory-only session: {notice}"
+        );
+        assert!(fake.stored().is_none());
+    }
+
+    #[test]
+    fn login_persists_the_refresh_token_base_url_and_email_in_the_keyring() {
+        let dir = TempDir::new("credentials-login");
+        let (base_url, handle) = serve_http(vec![("200 OK", LOGIN_RESPONSE)]);
+        let fake = Arc::new(MemoryCredentialStore::new());
+        let state = credential_state(&dir, fake.clone());
+
+        let login = state
+            .login(&format!("{base_url}/"), "demo@example.com", "secret")
+            .expect("the login must succeed");
+        handle.join().expect("the mock server must finish");
+
+        assert!(login.credentials_persisted);
+        assert!(login.credentials_notice.is_none());
+        let stored = fake.stored().expect("the login must persist credentials");
+        assert_eq!(stored.base_url, base_url);
+        assert_eq!(stored.email, "demo@example.com");
+        assert_eq!(stored.refresh_token, "refresh-token-0123456789");
+        let json = serde_json::to_string(&stored).expect("serialize");
+        assert!(
+            !json.contains("access-token-0123456789"),
+            "the access token must never be persisted: {json}"
+        );
+        assert!(
+            !format!("{login:?}").contains("access-token-0123456789")
+                && !format!("{login:?}").contains("refresh-token-0123456789"),
+            "no token may surface in Debug output"
+        );
+    }
+
+    #[test]
+    fn refresh_rotates_the_keyring_refresh_token_and_clears_it_on_401() {
+        let dir = TempDir::new("credentials-refresh");
+        let (base_url, handle) = serve_http(vec![("200 OK", REFRESH_RESPONSE)]);
+        let fake = Arc::new(MemoryCredentialStore::new());
+        let state = credential_state(&dir, fake.clone());
+        state
+            .save_server_credentials(&base_url, "demo@example.com", "refresh-token-0123456789")
+            .expect("save");
+
+        let refreshed = state
+            .refresh_session()
+            .expect("the refresh must succeed")
+            .expect("a stored session must refresh");
+        handle.join().expect("the mock server must finish");
+        assert_eq!(refreshed.access_token, "access-token-new-0123456789");
+        assert_eq!(refreshed.base_url, base_url);
+        assert!(refreshed.credentials_persisted);
+        let stored = fake.stored().expect("the rotated token must be stored");
+        assert_eq!(stored.refresh_token, "refresh-token-rotated-0123456789");
+        assert_eq!(stored.email, "demo@example.com");
+        assert_eq!(stored.base_url, base_url);
+        assert!(
+            !format!("{refreshed:?}").contains("access-token-new-0123456789"),
+            "the refreshed view must redact the access token"
+        );
+
+        let (base_url, handle) = serve_http(vec![("401 Unauthorized", UNAUTHORIZED_RESPONSE)]);
+        state
+            .save_server_credentials(&base_url, "demo@example.com", "revoked-refresh")
+            .expect("save");
+        let error = state
+            .refresh_session()
+            .expect_err("a 401 refresh must clear the session");
+        handle.join().expect("the mock server must finish");
+        assert_eq!(error, CommandError::SessionExpired);
+        assert_eq!(error.to_string(), "the server session has expired; sign in again");
+        assert!(fake.stored().is_none(), "a 401 must clear the keyring");
+    }
+
+    #[test]
+    fn restore_session_refreshes_and_reads_the_user_then_rotates_the_keyring() {
+        let dir = TempDir::new("credentials-restore");
+        let (base_url, handle) = serve_http(vec![
+            ("200 OK", REFRESH_RESPONSE),
+            ("200 OK", ME_RESPONSE),
+        ]);
+        let fake = Arc::new(MemoryCredentialStore::new());
+        fake.save(&StoredServerCredentials::new(
+            &base_url,
+            "demo@example.com",
+            "refresh-token-0123456789",
+        ))
+        .expect("seed fake");
+        let state = credential_state(&dir, fake.clone());
+
+        let restored = state
+            .restore_session()
+            .expect("the restore must succeed")
+            .expect("a session must be returned");
+        let requests = handle.join().expect("the mock server must finish");
+        assert_eq!(requests.len(), 2);
+        assert!(requests[0].starts_with("POST /v1/auth/refresh HTTP/1.1"));
+        assert!(requests[1].starts_with("GET /v1/me HTTP/1.1"));
+
+        assert_eq!(restored.user.email, "demo@example.com");
+        assert_eq!(restored.access_token, "access-token-new-0123456789");
+        assert_eq!(restored.base_url, base_url);
+        assert!(restored.credentials_persisted);
+        assert!(restored.credentials_notice.is_none());
+        assert!(
+            !format!("{restored:?}").contains("access-token-new-0123456789"),
+            "the restored view must redact the access token"
+        );
+        let stored = fake.stored().expect("the rotated token must be stored");
+        assert_eq!(stored.refresh_token, "refresh-token-rotated-0123456789");
+        let json = serde_json::to_string(&stored).expect("serialize");
+        assert!(!json.contains("access-token-new-0123456789"));
+
+        let fake_empty = Arc::new(MemoryCredentialStore::new());
+        let state_empty = credential_state(&dir, fake_empty);
+        assert_eq!(
+            state_empty.restore_session().expect("empty restore"),
+            None
+        );
+
+        let (base_url, handle) = serve_http(vec![("401 Unauthorized", UNAUTHORIZED_RESPONSE)]);
+        fake.save(&StoredServerCredentials::new(
+            &base_url,
+            "demo@example.com",
+            "revoked-refresh",
+        ))
+        .expect("seed fake");
+        assert_eq!(
+            state.restore_session().expect("a 401 is no session"),
+            None
+        );
+        handle.join().expect("the mock server must finish");
+        assert!(fake.stored().is_none(), "a 401 must clear the keyring");
+    }
+
+    #[test]
+    fn a_transport_failure_keeps_the_stored_credentials_for_a_later_retry() {
+        let dir = TempDir::new("credentials-transport");
+        let fake = Arc::new(MemoryCredentialStore::new());
+        fake.save(&StoredServerCredentials::new(
+            "http://127.0.0.1:1",
+            "demo@example.com",
+            "refresh-token-0123456789",
+        ))
+        .expect("seed fake");
+        let state = credential_state(&dir, fake.clone());
+
+        let error = state
+            .restore_session()
+            .expect_err("the refused connection must fail the restore");
+        assert!(matches!(error, CommandError::Connect(_)), "{error:?}");
+        assert_eq!(
+            fake.stored().expect("the token must survive a network failure"),
+            StoredServerCredentials::new(
+                "http://127.0.0.1:1",
+                "demo@example.com",
+                "refresh-token-0123456789",
+            )
+        );
+        assert!(
+            !error.to_string().contains("refresh-token-0123456789"),
+            "the error must not echo the refresh token: {error}"
         );
     }
 }

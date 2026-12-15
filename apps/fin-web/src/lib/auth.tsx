@@ -10,11 +10,20 @@ import {
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { api, getAccessToken, getApiBaseUrl, setAccessToken, subscribeSession } from "./api";
+import {
+  api,
+  configureApiBaseUrl,
+  getAccessToken,
+  getApiBaseUrl,
+  setAccessToken,
+  subscribeSession,
+} from "./api";
 import {
   nativeAvailable,
+  nativeClearCredentials,
   nativeInit,
   nativeProfile,
+  nativeRestoreSession,
   nativeUseServer,
   type NativeProfile,
 } from "./native";
@@ -43,11 +52,20 @@ interface AuthContextValue {
    * data source falls back to the mirror.
    */
   serverSessionExpired: boolean;
+  /**
+   * Why the OS keyring could not persist or restore the desktop session, or
+   * null when the session is stored normally. Shown as a memory-only notice.
+   */
+  credentialNotice: string | null;
   signIn: (user: User) => Promise<void>;
   signOut: () => Promise<void>;
   useOnDevice: () => Promise<void>;
   applyProfile: (profile: NativeProfile) => void;
-  completeServerConnect: (user: User, profile: NativeProfile) => void;
+  completeServerConnect: (
+    user: User,
+    profile: NativeProfile,
+    credentialNotice?: string | null,
+  ) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -87,6 +105,8 @@ interface BootState {
   profile: NativeProfile | null;
   /** The server profile has no restorable session; use the device copy. */
   fallback: boolean;
+  /** Keyring persistence or restoration notice, if any. */
+  notice: string | null;
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -96,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<NativeProfile | null>(null);
   const [serverSessionExpired, setServerSessionExpired] = useState(false);
+  const [credentialNotice, setCredentialNotice] = useState<string | null>(null);
   const bootstrapped = useRef(false);
   // The session listener runs outside React; it reads the profile from here.
   const profileRef = useRef<NativeProfile | null>(null);
@@ -123,6 +144,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               user: null,
               profile: null,
               fallback: false,
+              notice: null,
             }
           : {
               status: "anonymous",
@@ -130,10 +152,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               user: null,
               profile: null,
               fallback: false,
+              notice: null,
             };
       }
       setLocalFallback(state.fallback);
       setServerSessionExpired(state.fallback);
+      setCredentialNotice(state.notice);
       setStatus(state.status);
       setMode(state.mode);
       setUser(state.user);
@@ -187,6 +211,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       setLocalFallback(false);
       setServerSessionExpired(false);
+      setCredentialNotice(null);
       setUser(nextUser);
       setStatus("authenticated");
       setMode(nativeAvailable() ? "server" : "browser");
@@ -200,6 +225,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     resetLocalMode();
     setLocalFallback(false);
     setServerSessionExpired(false);
+    setCredentialNotice(null);
     rememberProfile(created);
     setMode("local");
     setUser(localUser(created));
@@ -214,6 +240,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (next.mode === "local") {
         setLocalFallback(false);
         setServerSessionExpired(false);
+        setCredentialNotice(null);
         setMode("local");
         setUser(localUser(next));
         setStatus("authenticated");
@@ -225,10 +252,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const completeServerConnect = useCallback(
-    (serverUser: User, next: NativeProfile) => {
+    (serverUser: User, next: NativeProfile, notice?: string | null) => {
       resetLocalMode();
       setLocalFallback(false);
       setServerSessionExpired(false);
+      setCredentialNotice(notice ?? null);
       rememberProfile(next);
       setMode("server");
       setUser(serverUser);
@@ -243,16 +271,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Leaving the local profile never deletes local data.
       setLocalFallback(false);
       setServerSessionExpired(false);
+      setCredentialNotice(null);
       setUser(null);
       setStatus("unconfigured");
       queryClient.clear();
       return;
     }
     if (serverSessionExpired) {
-      // There is no server session to end: leave the device copy and show the
-      // login page. Nothing local is touched.
+      // There is no server session to end: clear any stored desktop
+      // credentials, leave the device copy and show the login page.
+      if (nativeAvailable()) {
+        await nativeClearCredentials().catch(() => undefined);
+      }
       setLocalFallback(false);
       setServerSessionExpired(false);
+      setCredentialNotice(null);
       setUser(null);
       setStatus("anonymous");
       queryClient.clear();
@@ -263,9 +296,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch {
       // The local session is cleared even when the server call fails.
       setAccessToken(null);
+    } finally {
+      if (nativeAvailable()) {
+        await nativeClearCredentials().catch(() => undefined);
+      }
     }
     setLocalFallback(false);
     setServerSessionExpired(false);
+    setCredentialNotice(null);
     setUser(null);
     setStatus("anonymous");
     queryClient.clear();
@@ -278,6 +316,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       profile,
       serverSessionExpired,
+      credentialNotice,
       signIn,
       signOut,
       useOnDevice,
@@ -290,6 +329,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       profile,
       serverSessionExpired,
+      credentialNotice,
       signIn,
       signOut,
       useOnDevice,
@@ -311,6 +351,7 @@ async function boot(): Promise<BootState> {
           user: restored,
           profile: null,
           fallback: false,
+          notice: null,
         }
       : {
           status: "anonymous",
@@ -318,6 +359,7 @@ async function boot(): Promise<BootState> {
           user: null,
           profile: null,
           fallback: false,
+          notice: null,
         };
   }
 
@@ -329,20 +371,50 @@ async function boot(): Promise<BootState> {
       user: localUser(profile),
       profile,
       fallback: false,
+      notice: null,
     };
   }
   if (profile?.mode === "server") {
-    const restored = await api.restoreSession();
-    if (restored) {
-      return {
-        status: "authenticated",
-        mode: "server",
-        user: restored,
-        profile,
-        fallback: false,
-      };
+    // The desktop keeps its refresh token in the OS keyring. Restoring it
+    // through the native command rotates the token and returns a fresh
+    // access token that stays in memory for this page.
+    let notice: string | null = null;
+    try {
+      const restored = await nativeRestoreSession();
+      if (restored) {
+        configureApiBaseUrl(restored.baseUrl);
+        setAccessToken(restored.accessToken);
+        return {
+          status: "authenticated",
+          mode: "server",
+          user: restored.user,
+          profile,
+          fallback: false,
+          notice: restored.credentialsNotice,
+        };
+      }
+    } catch (caught) {
+      notice = nativeNotice(caught);
     }
-    // The session did not survive the restart. The device copy is still a
+    // No native keyring session: keep the existing cookie restore path for a
+    // browser-cookie login made inside the desktop shell (LoginPage).
+    try {
+      const cookieRestored = await api.restoreSession();
+      if (cookieRestored) {
+        return {
+          status: "authenticated",
+          mode: "server",
+          user: cookieRestored,
+          profile,
+          fallback: false,
+          notice,
+        };
+      }
+    } catch {
+      // Fall through to the device-copy fallback with the notice intact.
+    }
+    // The session did not survive the restart (no keyring credential, an
+    // unavailable keyring or an expired token). The device copy is still a
     // usable ledger, so the shell opens in fallback mode instead of the login
     // page; the profile stays `server` and a later connect resumes sync.
     return {
@@ -351,6 +423,7 @@ async function boot(): Promise<BootState> {
       user: localUser(profile),
       profile,
       fallback: true,
+      notice,
     };
   }
   return {
@@ -359,7 +432,19 @@ async function boot(): Promise<BootState> {
     user: null,
     profile: null,
     fallback: false,
+    notice: null,
   };
+}
+
+/** A readable notice from a rejected native command, or null. */
+function nativeNotice(error: unknown): string | null {
+  if (typeof error === "string" && error.trim() !== "") {
+    return error;
+  }
+  if (error instanceof Error && error.message.trim() !== "") {
+    return error.message;
+  }
+  return null;
 }
 
 /** A profile read failure leaves the install unconfigured, not broken. */

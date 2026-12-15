@@ -27,6 +27,7 @@ mod backup;
 mod bootstrap;
 mod conflicts;
 mod connect;
+mod credentials;
 mod http;
 mod outbox;
 mod profile;
@@ -39,12 +40,21 @@ mod write;
 
 pub use apply::{BatchOutcome, RemoteChange};
 pub use backup::{
-    BackupCounts, BackupExport, BackupPreview, RestoreReport, BACKUP_APP, BACKUP_KIND,
-    BACKUP_SCHEMA_VERSION, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
+    decrypt_backup_envelope, encrypt_backup_envelope, encrypt_backup_envelope_random, BackupCounts,
+    BackupExport, BackupPreview, RestoreReport, BACKUP_APP, BACKUP_ENCRYPTION_AAD,
+    BACKUP_ENCRYPTION_ALG, BACKUP_ENCRYPTION_ITERATIONS, BACKUP_ENCRYPTION_KDF,
+    BACKUP_ENVELOPE_SCHEMA_VERSION, BACKUP_KIND, BACKUP_NONCE_BYTES, BACKUP_SALT_BYTES,
+    BACKUP_SCHEMA_VERSION, ENCRYPTED_BACKUP_NEEDS_PASSPHRASE_MESSAGE, MAX_BACKUP_BYTES,
+    NOT_LOCAL_PROFILE_MESSAGE, WRONG_PASSPHRASE_MESSAGE,
 };
 pub use bootstrap::BootstrapSnapshot;
 pub use conflicts::Conflict;
 pub use connect::{snapshot_is_empty, ConnectHttpClient, LoginResponse, LoginTokens, LoginUser};
+pub use credentials::{
+    CredentialError, CredentialStore, KeyringCredentialStore, MemoryCredentialStore,
+    StoredServerCredentials, CREDENTIALS_NOT_SAVED_NOTICE, CREDENTIALS_UNAVAILABLE_MESSAGE,
+    KEYRING_SERVICE, KEYRING_USERNAME,
+};
 pub use http::SyncHttpClient;
 pub use outbox::{EnqueueOutcome, NewMutation, PendingMutation};
 pub use profile::{Profile, ProfileMode, DEFAULT_BASE_CURRENCY};
@@ -191,6 +201,8 @@ pub enum StoreError {
     NoProfile,
     /// A local backup document was rejected before it touched the ledger.
     InvalidBackup(String),
+    /// AES-GCM rejected the backup passphrase or the ciphertext was tampered with.
+    WrongPassphrase,
     /// Local backup is a device feature; this install is a server profile.
     NotLocalProfile,
 }
@@ -228,6 +240,7 @@ impl fmt::Display for StoreError {
                 write!(formatter, "there is no device profile yet")
             }
             StoreError::InvalidBackup(error) => write!(formatter, "invalid backup: {error}"),
+            StoreError::WrongPassphrase => write!(formatter, "{WRONG_PASSPHRASE_MESSAGE}"),
             StoreError::NotLocalProfile => write!(formatter, "{NOT_LOCAL_PROFILE_MESSAGE}"),
         }
     }

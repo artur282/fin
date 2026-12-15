@@ -55,6 +55,8 @@ const login = {
     token_type: "bearer",
     expires_in: 900,
   },
+  credentialsPersisted: true,
+  credentialsNotice: null,
 };
 
 const serverProfile: NativeProfile = {
@@ -217,6 +219,23 @@ describe("ConnectServerForm", () => {
     ).toBeTruthy();
     expect(mocks.downloadBackup).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Use server data" })).toBeTruthy();
+  });
+
+  it("passes the memory-only keyring notice to the connected session", async () => {
+    const notice =
+      "Server credentials could not be saved in the OS keyring; this session stays in memory until you sign out or restart.";
+    mocks.nativeLogin.mockImplementation(async () => {
+      mocks.calls.push("login");
+      return { ...login, credentialsPersisted: false, credentialsNotice: notice };
+    });
+    render(<ConnectServerForm />);
+    fillForm();
+
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+
+    await waitFor(() => expect(mocks.completeServerConnect).toHaveBeenCalledTimes(1));
+    expect(mocks.completeServerConnect).toHaveBeenCalledWith(user, serverProfile, notice);
+    expect(screen.getByText(/OS keyring/)).toBeTruthy();
   });
 
   it("keeps the local profile and shows the error when connecting fails", async () => {

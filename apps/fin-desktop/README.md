@@ -99,9 +99,21 @@ reader pages `local_list` so a ledger over 500 rows is never truncated.
 
 `local_profile` reports the profile; `local_set_base_currency` changes the
 report currency. A server profile with no restored session renders the device
-copy with a `serverSessionExpired` notice instead of the login page. The profile
-is session-only for server credentials: a restart without a session falls back
-to the device copy.
+copy with a `serverSessionExpired` notice instead of the login page.
+
+Desktop server credentials live in the OS keyring behind the
+`CredentialStore` trait (`KeyringCredentialStore` at runtime, an in-memory fake
+in tests). `local_login` stores the refresh token, normalized server base URL
+and account email under the `fin-desktop` keyring service; the short-lived
+access token is never persisted and stays in memory in the web page.
+`local_restore_session` restores the session on restart by rotating the
+refresh token and reading `/v1/me`; `local_refresh_session` rotates the token
+again on a 401 and overwrites the keyring entry before returning the new access
+token. `local_clear_credentials` (used by sign-out) and any 401 clear the
+keyring entry. When the keyring is unavailable the command returns the typed
+`CredentialsUnavailable` error; a login still succeeds with a memory-only
+session and an explicit notice, and nothing is ever written to a plaintext file
+or SQLite. The browser cookie refresh flow is unchanged.
 
 ## Offline local store
 
@@ -119,7 +131,7 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 87 lib tests (`cargo test --lib`).
+Covered by 105 lib tests (`cargo test --lib`).
 
 ## Command layer
 
@@ -128,10 +140,11 @@ web build: `local_status`, `local_list` (paged `limit`/`offset`),
 `local_profile`, `local_init`, `local_set_base_currency`, `local_conflicts`,
 `local_resolve_conflict`, `local_create/update/delete`, `local_sync` and the
 connect commands `local_login`, `local_server_empty`, `local_upload` and
-`local_use_server` (base URL + access token per call; tokens are never stored or
-rendered). The store lives in the app data directory behind a mutex, and the
-shell still starts with typed command errors when it cannot open. 63 bin tests
-include the command layer. The web build ships a sync bar, a conflict page
+`local_use_server` (base URL + access token per call; tokens are never rendered),
+plus the session persistence commands `local_restore_session`,
+`local_refresh_session` and `local_clear_credentials`. The store lives in the
+app data directory behind a mutex, and the shell still starts with typed command
+errors when it cannot open. The web build ships a sync bar, a conflict page
 (`/conflicts`) and a connect form that appear only when the Tauri bridge exists.
 
 ## Local backup and restore
@@ -141,15 +154,18 @@ without a server. Settings shows the **Backup** card only in local mode; a serve
 profile keeps the server export and the `local_*` backup commands refuse it with
 a typed message that points at that export.
 
-- `local_export_backup` returns the `fin-backup-YYYY-MM-DD.json` document, which
-  the webview saves through a Blob.
-- `local_backup_preview` validates a document and reports the entity counts, the
-  export timestamp, the writing app version and the base currency the device
-  would adopt. It never writes.
-- `local_restore_backup` validates again and replaces the ledger in one
-  transaction.
+- `local_export_backup` takes an optional passphrase. With no passphrase it
+  returns the plaintext v1 `fin-backup-YYYY-MM-DD.json` document; with a
+  passphrase it encrypts the same v1 document inside the portable v2 envelope.
+  The webview saves the JSON through a Blob.
+- `local_backup_preview` takes the file contents and an optional passphrase,
+  decrypts a v2 envelope when needed, validates the inner v1 document and
+  reports the entity counts, export timestamp, app version, base currency and
+  whether the file is encrypted. It never writes.
+- `local_restore_backup` takes the contents and optional passphrase, validates
+  again and replaces the ledger in one transaction.
 
-The document is
+The plaintext v1 document is
 `{ app: "fin", kind: "fin-local-backup", schema_version: 1, exported_at,
 app_version, profile: { profile_id, base_currency }, accounts, categories,
 transactions, subscriptions, budgets, goals }`. Each array is the server `*Out`
@@ -157,22 +173,41 @@ projection in snake_case, ordered by `(created_at, id)`, with no tombstone, toke
 or `user` object. `version` is at least 1, `rollover` is a JSON boolean and
 timestamps are ISO-8601 UTC, so Android and desktop restore the same file.
 
-Restore is replace-only and atomic. The whole document is validated before any
-write: the envelope (`app`, `kind`, `schema_version` 1, a `profile` and no
-`user`), the 10 MiB cap, canonical lowercase UUIDs, `^[A-Z]{3}$` currencies,
-calendar dates and ISO-8601 UTC timestamps, the entity enums, non-zero
-transaction amounts, positive subscription/budget/goal amounts, and every
-cross-entity reference including category parents and cycles. Errors name the
-offending path and row. One transaction then clears the mirror, the outbox, the
-conflicts and the cursor, adopts the backup base currency, keeps the device
-`profile_id`, and re-queues one `create` (base version 0) per restored row so a
-later connection to an empty server uploads the restored ledger. A rejected
-document leaves every row, queued mutation, conflict, the cursor and the profile
-untouched.
+The v2 encrypted envelope is shared byte for byte with Android:
+`{ "kind": "fin-local-backup", "schema_version": 2, "encryption": { "alg":
+"AES-256-GCM", "kdf": "PBKDF2-HMAC-SHA256", "iterations": 600000, "salt":
+"<base64 16 bytes>", "nonce": "<base64 12 bytes>" }, "ciphertext":
+"<base64 ciphertext||tag>" }`. The key is PBKDF2-HMAC-SHA256 (UTF-8 passphrase,
+16-byte salt, 600000 iterations, 32 bytes), AES-256-GCM uses the 12-byte nonce
+and authenticated data `fin-local-backup:v2`, and standard padded base64 wraps
+raw values; the ciphertext is the plaintext v1 JSON followed by the 16-byte tag.
+Desktop and Android tests assert the same fixed vector. An absent or empty
+passphrase on export keeps v1 plaintext; an unused passphrase is ignored when
+importing a v1 file. A v2 file without a passphrase reports the typed
+encrypted-needs-passphrase error, and AES-GCM authentication failure maps to the
+typed wrong-passphrase error (`The passphrase is wrong or the backup file is
+corrupted`), leaving the ledger untouched.
 
-The file is plaintext financial data: keep it somewhere safe, and never commit
-or log it. Encryption at rest is a separate feature. The existing **Use server
-data** confirmation offers **Export backup** before the destructive replacement.
+The 10 MiB cap applies to the input file, the plaintext document and the
+encrypted output. Restore is replace-only and atomic. The whole document is
+validated before any write: the v1/v2 envelope, the 10 MiB cap, canonical
+lowercase UUIDs, `^[A-Z]{3}$` currencies, calendar dates and ISO-8601 UTC
+timestamps, the entity enums, non-zero transaction amounts, positive
+subscription/budget/goal amounts, and every cross-entity reference including
+category parents and cycles. Errors name the offending path and row. One
+transaction then clears the mirror, the outbox, the conflicts and the cursor,
+adopts the backup base currency, keeps the device `profile_id`, and re-queues
+one `create` (base version 0) per restored row so a later connection to an
+empty server uploads the restored ledger. A rejected document leaves every row,
+queued mutation, conflict, the cursor and the profile untouched.
+
+Settings shows **Export passphrase (optional)** and **Restore passphrase
+(optional)** fields. Leaving the export passphrase empty keeps the plaintext v1
+warning; setting one writes a v2 file and the notice says it is encrypted and
+cannot be recovered if the passphrase is lost. The passphrase is not stored and
+never appears in logs; a lost passphrase makes the backup unrecoverable. The
+existing **Use server data** confirmation offers **Export backup** before the
+destructive replacement (the plaintext default).
 
 ## Offline writes
 

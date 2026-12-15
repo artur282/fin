@@ -4,8 +4,8 @@ use serde_json::{json, Value};
 
 use super::{account_payload, TempDir, ACCOUNT_ID, CATEGORY_ID, CHILD_CATEGORY_ID, TRANSACTION_ID};
 use crate::{
-    Entity, LocalStore, LocalWriteRequest, MutationOp, ProfileMode, StoreError, MAX_BACKUP_BYTES,
-    NOT_LOCAL_PROFILE_MESSAGE,
+    decrypt_backup_envelope, encrypt_backup_envelope, Entity, LocalStore, LocalWriteRequest,
+    MutationOp, ProfileMode, StoreError, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
 };
 
 const SUBSCRIPTION_ID: &str = "0194f0a0-0000-7000-8000-000000000031";
@@ -987,6 +987,437 @@ fn a_restored_account_create_payload_matches_the_server_account_create() {
         json!("2026-12-03T00:00:00.000Z"),
         "the archive timestamp stays in the local mirror"
     );
+}
+
+// --- encrypted v2 backup envelope (S1) -----------------------------------
+
+const PORTABLE_SALT: [u8; 16] = [
+    0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
+];
+const PORTABLE_NONCE: [u8; 12] = [
+    0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x1a, 0x1b,
+];
+const PORTABLE_CIPHERTEXT: &str = "ZHcRqX/fzh6lmvupr5gBimpJNx6GNd4qV+Zb/KkExEI=";
+const PORTABLE_ENVELOPE: &str = "{\"kind\":\"fin-local-backup\",\"schema_version\":2,\"encryption\":{\"alg\":\"AES-256-GCM\",\"kdf\":\"PBKDF2-HMAC-SHA256\",\"iterations\":600000,\"salt\":\"AAECAwQFBgcICQoLDA0ODw==\",\"nonce\":\"EBESExQVFhcYGRob\"},\"ciphertext\":\"ZHcRqX/fzh6lmvupr5gBimpJNx6GNd4qV+Zb/KkExEI=\"}";
+const PORTABLE_PASSPHRASE: &str = "correct horse battery staple";
+
+fn encrypted_contents() -> String {
+    let dir = TempDir::new("backup-encrypted-fixture");
+    let mut store = local_store(&dir, "EUR");
+    backup_ledger(&mut store);
+    let export = store
+        .export_backup_with_passphrase("0.1.3", Some("s3cret-passphrase"))
+        .expect("the encrypted export must succeed");
+    serde_json::to_string(&export.document).expect("the envelope must encode")
+}
+
+fn decode_base64(value: &str) -> Vec<u8> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(value)
+        .expect("the fixture must be standard base64")
+}
+
+fn encode_base64(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+fn rejected_encrypted(contents: &str, passphrase: Option<&str>) -> String {
+    let dir = TempDir::new("backup-encrypted-rejection");
+    let store = local_store(&dir, "EUR");
+    let before = snapshot(&store);
+    let error = store
+        .preview_backup_with_passphrase(contents, passphrase)
+        .expect_err("the encrypted backup must be rejected");
+    assert_eq!(snapshot(&store), before);
+    match error {
+        StoreError::InvalidBackup(message) => message,
+        other => panic!("expected an invalid backup, got {other:?}"),
+    }
+}
+
+fn encrypted_with(mutate: impl FnOnce(&mut Value)) -> String {
+    let mut document: Value =
+        serde_json::from_str(&encrypted_contents()).expect("the fixture is a document");
+    mutate(&mut document);
+    serde_json::to_string(&document).expect("the mutated envelope must encode")
+}
+
+#[test]
+fn a_fixed_salt_and_nonce_match_the_android_portable_vector() {
+    let envelope = encrypt_backup_envelope(
+        b"hello fin backup",
+        PORTABLE_PASSPHRASE,
+        &PORTABLE_SALT,
+        &PORTABLE_NONCE,
+    )
+    .expect("the envelope must encrypt");
+
+    assert_eq!(envelope, PORTABLE_ENVELOPE);
+    assert_eq!(crate::BACKUP_ENVELOPE_SCHEMA_VERSION, 2);
+    assert_eq!(crate::BACKUP_ENCRYPTION_ALG, "AES-256-GCM");
+    assert_eq!(crate::BACKUP_ENCRYPTION_KDF, "PBKDF2-HMAC-SHA256");
+    assert_eq!(crate::BACKUP_ENCRYPTION_ITERATIONS, 600_000);
+    assert_eq!(crate::BACKUP_ENCRYPTION_AAD, "fin-local-backup:v2");
+}
+
+#[test]
+fn decrypt_reads_the_android_portable_vector_back() {
+    let plaintext = decrypt_backup_envelope(
+        &PORTABLE_SALT,
+        &PORTABLE_NONCE,
+        &decode_base64(PORTABLE_CIPHERTEXT),
+        PORTABLE_PASSPHRASE,
+    )
+    .expect("the portable vector must decrypt");
+
+    assert_eq!(plaintext, b"hello fin backup");
+}
+
+#[test]
+fn a_non_ascii_passphrase_uses_utf8() {
+    let plaintext = decrypt_backup_envelope(
+        &PORTABLE_SALT,
+        &PORTABLE_NONCE,
+        &decode_base64("5WrV1gR8z9TC3uyDdEufqOZ+f0rpGTii8sRX4l/3O0M="),
+        "caf\u{00e9} \u{1f512}",
+    )
+    .expect("the non-ASCII vector must decrypt");
+
+    assert_eq!(plaintext, b"hello fin backup");
+}
+
+#[test]
+fn an_encrypted_backup_round_trips_into_another_local_profile() {
+    let source = TempDir::new("backup-encrypted-source");
+    let mut source_store = local_store(&source, "USD");
+    backup_ledger(&mut source_store);
+    let export = source_store
+        .export_backup_with_passphrase("0.1.3", Some("correct horse battery staple"))
+        .expect("the encrypted export must succeed");
+    let document = export
+        .document
+        .as_object()
+        .expect("the envelope is an object");
+
+    assert!(!document.contains_key("app"), "v2 has no inner v1 root");
+    assert_eq!(document["kind"], json!("fin-local-backup"));
+    assert_eq!(document["schema_version"], json!(2));
+    assert_eq!(document["encryption"]["alg"], json!("AES-256-GCM"));
+    assert_eq!(document["encryption"]["kdf"], json!("PBKDF2-HMAC-SHA256"));
+    assert_eq!(document["encryption"]["iterations"], json!(600000));
+    assert_eq!(
+        decode_base64(document["encryption"]["salt"].as_str().unwrap()).len(),
+        16
+    );
+    assert_eq!(
+        decode_base64(document["encryption"]["nonce"].as_str().unwrap()).len(),
+        12
+    );
+    assert!(!document["ciphertext"].as_str().unwrap().is_empty());
+    let serialized = serde_json::to_string(&export.document).expect("serialize");
+    assert!(
+        !serialized.contains("Everyday") && !serialized.contains("Groceries"),
+        "the encrypted backup must not carry plaintext rows: {serialized}"
+    );
+    assert!(
+        export.file_name.starts_with("fin-backup-") && export.file_name.ends_with(".json"),
+        "the encrypted backup keeps the dated file name: {}",
+        export.file_name
+    );
+
+    let target = TempDir::new("backup-encrypted-target");
+    let mut target_store = local_store(&target, "EUR");
+    let preview = target_store
+        .preview_backup_with_passphrase(&serialized, Some("correct horse battery staple"))
+        .expect("the encrypted preview must succeed");
+    assert!(preview.encrypted);
+    assert_eq!(preview.base_currency, "USD");
+    assert_eq!(
+        preview.counts.categories,
+        source_store
+            .count_active(Entity::Category)
+            .expect("categories") as usize
+    );
+
+    let report = target_store
+        .restore_backup_with_passphrase(&serialized, Some("correct horse battery staple"))
+        .expect("the encrypted restore must succeed");
+    assert_eq!(report.counts, preview.counts);
+    for entity in Entity::ALL {
+        assert_eq!(
+            target_store.list_active(entity).expect("rows"),
+            source_store.list_active(entity).expect("rows"),
+            "a restored encrypted {} row must equal the exported one",
+            entity.as_str()
+        );
+    }
+}
+
+#[test]
+fn a_wrong_or_missing_passphrase_is_typed_and_never_touches_the_ledger() {
+    let dir = TempDir::new("backup-encrypted-wrong-passphrase");
+    let mut store = local_store(&dir, "EUR");
+    let contents = encrypted_contents();
+    let before = snapshot(&store);
+
+    let error = store
+        .preview_backup_with_passphrase(&contents, Some("wrong"))
+        .expect_err("a wrong passphrase must be rejected");
+    assert!(matches!(error, StoreError::WrongPassphrase), "{error:?}");
+    assert_eq!(error.to_string(), crate::WRONG_PASSPHRASE_MESSAGE);
+
+    let error = store
+        .restore_backup_with_passphrase(&contents, Some("wrong"))
+        .expect_err("a wrong passphrase must not restore");
+    assert!(matches!(error, StoreError::WrongPassphrase), "{error:?}");
+    assert_eq!(error.to_string(), crate::WRONG_PASSPHRASE_MESSAGE);
+    assert_eq!(snapshot(&store), before);
+
+    for passphrase in [None, Some("")] {
+        let error = store
+            .preview_backup_with_passphrase(&contents, passphrase)
+            .expect_err("an encrypted backup needs its passphrase");
+        assert!(
+            matches!(error, StoreError::InvalidBackup(_)),
+            "unexpected error: {error:?}"
+        );
+        assert!(
+            error.to_string().contains("passphrase") && error.to_string().contains("encrypted"),
+            "the message must explain that the passphrase is required: {error}"
+        );
+        assert_eq!(
+            error.to_string(),
+            format!(
+                "invalid backup: {}",
+                crate::ENCRYPTED_BACKUP_NEEDS_PASSPHRASE_MESSAGE
+            )
+        );
+    }
+    assert_eq!(snapshot(&store), before);
+}
+
+#[test]
+fn a_v1_plaintext_backup_ignores_an_unused_passphrase() {
+    let dir = TempDir::new("backup-v1-with-passphrase");
+    let mut store = local_store(&dir, "EUR");
+    backup_ledger(&mut store);
+    let export = store.export_backup("0.1.3").expect("plaintext export");
+    let contents = serde_json::to_string(&export.document).expect("serialize");
+
+    let preview = store
+        .preview_backup_with_passphrase(&contents, Some("unused passphrase"))
+        .expect("a v1 document ignores the passphrase");
+    assert!(!preview.encrypted);
+    assert_eq!(preview.app_version, "0.1.3");
+
+    let report = store
+        .restore_backup_with_passphrase(&contents, Some("unused passphrase"))
+        .expect("a v1 restore ignores the passphrase");
+    assert!(report.counts.accounts > 0);
+}
+
+#[test]
+fn tampered_ciphertext_and_tampered_headers_are_rejected() {
+    let dir = TempDir::new("backup-encrypted-tamper");
+    let store = local_store(&dir, "EUR");
+    let before = snapshot(&store);
+
+    let mut ciphertext = decode_base64(PORTABLE_CIPHERTEXT);
+    ciphertext[0] ^= 0x01;
+    let envelope = encrypted_with(|document| {
+        document["ciphertext"] = json!(encode_base64(&ciphertext));
+    });
+    let error = store
+        .preview_backup_with_passphrase(&envelope, Some(PORTABLE_PASSPHRASE))
+        .expect_err("tampered ciphertext must fail authentication");
+    assert!(matches!(error, StoreError::WrongPassphrase), "{error:?}");
+    assert_eq!(snapshot(&store), before);
+
+    let cases: Vec<(String, &str)> = vec![
+        (
+            encrypted_with(|document| document["kind"] = json!("fin-backup")),
+            "kind",
+        ),
+        (
+            encrypted_with(|document| document["schema_version"] = json!(3)),
+            "schema_version",
+        ),
+        (
+            encrypted_with(|document| {
+                document.as_object_mut().unwrap().remove("encryption");
+            }),
+            "schema_version",
+        ),
+        (
+            encrypted_with(|document| document["encryption"] = Value::Null),
+            "encryption",
+        ),
+        (
+            encrypted_with(|document| document["encryption"]["alg"] = json!("AES-128-GCM")),
+            "encryption.alg",
+        ),
+        (
+            encrypted_with(|document| document["encryption"]["kdf"] = json!("scrypt")),
+            "encryption.kdf",
+        ),
+        (
+            encrypted_with(|document| document["encryption"]["iterations"] = json!(1)),
+            "encryption.iterations",
+        ),
+        (
+            encrypted_with(|document| document["encryption"]["salt"] = json!("@@@")),
+            "encryption.salt",
+        ),
+        (
+            encrypted_with(|document| {
+                document["encryption"]["salt"] = json!(encode_base64(&[0u8; 15]))
+            }),
+            "encryption.salt",
+        ),
+        (
+            encrypted_with(|document| {
+                document["encryption"]["nonce"] = json!(encode_base64(&[0u8; 16]))
+            }),
+            "encryption.nonce",
+        ),
+        (
+            encrypted_with(|document| document["ciphertext"] = json!("")),
+            "ciphertext",
+        ),
+        (
+            encrypted_with(|document| document["ciphertext"] = json!("@@@")),
+            "ciphertext",
+        ),
+        (
+            encrypted_with(|document| {
+                document.as_object_mut().unwrap().remove("ciphertext");
+            }),
+            "ciphertext",
+        ),
+    ];
+    for (contents, expected) in cases {
+        let message = rejected_encrypted(&contents, Some(PORTABLE_PASSPHRASE));
+        assert!(
+            message.contains(expected),
+            "the error must name {expected}, got {message}"
+        );
+    }
+    assert_eq!(snapshot(&store), before);
+}
+
+#[test]
+fn the_decrypted_inner_document_is_validated_as_v1() {
+    let invalid_inner = invalid(|document| {
+        document["transactions"][0]["account_id"] = json!("0194f0a0-0000-7000-8000-0000000000ff");
+    });
+    let envelope = encrypt_backup_envelope(
+        invalid_inner.as_bytes(),
+        "passphrase",
+        &PORTABLE_SALT,
+        &PORTABLE_NONCE,
+    )
+    .expect("the envelope must encrypt");
+
+    let message = rejected_encrypted(&envelope, Some("passphrase"));
+    assert!(
+        message.contains("transactions[0].account_id"),
+        "the inner validation error must name the row: {message}"
+    );
+
+    let not_json =
+        encrypt_backup_envelope(b"not json", "passphrase", &PORTABLE_SALT, &PORTABLE_NONCE)
+            .expect("the envelope must encrypt");
+    let message = rejected_encrypted(&not_json, Some("passphrase"));
+    assert!(
+        message.contains("JSON"),
+        "the inner JSON error is surfaced: {message}"
+    );
+}
+
+#[test]
+fn the_ten_mebibyte_cap_applies_with_a_passphrase_too() {
+    let dir = TempDir::new("backup-encrypted-size");
+    let mut store = local_store(&dir, "EUR");
+    let oversized = " ".repeat(MAX_BACKUP_BYTES + 1);
+    let message = rejected_encrypted(&oversized, Some("passphrase"));
+    assert!(
+        message.contains("10 MiB"),
+        "the input cap is named: {message}"
+    );
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: account_payload("Everyday"),
+        })
+        .expect("the account must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Transaction,
+            op: MutationOp::Create,
+            entity_id: TRANSACTION_ID.to_string(),
+            payload: json!({
+                "account_id": ACCOUNT_ID,
+                "date": "2026-12-02",
+                "amount_minor": -1,
+                "currency": "EUR",
+                "counterparty": null,
+                "description": "x".repeat(8_000_000),
+                "category_id": null,
+                "notes": null,
+                "source": "desktop",
+                "external_id": null
+            }),
+        })
+        .expect("the transaction must write");
+    let plaintext = store
+        .export_backup("0.1.3")
+        .expect("the plaintext document stays under the cap");
+    assert!(
+        serde_json::to_string(&plaintext.document)
+            .expect("serialize")
+            .len()
+            < MAX_BACKUP_BYTES
+    );
+    let error = store
+        .export_backup_with_passphrase("0.1.3", Some("correct horse battery staple"))
+        .expect_err("the encrypted document must respect the output cap");
+    assert!(matches!(error, StoreError::InvalidBackup(_)), "{error:?}");
+    assert!(
+        error.to_string().contains("10 MiB") || error.to_string().contains("restore limit"),
+        "the output cap is named: {error}"
+    );
+}
+
+#[test]
+fn encryption_uses_fresh_random_salt_and_nonce_chunks() {
+    // Two exports of the same ledger with the same passphrase must not share
+    // a salt, a nonce or a ciphertext.
+    let dir = TempDir::new("backup-encrypted-random");
+    let store = local_store(&dir, "EUR");
+    let first = store
+        .export_backup_with_passphrase("0.1.3", Some("passphrase"))
+        .expect("first export");
+    let second = store
+        .export_backup_with_passphrase("0.1.3", Some("passphrase"))
+        .expect("second export");
+    assert_ne!(
+        first.document["encryption"]["salt"],
+        second.document["encryption"]["salt"]
+    );
+    assert_ne!(
+        first.document["encryption"]["nonce"],
+        second.document["encryption"]["nonce"]
+    );
+    assert_ne!(first.document["ciphertext"], second.document["ciphertext"]);
+    let first_salt = decode_base64(first.document["encryption"]["salt"].as_str().unwrap());
+    let first_nonce = decode_base64(first.document["encryption"]["nonce"].as_str().unwrap());
+    assert_eq!(first_salt.len(), crate::BACKUP_SALT_BYTES);
+    assert_eq!(first_nonce.len(), crate::BACKUP_NONCE_BYTES);
 }
 
 #[test]

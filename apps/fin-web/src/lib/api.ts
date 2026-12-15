@@ -55,6 +55,11 @@ import type {
 } from "./types";
 
 import { localRequestActive, offlineRequest } from "./offline";
+import {
+  nativeAvailable,
+  nativeClearCredentials,
+  nativeRefreshSession,
+} from "./native";
 
 const configuredBase = import.meta.env.VITE_API_URL ?? "";
 
@@ -154,9 +159,31 @@ export function subscribeSession(listener: SessionListener): () => void {
 
 let refreshPromise: Promise<string> | null = null;
 
-/** Ask the server for a new access token using the httpOnly refresh cookie. */
+/**
+ * Ask the server for a new access token.
+ *
+ * In a plain browser the httpOnly fin_refresh cookie authenticates the call,
+ * so JavaScript never sees the refresh token. In the desktop shell the refresh
+ * token lives in the OS keyring and the native command rotates it there; the
+ * browser flow is untouched because the native bridge is absent in a browser.
+ */
 export function refreshAccessToken(): Promise<string> {
   refreshPromise ??= (async () => {
+    if (nativeAvailable()) {
+      try {
+        const refreshed = await nativeRefreshSession();
+        if (refreshed !== null) {
+          configureApiBaseUrl(refreshed.baseUrl);
+          setAccessToken(refreshed.accessToken);
+          return refreshed.accessToken;
+        }
+        // No keyring session: this may be a browser-cookie login made inside
+        // the desktop shell, so keep the unchanged cookie flow below.
+      } catch (error) {
+        setAccessToken(null);
+        throw error;
+      }
+    }
     // No body: the server reads the httpOnly fin_refresh cookie when the body is
     // absent, so JavaScript never sees the refresh token.
     const response = await fetch(`${activeBaseUrl}/v1/auth/refresh`, {
@@ -257,6 +284,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   if (response.status === 401 && retryAuth) {
     const failure = await readError(response);
     if (failure.code !== SESSION_EXPIRED_CODE) {
+      if (nativeAvailable()) {
+        await nativeClearCredentials().catch(() => undefined);
+      }
       throw failure;
     }
     try {
@@ -269,6 +299,9 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   if (!response.ok) {
+    if (response.status === 401 && retryAuth && nativeAvailable()) {
+      await nativeClearCredentials().catch(() => undefined);
+    }
     throw await readError(response);
   }
   if (response.status === 204) {
@@ -337,6 +370,9 @@ export const api = {
       await request<void>("/v1/auth/logout", { method: "POST" });
     } finally {
       setAccessToken(null);
+      if (nativeAvailable()) {
+        await nativeClearCredentials().catch(() => undefined);
+      }
     }
   },
 

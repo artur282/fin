@@ -81,7 +81,7 @@ export function SettingsPage() {
 }
 
 function ServerSettings() {
-  const { signOut } = useAuth();
+  const { signOut, credentialNotice } = useAuth();
   const navigate = useNavigate();
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteConfirmation, setDeleteConfirmation] = useState("");
@@ -143,6 +143,17 @@ function ServerSettings() {
         title="Settings"
         description="Your profile, devices and session. Only what the API supports is enabled."
       />
+
+      {credentialNotice ? (
+        <div className="mb-4">
+          <p
+            role="status"
+            className="border-2 border-[#b36b00] bg-[#fdf1de] px-3 py-2 text-[11px] font-semibold text-[#7a4a00]"
+          >
+            {credentialNotice}
+          </p>
+        </div>
+      ) : null}
 
       {queryErrorInfo ? (
         <div className="mb-4">
@@ -316,7 +327,10 @@ function ServerSettings() {
           </Link>
         </Card>
 
-        <Card title="Session" description="Clear the in-memory access token and the refresh cookie.">
+        <Card
+          title="Session"
+          description="Clear the in-memory access token, the OS keyring session and the refresh cookie."
+        >
           <Button variant="danger" onClick={() => void signOut()}>
             Sign out
           </Button>
@@ -438,9 +452,12 @@ function BackupCard() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [exportPassphrase, setExportPassphrase] = useState("");
+  const [restorePassphrase, setRestorePassphrase] = useState("");
   const [preview, setPreview] = useState<{
     fileName: string;
     contents: string;
+    passphrase: string;
     preview: NativeBackupPreview;
   } | null>(null);
 
@@ -449,9 +466,14 @@ function BackupCard() {
     setNotice(null);
     setBusy(true);
     try {
-      const exported = await nativeExportBackup();
+      const passphrase = exportPassphrase;
+      const exported = await nativeExportBackup(passphrase);
       downloadBackup(exported);
-      setNotice(`Saved ${exported.fileName}. The file is plaintext: keep it somewhere safe.`);
+      setNotice(
+        passphrase !== ""
+          ? `Saved ${exported.fileName}. The file is encrypted; if you lose the passphrase it cannot be recovered.`
+          : `Saved ${exported.fileName}. The file is plaintext: keep it somewhere safe.`,
+      );
     } catch (caught) {
       setError(nativeErrorMessage(caught));
     } finally {
@@ -476,8 +498,9 @@ function BackupCard() {
     setBusy(true);
     try {
       const contents = await file.text();
-      const validated = await nativePreviewBackup(contents);
-      setPreview({ fileName: file.name, contents, preview: validated });
+      const passphrase = restorePassphrase;
+      const validated = await nativePreviewBackup(contents, passphrase);
+      setPreview({ fileName: file.name, contents, passphrase, preview: validated });
     } catch (caught) {
       setError(nativeErrorMessage(caught));
     } finally {
@@ -496,7 +519,7 @@ function BackupCard() {
     setNotice(null);
     setBusy(true);
     try {
-      const report = await nativeRestoreBackup(preview.contents);
+      const report = await nativeRestoreBackup(preview.contents, preview.passphrase);
       applyProfile(report.profile);
       setPreview(null);
       setNotice(`Restored the ledger from ${preview.fileName}.`);
@@ -516,9 +539,29 @@ function BackupCard() {
   return (
     <Card
       title="Backup"
-      description="Copy this ledger to a JSON file, or replace it with a backup. The file is plaintext, so keep it somewhere safe."
+      description="Copy this ledger to a JSON file, or replace it with a backup. Leave the passphrase empty for a plaintext v1 file, or set one to encrypt it as v2 (AES-256-GCM). A lost passphrase cannot be recovered."
     >
       <div className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <TextField
+            label="Export passphrase (optional)"
+            type="password"
+            autoComplete="new-password"
+            placeholder="Leave empty for plaintext v1"
+            hint="Set one to encrypt the backup as v2 (AES-256-GCM). If you lose it, the backup cannot be recovered."
+            value={exportPassphrase}
+            onChange={(event) => setExportPassphrase(event.target.value)}
+          />
+          <TextField
+            label="Restore passphrase (optional)"
+            type="password"
+            autoComplete="off"
+            placeholder="Only for encrypted v2 files"
+            hint="The passphrase is not stored. Encrypted backups need it to restore."
+            value={restorePassphrase}
+            onChange={(event) => setRestorePassphrase(event.target.value)}
+          />
+        </div>
         <div className="flex flex-wrap items-end gap-4">
           <Button variant="secondary" onClick={() => void handleExport()} disabled={busy}>
             {busy ? "Working…" : "Export backup"}
@@ -557,6 +600,9 @@ function BackupCard() {
               {preview.preview.exportedAt} with Fin {preview.preview.appVersion}. Base
               currency {preview.preview.baseCurrency}.
             </p>
+            <p className="text-sm text-[#111]">
+              {preview.preview.encrypted ? "The file is encrypted." : "The file is plaintext."}
+            </p>
             <p className="text-sm text-[#111]">{describeBackupCounts(preview.preview.counts)}</p>
             <div className="flex flex-wrap gap-2">
               <Button variant="danger" disabled={busy} onClick={() => void handleRestore()}>
@@ -579,7 +625,7 @@ function BackupCard() {
  * no session to read. The connect form is the action that resumes sync.
  */
 function FallbackSettings() {
-  const { signOut } = useAuth();
+  const { signOut, credentialNotice } = useAuth();
 
   return (
     <>
@@ -593,6 +639,14 @@ function FallbackSettings() {
             Fin could not restore your server session, so it is showing the copy saved on this
             device. Your data is unchanged. Connect to the server to resume sync.
           </p>
+          {credentialNotice ? (
+            <p
+              role="status"
+              className="mt-3 border-2 border-[#b36b00] bg-[#fdf1de] px-3 py-2 text-[11px] font-semibold text-[#7a4a00]"
+            >
+              {credentialNotice}
+            </p>
+          ) : null}
         </Card>
 
         <Card

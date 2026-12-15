@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   downloadBackup: vi.fn(),
   mode: "server" as string,
   serverSessionExpired: false,
+  credentialNotice: null as string | null,
   profile: null as {
     mode: "local" | "server";
     profileId: string;
@@ -47,6 +48,7 @@ vi.mock("../lib/auth", () => ({
     status: "authenticated",
     mode: mocks.mode,
     serverSessionExpired: mocks.serverSessionExpired,
+    credentialNotice: mocks.credentialNotice,
     user: {
       id: "user-1",
       email: "user@example.com",
@@ -138,6 +140,9 @@ describe("SettingsPage data controls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     clickedAnchors.length = 0;
+    mocks.credentialNotice = null;
+    mocks.mode = "server";
+    mocks.serverSessionExpired = false;
     mocks.me.mockResolvedValue(exportDocument.user);
     mocks.devices.mockResolvedValue([]);
     mocks.exportData.mockResolvedValue(exportDocument);
@@ -380,6 +385,7 @@ describe("SettingsPage in local mode", () => {
     appVersion: "0.1.3",
     baseCurrency: "USD",
     counts: backupCounts,
+    encrypted: false,
   };
 
   const backupFileName = "fin-backup-2026-12-14.json";
@@ -405,7 +411,10 @@ describe("SettingsPage in local mode", () => {
     expect(screen.getByText("Backup")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Export backup" })).toBeTruthy();
     expect(screen.getByLabelText("Restore backup")).toBeTruthy();
-    expect(screen.getByText(/plaintext/)).toBeTruthy();
+    expect(screen.getByLabelText("Export passphrase (optional)")).toBeTruthy();
+    expect(screen.getByLabelText("Restore passphrase (optional)")).toBeTruthy();
+    expect(screen.getAllByText(/plaintext/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/cannot be recovered/).length).toBeGreaterThan(0);
     expect(mocks.exportBackup).not.toHaveBeenCalled();
   });
 
@@ -447,7 +456,7 @@ describe("SettingsPage in local mode", () => {
 
     const contents = selectBackup();
 
-    await waitFor(() => expect(mocks.previewBackup).toHaveBeenCalledWith(contents));
+    await waitFor(() => expect(mocks.previewBackup).toHaveBeenCalledWith(contents, ""));
     const preview = await screen.findByTestId("backup-preview");
     expect(preview.textContent).toContain("2 accounts");
     expect(preview.textContent).toContain("7 goals");
@@ -462,7 +471,7 @@ describe("SettingsPage in local mode", () => {
     confirm.mockReturnValue(true);
     fireEvent.click(screen.getByRole("button", { name: "Restore ledger" }));
 
-    await waitFor(() => expect(mocks.restoreBackup).toHaveBeenCalledWith(contents));
+    await waitFor(() => expect(mocks.restoreBackup).toHaveBeenCalledWith(contents, ""));
     await waitFor(() =>
       expect(mocks.applyProfile).toHaveBeenCalledWith({
         ...mocks.profile,
@@ -519,4 +528,125 @@ describe("SettingsPage in local mode", () => {
     expect(screen.getByTestId("backup-preview")).toBeTruthy();
     confirm.mockRestore();
   });
+
+  it("encrypts the export when a passphrase is entered and warns it cannot be recovered", async () => {
+    const encryptedDocument = {
+      kind: "fin-local-backup",
+      schema_version: 2,
+      encryption: {
+        alg: "AES-256-GCM",
+        kdf: "PBKDF2-HMAC-SHA256",
+        iterations: 600000,
+        salt: "AAECAwQFBgcICQoLDA0ODw==",
+        nonce: "EBESExQVFhcYGRob",
+      },
+      ciphertext: "ZHcRqX/fzh6lmvupr5gBimpJNx6GNd4qV+Zb/KkExEI=",
+    };
+    mocks.exportBackup.mockResolvedValue({
+      fileName: backupFileName,
+      document: encryptedDocument,
+    });
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Export passphrase (optional)"), {
+      target: { value: "secret passphrase" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    await waitFor(() =>
+      expect(mocks.exportBackup).toHaveBeenCalledWith("secret passphrase"),
+    );
+    expect(mocks.downloadBackup).toHaveBeenCalledWith({
+      fileName: backupFileName,
+      document: encryptedDocument,
+    });
+    expect(
+      await screen.findByText(/The file is encrypted; if you lose the passphrase it cannot be recovered/),
+    ).toBeTruthy();
+  });
+
+  it("keeps the plaintext v1 warning when the export passphrase is empty", async () => {
+    mocks.exportBackup.mockResolvedValue(exportBackupResult());
+    renderPage();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export backup" }));
+
+    await waitFor(() => expect(mocks.exportBackup).toHaveBeenCalledWith(""));
+    expect(await screen.findByText(/The file is plaintext: keep it somewhere safe/)).toBeTruthy();
+  });
+
+  it("previews and restores an encrypted backup with the restore passphrase", async () => {
+    mocks.previewBackup.mockResolvedValue({ ...backupPreview, encrypted: true });
+    mocks.restoreBackup.mockResolvedValue({
+      profile: { ...mocks.profile, baseCurrency: "USD" },
+      counts: backupCounts,
+    });
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Restore passphrase (optional)"), {
+      target: { value: "secret passphrase" },
+    });
+    const contents = selectBackup();
+
+    await waitFor(() =>
+      expect(mocks.previewBackup).toHaveBeenCalledWith(contents, "secret passphrase"),
+    );
+    const preview = await screen.findByTestId("backup-preview");
+    expect(preview.textContent).toContain("The file is encrypted.");
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Restore ledger" }));
+
+    await waitFor(() =>
+      expect(mocks.restoreBackup).toHaveBeenCalledWith(contents, "secret passphrase"),
+    );
+    await waitFor(() => expect(mocks.applyProfile).toHaveBeenCalledTimes(1));
+    confirm.mockRestore();
+  });
+
+  it("shows the typed wrong-passphrase error and keeps the ledger untouched", async () => {
+    mocks.previewBackup.mockRejectedValue(
+      "The passphrase is wrong or the backup file is corrupted",
+    );
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Restore passphrase (optional)"), {
+      target: { value: "wrong" },
+    });
+    selectBackup();
+
+    expect(
+      await screen.findByText("The passphrase is wrong or the backup file is corrupted"),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("backup-preview")).toBeNull();
+    expect(mocks.restoreBackup).not.toHaveBeenCalled();
+    expect(mocks.applyProfile).not.toHaveBeenCalled();
+  });
 });
+
+describe("SettingsPage desktop server credentials", () => {
+  beforeEach(() => {
+    mocks.mode = "server";
+    mocks.serverSessionExpired = false;
+    mocks.credentialNotice =
+      "Server credentials could not be saved in the OS keyring; this session stays in memory until you sign out or restart.";
+    mocks.me.mockResolvedValue(exportDocument.user);
+    mocks.devices.mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    mocks.credentialNotice = null;
+    cleanup();
+  });
+
+  it("shows the memory-only keyring notice in server settings", () => {
+    renderPage();
+
+    expect(
+      screen
+        .getAllByRole("status")
+        .some((node) => (node.textContent ?? "").includes("stays in memory")),
+    ).toBe(true);
+  });
+});
+

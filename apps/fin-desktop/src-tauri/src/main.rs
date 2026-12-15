@@ -32,6 +32,9 @@ fn main() {
             commands::local_export_backup,
             commands::local_backup_preview,
             commands::local_restore_backup,
+            commands::local_restore_session,
+            commands::local_refresh_session,
+            commands::local_clear_credentials,
         ])
         .setup(|app| {
             app.manage(open_local_state(app.handle()));

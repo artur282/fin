@@ -225,6 +225,84 @@ fn the_login_client_rejects_missing_credentials_and_plain_http() {
     );
 }
 
+const REFRESH_BODY: &str = r#"{"access_token":"access-token-new-0123456789","refresh_token":"refresh-token-rotated-0123456789","token_type":"bearer","expires_in":900}"#;
+const ME_BODY: &str = r#"{"id":"0194f0a0-0000-7000-8000-0000000000aa","email":"demo@example.com","base_currency":"EUR","created_at":"2026-01-01T00:00:00Z"}"#;
+
+#[test]
+fn refresh_posts_the_refresh_token_and_reads_the_rotated_pair() {
+    let (server, handle) = MockServer::serve("200 OK", REFRESH_BODY);
+    let tokens = server
+        .client()
+        .refresh(REFRESH_TOKEN)
+        .expect("the refresh must succeed");
+
+    assert_eq!(tokens.access_token, "access-token-new-0123456789");
+    assert_eq!(tokens.refresh_token, "refresh-token-rotated-0123456789");
+    assert_eq!(tokens.token_type, "bearer");
+    assert_eq!(tokens.expires_in, 900);
+
+    let request = request_text(handle);
+    assert!(
+        request.starts_with("POST /v1/auth/refresh HTTP/1.1\r\n"),
+        "unexpected request: {request}"
+    );
+    let body = request.split("\r\n\r\n").nth(1).unwrap_or_default();
+    assert!(
+        body.contains(&format!("\"refresh_token\":\"{REFRESH_TOKEN}\"")),
+        "the refresh token must travel in the JSON body: {body}"
+    );
+    assert!(
+        !format!("{tokens:?}").contains(REFRESH_TOKEN),
+        "the token pair debug rendering must stay redacted"
+    );
+}
+
+#[test]
+fn refresh_surfaces_a_401_status_without_reprinting_the_token() {
+    let (server, handle) = MockServer::serve(
+        "401 Unauthorized",
+        r#"{"error":{"code":"unauthorized","message":"refresh token has been revoked","details":{},"request_id":null}}"#,
+    );
+    let error = server
+        .client()
+        .refresh(REFRESH_TOKEN)
+        .expect_err("a revoked refresh token must fail");
+    handle.join().expect("the mock server thread must finish");
+
+    assert!(
+        matches!(error, SyncError::Status { status: 401, .. }),
+        "unexpected error: {error:?}"
+    );
+    assert!(!error.to_string().contains(REFRESH_TOKEN));
+}
+
+#[test]
+fn me_reads_the_user_with_the_bearer_access_token() {
+    let (server, handle) = MockServer::serve("200 OK", ME_BODY);
+    let user = server
+        .client()
+        .me(ACCESS_TOKEN)
+        .expect("the profile request must succeed");
+
+    assert_eq!(user.id, "0194f0a0-0000-7000-8000-0000000000aa");
+    assert_eq!(user.email, "demo@example.com");
+    assert_eq!(user.base_currency, "EUR");
+    assert_eq!(user.created_at, "2026-01-01T00:00:00Z");
+
+    let request = request_text(handle);
+    assert!(
+        request.starts_with("GET /v1/me HTTP/1.1\r\n"),
+        "unexpected request: {request}"
+    );
+    assert!(
+        request.to_ascii_lowercase().contains(&format!(
+            "authorization: bearer {}",
+            ACCESS_TOKEN.to_ascii_lowercase()
+        )),
+        "the access token must travel as a bearer header: {request}"
+    );
+}
+
 #[test]
 fn only_a_completely_empty_bootstrap_counts_as_an_empty_server() {
     assert!(snapshot_is_empty(&BootstrapResponse::default()));

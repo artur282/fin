@@ -9,8 +9,11 @@ const mocks = vi.hoisted(() => ({
   nativeProfile: vi.fn(),
   nativeInit: vi.fn(),
   nativeUseServer: vi.fn(),
+  nativeRestoreSession: vi.fn(),
+  nativeClearCredentials: vi.fn(async () => undefined),
   restoreSession: vi.fn(),
   logout: vi.fn(),
+  configureApiBaseUrl: vi.fn(),
   getAccessToken: vi.fn(),
   getApiBaseUrl: vi.fn(() => ""),
   setAccessToken: vi.fn(),
@@ -27,10 +30,13 @@ vi.mock("./native", () => ({
   nativeProfile: mocks.nativeProfile,
   nativeInit: mocks.nativeInit,
   nativeUseServer: mocks.nativeUseServer,
+  nativeRestoreSession: mocks.nativeRestoreSession,
+  nativeClearCredentials: mocks.nativeClearCredentials,
 }));
 
 vi.mock("./api", () => ({
   api: { restoreSession: mocks.restoreSession, logout: mocks.logout },
+  configureApiBaseUrl: mocks.configureApiBaseUrl,
   getAccessToken: mocks.getAccessToken,
   getApiBaseUrl: mocks.getApiBaseUrl,
   setAccessToken: mocks.setAccessToken,
@@ -66,6 +72,7 @@ function Probe() {
   return (
     <div>
       <p data-testid="state">{`${auth.status}|${auth.mode}|${auth.user?.email ?? "-"}`}</p>
+      <p data-testid="notice">{auth.credentialNotice ?? "-"}</p>
       <button type="button" onClick={() => void auth.useOnDevice()}>
         use
       </button>
@@ -104,6 +111,9 @@ describe("auth session boot", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.nativeAvailable.mockReturnValue(true);
+    mocks.nativeRestoreSession.mockReset().mockResolvedValue(null);
+    mocks.nativeClearCredentials.mockReset().mockResolvedValue(undefined);
+    mocks.restoreSession.mockReset().mockResolvedValue(null);
     mocks.sessionListener = null;
     mocks.subscribeSession.mockImplementation((listener: (token: string | null) => void) => {
       mocks.sessionListener = listener;
@@ -141,17 +151,47 @@ describe("auth session boot", () => {
     expect(mocks.restoreSession).not.toHaveBeenCalled();
   });
 
-  it("restores a server session for a server profile", async () => {
+  it("restores a server session for a server profile through the keyring command", async () => {
     mocks.nativeProfile.mockResolvedValue(serverProfile);
-    mocks.restoreSession.mockResolvedValue(serverUser);
+    mocks.nativeRestoreSession.mockResolvedValue({
+      user: serverUser,
+      accessToken: "token-restored",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: true,
+      credentialsNotice: null,
+    });
 
     renderAuth();
     await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
+    expect(mocks.nativeRestoreSession).toHaveBeenCalledTimes(1);
+    expect(mocks.configureApiBaseUrl).toHaveBeenCalledWith("https://fin.example.test");
+    expect(mocks.setAccessToken).toHaveBeenCalledWith("token-restored");
+    expect(mocks.restoreSession).not.toHaveBeenCalled();
+    expect(await screen.findByTestId("notice")).toHaveProperty("textContent", "-");
+  });
+
+  it("shows a restored-session keyring notice when the session is memory-only", async () => {
+    mocks.nativeProfile.mockResolvedValue(serverProfile);
+    mocks.nativeRestoreSession.mockResolvedValue({
+      user: serverUser,
+      accessToken: "token-restored",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: false,
+      credentialsNotice:
+        "Server credentials could not be saved in the OS keyring; this session stays in memory.",
+    });
+
+    renderAuth();
+    await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
+    expect(await screen.findByTestId("notice")).toHaveProperty(
+      "textContent",
+      "Server credentials could not be saved in the OS keyring; this session stays in memory.",
+    );
   });
 
   it("leaves the device copy for the login page when the user signs out", async () => {
     mocks.nativeProfile.mockResolvedValue(serverProfile);
-    mocks.restoreSession.mockResolvedValue(null);
+    mocks.nativeRestoreSession.mockResolvedValue(null);
 
     renderAuth();
     await waitFor(async () => expect(await state()).toBe("authenticated|server|On this device"));
@@ -159,22 +199,57 @@ describe("auth session boot", () => {
     fireEvent.click(screen.getByRole("button", { name: "sign out" }));
     await waitFor(async () => expect(await state()).toBe("anonymous|server|-"));
     expect(mocks.logout).not.toHaveBeenCalled();
+    expect(mocks.nativeClearCredentials).toHaveBeenCalledTimes(1);
     expect(mocks.setLocalFallback).toHaveBeenLastCalledWith(false);
   });
 
   it("opens the device copy when a server profile has no restorable session", async () => {
     mocks.nativeProfile.mockResolvedValue(serverProfile);
+    mocks.nativeRestoreSession.mockResolvedValue(null);
     mocks.restoreSession.mockResolvedValue(null);
 
     renderAuth();
     await waitFor(async () => expect(await state()).toBe("authenticated|server|On this device"));
     expect(mocks.setLocalFallback).toHaveBeenCalledWith(true);
+    expect(mocks.nativeRestoreSession).toHaveBeenCalledTimes(1);
     expect(mocks.restoreSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the browser cookie restore path for a desktop profile without keyring credentials", async () => {
+    mocks.nativeProfile.mockResolvedValue(serverProfile);
+    mocks.nativeRestoreSession.mockResolvedValue(null);
+    mocks.restoreSession.mockResolvedValue(serverUser);
+
+    renderAuth();
+    await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
+    expect(mocks.restoreSession).toHaveBeenCalledTimes(1);
+    expect(mocks.setLocalFallback).toHaveBeenLastCalledWith(false);
+  });
+
+  it("surfaces a typed keyring-unavailable error while keeping the device-copy fallback", async () => {
+    mocks.nativeProfile.mockResolvedValue(serverProfile);
+    mocks.nativeRestoreSession.mockRejectedValue(
+      "credentials unavailable: the OS keyring is unavailable; server credentials cannot be stored or restored",
+    );
+
+    renderAuth();
+    await waitFor(async () => expect(await state()).toBe("authenticated|server|On this device"));
+    expect(mocks.setLocalFallback).toHaveBeenCalledWith(true);
+    expect(await screen.findByTestId("notice")).toHaveProperty(
+      "textContent",
+      "credentials unavailable: the OS keyring is unavailable; server credentials cannot be stored or restored",
+    );
   });
 
   it("falls back to the device copy when a server token is cleared at runtime", async () => {
     mocks.nativeProfile.mockResolvedValue(serverProfile);
-    mocks.restoreSession.mockResolvedValue(serverUser);
+    mocks.nativeRestoreSession.mockResolvedValue({
+      user: serverUser,
+      accessToken: "token-restored",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: true,
+      credentialsNotice: null,
+    });
 
     renderAuth();
     await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
@@ -189,7 +264,7 @@ describe("auth session boot", () => {
 
   it("clears the fallback when a server sign-in succeeds", async () => {
     mocks.nativeProfile.mockResolvedValue(serverProfile);
-    mocks.restoreSession.mockResolvedValue(null);
+    mocks.nativeRestoreSession.mockResolvedValue(null);
     mocks.nativeUseServer.mockResolvedValue(serverProfile);
     mocks.getAccessToken.mockReturnValue("token-1");
     mocks.getApiBaseUrl.mockReturnValue("https://fin.example.test");
@@ -201,6 +276,26 @@ describe("auth session boot", () => {
     fireEvent.click(screen.getByRole("button", { name: "sign in" }));
     await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
     expect(mocks.setLocalFallback).toHaveBeenLastCalledWith(false);
+  });
+
+  it("signs out a restored native server session and clears the keyring", async () => {
+    mocks.nativeProfile.mockResolvedValue(serverProfile);
+    mocks.nativeRestoreSession.mockResolvedValue({
+      user: serverUser,
+      accessToken: "token-restored",
+      baseUrl: "https://fin.example.test",
+      credentialsPersisted: true,
+      credentialsNotice: null,
+    });
+    mocks.logout.mockResolvedValue(undefined);
+
+    renderAuth();
+    await waitFor(async () => expect(await state()).toBe("authenticated|server|demo@example.com"));
+
+    fireEvent.click(screen.getByRole("button", { name: "sign out" }));
+    await waitFor(async () => expect(await state()).toBe("anonymous|server|-"));
+    expect(mocks.logout).toHaveBeenCalledTimes(1);
+    expect(mocks.nativeClearCredentials).toHaveBeenCalledTimes(1);
   });
 
   it("creates the local profile from the welcome without a network call", async () => {

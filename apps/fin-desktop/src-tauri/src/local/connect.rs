@@ -69,6 +69,13 @@ struct LoginRequest<'a> {
     platform: &'a str,
 }
 
+/// The refresh request body. The browser flow uses the httpOnly cookie; the
+/// desktop native client sends the keyring-held refresh token in the body.
+#[derive(Serialize)]
+struct RefreshRequest<'a> {
+    refresh_token: &'a str,
+}
+
 /// A blocking client for the one auth request the connect flow makes.
 pub struct ConnectHttpClient {
     base_url: String,
@@ -96,6 +103,52 @@ impl ConnectHttpClient {
                 SyncError::Transport(bounded(&format!("cannot build the HTTP client: {error}")))
             })?;
         Ok(Self { base_url, client })
+    }
+
+    /// The normalized server base URL this client dials.
+    pub fn base_url(&self) -> &str {
+        &self.base_url
+    }
+
+    /// Exchanges a refresh token for a new token pair.
+    ///
+    /// The server rotates the refresh token on every call; the caller persists
+    /// the returned `refresh_token` before using the access token.
+    pub fn refresh(&self, refresh_token: &str) -> Result<LoginTokens, SyncError> {
+        let refresh_token = refresh_token.trim();
+        if refresh_token.is_empty() {
+            return Err(SyncError::Request(
+                "a refresh token is required".to_string(),
+            ));
+        }
+        let response = self
+            .client
+            .post(format!("{}/v1/auth/refresh", self.base_url))
+            .json(&RefreshRequest { refresh_token })
+            .send()
+            .map_err(|error| {
+                SyncError::Transport(bounded(&format!("the refresh request failed: {error}")))
+            })?;
+        decode(response, "refresh")
+    }
+
+    /// Reads the user for an access token through `GET /v1/me`.
+    pub fn me(&self, access_token: &str) -> Result<LoginUser, SyncError> {
+        let access_token = access_token.trim();
+        if access_token.is_empty() {
+            return Err(SyncError::Request(
+                "an access token is required".to_string(),
+            ));
+        }
+        let response = self
+            .client
+            .get(format!("{}/v1/me", self.base_url))
+            .bearer_auth(access_token)
+            .send()
+            .map_err(|error| {
+                SyncError::Transport(bounded(&format!("the profile request failed: {error}")))
+            })?;
+        decode(response, "profile")
     }
 
     /// Logs in and returns the user plus the token pair.
