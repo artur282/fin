@@ -14,7 +14,7 @@ Branch: main. Delivery: feature commits on main. Test runner: make check.
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1-S3 API/py-core | delegated | done | multimodal py-core + /v1/ai/ocr + scanned PDF fallback + fin ocr; core 80, API 257, CLI 116 green |
-| T2 | S4 web/CLI | delegated | pending (CLI done; web pending) | CLI ocr done; web receipt UI pending |
+| T2 | S4 web/CLI | delegated | done | CLI ocr; web /receipts flow, Imports/AI copy; web 272 tests + build green |
 | T3 | verification/docs | inline | pending | |
 
 ## Log
@@ -24,3 +24,5 @@ L1 (user, verbatim): "que cosas quedan pendientes y que mejoras o funcionalidade
 L2 (exploration, 2026-12-14): providers are text-only; pdf_import raises 400 OCR unsupported when no table; pdfplumber/pypdfium2/pillow locked; ImportsPage handles CSV/PDF base64 up to 10 MiB; tests use reportlab and mock provider.
 
 L3 (API+py-core+CLI, 2026-12-14): py-core multimodal image attachments across providers + deterministic mock OCR JSON; API /v1/ai/ocr with base64/5 MiB/mime/EXIF validation, vision gating, structured receipt schema, cost caps and ai_usage kind ocr migration e7b4c2d9a1f3; scanned PDF fallback renders up to 10 bounded pages into existing preview/commit; fin ocr CLI. core 80, API 257, CLI 116 green. Web receipt UI and docs remain.
+
+L4 (web, 2026-12-14): types/api ocrReceipt, lib/ocr validation + expense sign, /receipts page with image preview, extracted field editor, account/category selection, confirm creates transaction, typed no-vision/cost-cap/invalid errors, local-profile notice; ImportsPage scanned-PDF copy updated; AISettingsPage vision hint; 272 web tests + typecheck + build green.

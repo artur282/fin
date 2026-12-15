@@ -134,6 +134,14 @@ describe("AISettingsPage", () => {
     expect(document.body.textContent).not.toContain("sk-secret-value");
   });
 
+  it("hints that receipt and scanned-PDF OCR need a vision-capable provider", async () => {
+    renderPage();
+
+    expect(
+      await screen.findByText(/Receipt and scanned-PDF OCR require a vision-capable provider/),
+    ).toBeTruthy();
+  });
+
   it("disables real providers when the server has no master key", async () => {
     mocks.aiStatus.mockResolvedValue({ available: false, providers: 0, master_key: false });
     mocks.aiProviders.mockResolvedValue([]);

@@ -240,7 +240,7 @@ export function ImportsPage() {
       <div className="space-y-4">
         <Card
           title="Preview an import"
-          description="A CSV is read in the browser with File.text(); a PDF is read as bytes and base64-encoded. The server parses both the same way."
+          description="A CSV is read in the browser with File.text(); a PDF is read as bytes and base64-encoded. The server parses both; scanned PDFs fall back to OCR when a vision-capable provider is configured."
         >
           {activeAccounts.length === 0 ? (
             <EmptyState
@@ -281,7 +281,7 @@ export function ImportsPage() {
                   <p className="text-xs text-slate-500">
                     {fileInfo
                       ? `${fileInfo.filename} loaded.`
-                      : "Maximum 10 MiB. Up to 5000 data rows are accepted by the API. PDFs must contain a text table; scanned PDFs are not supported."}
+                      : "Maximum 10 MiB. Up to 5000 data rows are accepted by the API. Scanned PDFs are read with OCR when a vision-capable provider is configured."}
                   </p>
                 </div>
               </div>

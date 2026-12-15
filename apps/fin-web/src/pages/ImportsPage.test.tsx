@@ -186,4 +186,34 @@ describe("ImportsPage", () => {
     expect(alert.textContent).toContain("10 MiB");
     expect(screen.queryByText("big.csv loaded.")).toBeNull();
   });
+
+  it("mentions scanned-PDF OCR support instead of the old unsupported copy", async () => {
+    renderPage();
+    expect(await screen.findByRole("option", { name: /Everyday/ })).toBeTruthy();
+
+    expect(
+      screen.getByText(
+        /Scanned PDFs are read with OCR when a vision-capable provider is configured\./,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/scanned PDFs are not supported/i)).toBeNull();
+    expect(screen.queryByText(/OCR is not supported/i)).toBeNull();
+  });
+
+  it("shows the typed unavailable-provider error for a scanned PDF", async () => {
+    mocks.previewPdfImport.mockRejectedValue(
+      new Error("no vision-capable AI provider is configured"),
+    );
+    renderPage();
+    expect(await screen.findByRole("option", { name: /Everyday/ })).toBeTruthy();
+    await chooseFile(
+      new File(["%PDF-1.4 scanned"], "scanned.pdf", { type: "application/pdf" }),
+    );
+    expect(await screen.findByText("scanned.pdf loaded.")).toBeTruthy();
+
+    submitPreview();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("no vision-capable AI provider is configured");
+  });
 });

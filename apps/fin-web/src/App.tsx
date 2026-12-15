@@ -15,6 +15,7 @@ import { ForecastPage } from "./pages/ForecastPage";
 import { GoalsPage } from "./pages/GoalsPage";
 import { ImportsPage } from "./pages/ImportsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { ReceiptsPage } from "./pages/ReceiptsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ReportsPage } from "./pages/ReportsPage";
 import { SettingsPage } from "./pages/SettingsPage";
@@ -65,6 +66,7 @@ export default function App() {
                 <Route index element={<DashboardPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
+                <Route path="/receipts" element={<ReceiptsPage />} />
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />
                 <Route path="/budgets" element={<BudgetsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />

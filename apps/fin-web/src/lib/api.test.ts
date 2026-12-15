@@ -349,6 +349,59 @@ describe("api client", () => {
     const categorizeBody = JSON.parse(String(calls[6][1].body)) as Record<string, unknown>;
     expect(categorizeBody).toEqual({ transaction_id: "t-1", apply: false });
   });
+
+  it("posts a receipt image to /v1/ai/ocr and returns the extracted fields", async () => {
+    const ocrResponse = {
+      merchant: "Mock Merchant",
+      date: "2026-01-15",
+      amount_minor: 1250,
+      currency: "EUR",
+      provider: "mock",
+      model: "mock-1",
+      usage: {
+        input_tokens: 10,
+        output_tokens: 15,
+        total_tokens: 25,
+        estimated_cost_micros: 0,
+      },
+    };
+    const fetchMock = vi.fn(async () => jsonResponse(ocrResponse));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.ocrReceipt({ image_base64: "cmVjZWlwdA==" })).resolves.toEqual(
+      ocrResponse,
+    );
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/v1/ai/ocr");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(String(init.body))).toEqual({ image_base64: "cmVjZWlwdA==" });
+  });
+
+  it("keeps typed OCR failures with their code and details", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          error: {
+            code: "ai_unavailable",
+            message: "no vision-capable AI provider is configured",
+            details: { reason: "no_vision_provider" },
+            request_id: "req-ocr",
+          },
+        },
+        503,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.ocrReceipt({ image_base64: "cmVjZWlwdA==" })).rejects.toMatchObject({
+      status: 503,
+      code: "ai_unavailable",
+      message: "no vision-capable AI provider is configured",
+      details: { reason: "no_vision_provider" },
+      requestId: "req-ocr",
+    });
+  });
 });
 
 describe("api client in the desktop shell", () => {

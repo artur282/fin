@@ -249,7 +249,7 @@ export function AISettingsPage() {
     <>
       <PageHeader
         title="AI settings"
-        description="Configure the providers used by Ask. Keys are encrypted on the server and never returned."
+        description="Configure the providers used by Ask and receipt OCR. Keys are encrypted on the server and never returned."
         actions={
           <Link to="/settings" className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]">
             Back to settings
@@ -275,8 +275,12 @@ export function AISettingsPage() {
       <div className="space-y-4">
         <Card
           title="Availability"
-          description="Fin keeps working without a provider; Ask is the only optional part."
+          description="Fin keeps working without a provider; Ask and receipt OCR are optional."
         >
+          <p className="mb-4 text-xs text-slate-500">
+            Receipt and scanned-PDF OCR require a vision-capable provider (OpenAI, Anthropic,
+            Gemini, OpenRouter or the mock provider).
+          </p>
           {statusQuery.isPending ? (
             <Spinner label="Checking AI availability" />
           ) : status ? (

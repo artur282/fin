@@ -471,6 +471,7 @@ export interface AIUsage {
   input_tokens: number;
   output_tokens: number;
   total_tokens: number;
+  estimated_cost_micros?: number;
 }
 
 export interface AIAskInput {
@@ -488,6 +489,22 @@ export interface AIAskResponse {
   model: string;
   usage: AIUsage;
   context_summary: string;
+}
+
+export interface AIOCRInput {
+  image_base64: string;
+  provider_id?: string;
+  model?: string;
+}
+
+export interface AIOCRResponse {
+  merchant: string;
+  date: string;
+  amount_minor: number;
+  currency: string;
+  provider: string;
+  model: string;
+  usage: AIUsage;
 }
 
 export type AICategorizeSource = "history" | "ai" | "none";

@@ -13,6 +13,8 @@ import type {
   AIAskResponse,
   AICategorizeInput,
   AICategorizeResponse,
+  AIOCRInput,
+  AIOCRResponse,
   AIProvider,
   AIProviderCreateInput,
   AIProviderPatch,
@@ -610,5 +612,9 @@ export const api = {
       method: "POST",
       body: input,
     });
+  },
+
+  ocrReceipt(input: AIOCRInput): Promise<AIOCRResponse> {
+    return request<AIOCRResponse>("/v1/ai/ocr", { method: "POST", body: input });
   },
 };

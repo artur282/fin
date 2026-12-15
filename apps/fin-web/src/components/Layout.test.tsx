@@ -46,6 +46,7 @@ const browserNavLabels = [
   "Dashboard",
   "Accounts",
   "Transactions",
+  "Receipts",
   "Subscriptions",
   "Budgets",
   "Goals",
@@ -72,6 +73,9 @@ describe("Layout navigation", () => {
     const mainNav = screen.getByRole("navigation", { name: "Main" });
     const links = within(mainNav).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual(browserNavLabels);
+    expect(
+      within(mainNav).getByRole("link", { name: "Receipts" }).getAttribute("href"),
+    ).toBe("/receipts");
     expect(within(mainNav).queryByRole("link", { name: "Conflicts" })).toBeNull();
 
     const mobilePrimary = screen.getByRole("navigation", { name: "Primary mobile" });
