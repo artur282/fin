@@ -17,7 +17,8 @@ Branch: main. Delivery: feature commits on main. Test runner: make check, cargo 
 |---|---|---|---|---|
 | T1 | S1-S4 API | delegated | pending | |
 | T2a | S5 Android backup follow-ups | delegated | done | parent-first categories, strict UTF-8, cap constant; android-check green |
-| T2b | S5 desktop/web backup follow-ups | delegated | pending | |
+| T2b-desktop | S5 desktop backup follow-ups | delegated | done | read-tx export, 501-row test, profile-before-parse, version/name parity; cargo 125+72/+1 ignored clippy green |
+| T2b-web | S5 web backup follow-ups | delegated | pending | |
 | T3 | verification/docs | inline | pending | |
 
 ## Log
@@ -27,3 +28,5 @@ L1 (user, verbatim): "que cosas quedan pendientes y que mejoras o funcionalidade
 L2 (exploration, 2026-12-14): concrete defects listed in hardening map: csv_import.py:134-142, pdf_import.py:33-36, routes/imports.py:242-291, schemas.py:97-104, backup.rs:212-251, LocalBackupRepository.kt:145-168, SettingsPage.tsx/native.ts revoke timing, duplicated 10 MiB constants.
 
 L3 (Android follow-ups, 2026-12-14): restore queues categories parent-before-child; strict UTF-8 backup decode typed invalid; single LocalBackupFormat cap constant; tests and android-check green. Reported Android requires version while desktop optional/forces 1 (no contract change yet).
+
+L4 (desktop Rust follow-ups, 2026-12-14): export reads in one read transaction snapshot; 501-row multi-page export/restore test; restore checks local profile before parse; row version required/normalized and blank names rejected matching Android; cargo 125 lib + 72 bin (+1 ignored) and clippy green.

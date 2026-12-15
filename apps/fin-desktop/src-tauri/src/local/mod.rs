@@ -350,20 +350,7 @@ impl LocalStore {
     /// than one page is read completely instead of silently truncated. Each
     /// call is bounded by `limit`; the caller decides when it has every row.
     pub fn list_active_page(&self, entity: Entity, offset: u32, limit: u32) -> Result<Vec<Value>> {
-        let sql = format!(
-            "SELECT * FROM {} WHERE deleted_at IS NULL
-             ORDER BY created_at ASC, id ASC
-             LIMIT ?1 OFFSET ?2",
-            entity.table()
-        );
-        let mut statement = self.conn.prepare(&sql)?;
-        let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
-        let mut rows = statement.query([i64::from(limit), i64::from(offset)])?;
-        let mut documents = Vec::new();
-        while let Some(row) = rows.next()? {
-            documents.push(row_json(row, &columns)?);
-        }
-        Ok(documents)
+        list_active_page_in(&self.conn, entity, offset, limit)
     }
 
     pub(crate) fn connection(&self) -> &Connection {
@@ -390,6 +377,30 @@ pub(crate) fn entity_json_in(
         return Ok(None);
     };
     Ok(Some(row_json(row, &columns)?))
+}
+
+/// One page of active rows against an explicit connection, so a caller inside
+/// a read transaction sees every page from the same snapshot.
+pub(crate) fn list_active_page_in(
+    conn: &Connection,
+    entity: Entity,
+    offset: u32,
+    limit: u32,
+) -> Result<Vec<Value>> {
+    let sql = format!(
+        "SELECT * FROM {} WHERE deleted_at IS NULL
+         ORDER BY created_at ASC, id ASC
+         LIMIT ?1 OFFSET ?2",
+        entity.table()
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let columns: Vec<String> = statement.column_names().map(str::to_string).collect();
+    let mut rows = statement.query([i64::from(limit), i64::from(offset)])?;
+    let mut documents = Vec::new();
+    while let Some(row) = rows.next()? {
+        documents.push(row_json(row, &columns)?);
+    }
+    Ok(documents)
 }
 
 /// Renders one row as a JSON object keyed by column name.

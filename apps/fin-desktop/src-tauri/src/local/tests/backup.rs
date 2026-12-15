@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     decrypt_backup_envelope, encrypt_backup_envelope, Entity, LocalStore, LocalWriteRequest,
-    MutationOp, ProfileMode, StoreError, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
+    MutationOp, ProfileMode, StoreError, LIST_LIMIT, MAX_BACKUP_BYTES, NOT_LOCAL_PROFILE_MESSAGE,
 };
 
 const SUBSCRIPTION_ID: &str = "0194f0a0-0000-7000-8000-000000000031";
@@ -421,6 +421,233 @@ fn the_export_normalizes_version_and_orders_each_array_by_created_at_then_id() {
 }
 
 #[test]
+fn a_backup_row_version_is_required_and_zero_normalizes_to_one() {
+    let dir = TempDir::new("backup-version-contract");
+    let mut store = local_store(&dir, "EUR");
+    let before = snapshot(&store);
+
+    let message = rejected(
+        &mut store,
+        &invalid(|document| {
+            document["goals"][0]
+                .as_object_mut()
+                .expect("goal object")
+                .remove("version");
+        }),
+    );
+    assert!(
+        message.contains("goals[0].version") && message.contains("is missing"),
+        "a missing version names its path and is missing, got {message}"
+    );
+
+    let message = rejected(
+        &mut store,
+        &invalid(|document| {
+            document["fx_rates"][0]["version"] = json!(-3);
+        }),
+    );
+    assert!(
+        message.contains("fx_rates[0].version") && message.contains("must not be negative"),
+        "a negative version names its path and the constraint, got {message}"
+    );
+    assert_eq!(snapshot(&store), before, "rejected versions write nothing");
+
+    let mut document = backup_document();
+    for key in [
+        "accounts",
+        "categories",
+        "transactions",
+        "subscriptions",
+        "budgets",
+        "goals",
+        "fx_rates",
+    ] {
+        document[key][0]["version"] = json!(0);
+    }
+    let contents = serde_json::to_string(&document).expect("encode");
+    let preview = store
+        .preview_backup(&contents)
+        .expect("version 0 is accepted as portable version 1");
+    assert_eq!(preview.counts.total(), 8);
+    let report = store
+        .restore_backup(&contents)
+        .expect("version 0 restores as version 1");
+    assert_eq!(report.counts, preview.counts);
+    for (key, entity) in [
+        ("accounts", Entity::Account),
+        ("categories", Entity::Category),
+        ("transactions", Entity::Transaction),
+        ("subscriptions", Entity::Subscription),
+        ("budgets", Entity::Budget),
+        ("goals", Entity::Goal),
+        ("fx_rates", fx_rate_entity()),
+    ] {
+        for row in store.list_active(entity).expect("rows") {
+            assert_eq!(row["version"], json!(1), "{key} restores at version 1");
+        }
+    }
+}
+
+#[test]
+fn export_reads_every_entity_inside_one_read_transaction() {
+    let dir = TempDir::new("backup-export-transaction");
+    let mut store = local_store(&dir, "EUR");
+    backup_ledger(&mut store);
+
+    store
+        .connection()
+        .execute_batch("BEGIN")
+        .expect("the fixture must open an outer transaction");
+    let error = store
+        .export_backup("0.1.3")
+        .expect_err("export must begin its own single read transaction");
+    assert!(
+        matches!(error, StoreError::Sqlite(_)),
+        "unexpected error: {error:?}"
+    );
+    store
+        .connection()
+        .execute_batch("ROLLBACK")
+        .expect("the fixture must close its outer transaction");
+
+    let export = store
+        .export_backup("0.1.3")
+        .expect("export works once the connection is autocommit again");
+    assert_eq!(export.document["kind"], json!("fin-local-backup"));
+}
+
+#[test]
+fn a_backup_exports_and_restores_every_page_above_the_list_limit() {
+    let dir = TempDir::new("backup-multipage");
+    let mut store = local_store(&dir, "EUR");
+    let account_id = store
+        .list_active(Entity::Account)
+        .expect("accounts")
+        .first()
+        .and_then(|row| row["id"].as_str().map(str::to_string))
+        .expect("the seeded account");
+    let total = LIST_LIMIT as usize + 1;
+    assert_eq!(total, 501, "the fixture must cross the page boundary");
+    {
+        let transaction = store
+            .connection_mut()
+            .transaction()
+            .expect("the fixture must open one transaction");
+        for index in 1..=total {
+            let id = format!("0194f0a0-0000-7000-8000-{index:012}");
+            transaction
+                .execute(
+                    "INSERT INTO transactions
+                     (id, account_id, date, amount_minor, currency, description,
+                      source, version, created_at, updated_at)
+                     VALUES (
+                         ?1, ?2, '2026-12-02', -1, 'EUR', ?3, 'desktop', 1,
+                         strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01 00:00:00',
+                                  printf('+%d seconds', ?4)),
+                         strftime('%Y-%m-%dT%H:%M:%fZ', '2026-12-01 00:00:00',
+                                  printf('+%d seconds', ?4))
+                     )",
+                    rusqlite::params![
+                        id,
+                        account_id,
+                        format!("row {index}"),
+                        100_000_i64 - index as i64
+                    ],
+                )
+                .expect("the fixture transaction row must insert");
+        }
+        transaction.commit().expect("the fixture must commit");
+    }
+
+    let source_store = store;
+    let expected_ids: Vec<String> = (1..=total)
+        .rev()
+        .map(|index| format!("0194f0a0-0000-7000-8000-{index:012}"))
+        .collect();
+    let source_total: usize = Entity::ALL
+        .iter()
+        .map(|entity| source_store.count_active(*entity).expect("rows") as usize)
+        .sum();
+    assert_eq!(
+        source_total,
+        total + 8,
+        "the seed rows plus the 501 transactions are active"
+    );
+
+    let export = source_store
+        .export_backup("0.1.3")
+        .expect("the multi-page export must succeed");
+    let exported = export.document["transactions"]
+        .as_array()
+        .expect("transactions array");
+    assert_eq!(
+        exported.len(),
+        total,
+        "every transaction across both pages is exported"
+    );
+    let exported_ids: Vec<String> = exported
+        .iter()
+        .map(|row| row["id"].as_str().expect("id").to_string())
+        .collect();
+    assert_eq!(
+        exported_ids, expected_ids,
+        "the export keeps the global (created_at, id) order"
+    );
+    assert_eq!(exported[0]["description"], json!("row 501"));
+    assert_eq!(exported[total - 1]["description"], json!("row 1"));
+
+    let contents = serde_json::to_string(&export.document).expect("the document must encode");
+    let target = TempDir::new("backup-multipage-target");
+    let mut target_store = local_store(&target, "EUR");
+    let preview = target_store
+        .preview_backup(&contents)
+        .expect("the preview must accept the multi-page backup");
+    assert_eq!(preview.counts.transactions, total);
+    assert_eq!(preview.counts.total(), source_total);
+
+    let report = target_store
+        .restore_backup(&contents)
+        .expect("the multi-page restore must succeed");
+    assert_eq!(report.counts, preview.counts);
+    assert_eq!(report.counts.transactions, total);
+    assert_eq!(
+        report.counts.total(),
+        source_total,
+        "every exported row restores exactly once"
+    );
+    let restored = target_store
+        .list_active_page(Entity::Transaction, 0, total as u32 + 1)
+        .expect("restored transactions");
+    assert_eq!(restored.len(), total);
+    let restored_ids: Vec<String> = restored
+        .iter()
+        .map(|row| row["id"].as_str().expect("id").to_string())
+        .collect();
+    assert_eq!(
+        restored_ids, expected_ids,
+        "restore keeps all rows in order"
+    );
+    let source_rows = source_store
+        .list_active_page(Entity::Transaction, 0, total as u32 + 1)
+        .expect("source transactions");
+    assert_eq!(
+        restored, source_rows,
+        "the restored rows match the source rows"
+    );
+    assert_eq!(
+        target_store.pending_count().expect("pending"),
+        source_total as i64,
+        "one create is queued per restored row"
+    );
+    assert_eq!(
+        target_store
+            .count_active(Entity::Transaction)
+            .expect("transactions"),
+        total as i64
+    );
+}
+
+#[test]
 fn a_backup_round_trips_into_another_local_profile() {
     let source = TempDir::new("backup-round-trip-source");
     let mut source_store = local_store(&source, "USD");
@@ -618,6 +845,42 @@ fn a_server_profile_has_no_local_backup() {
 }
 
 #[test]
+fn a_server_profile_checks_its_mode_before_parsing_a_malformed_backup() {
+    let dir = TempDir::new("backup-server-malformed");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store
+        .replace_from_bootstrap(&crate::BootstrapSnapshot {
+            accounts: vec![account_payload("Server checking")],
+            last_seq: 4,
+            ..crate::BootstrapSnapshot::default()
+        })
+        .expect("bootstrap");
+    let before = snapshot(&store);
+
+    for contents in ["not json", "", "{\"app\": \"fin\""] {
+        let error = store
+            .preview_backup(contents)
+            .expect_err("preview must refuse a server profile before parsing");
+        assert!(
+            matches!(error, StoreError::NotLocalProfile),
+            "unexpected preview error: {error:?}"
+        );
+        let error = store
+            .restore_backup(contents)
+            .expect_err("restore must refuse a server profile before parsing");
+        assert!(
+            matches!(error, StoreError::NotLocalProfile),
+            "unexpected restore error: {error:?}"
+        );
+    }
+    assert_eq!(
+        snapshot(&store),
+        before,
+        "a mode refusal leaves the server ledger untouched"
+    );
+}
+
+#[test]
 fn the_envelope_is_validated_before_anything_else() {
     let dir = TempDir::new("backup-envelope");
     let mut store = local_store(&dir, "EUR");
@@ -811,6 +1074,63 @@ fn every_row_is_validated_with_its_path() {
                 document["budgets"][0]["rollover"] = json!("sometimes");
             }),
             "budgets[0].rollover",
+        ),
+        (
+            invalid(|document| {
+                document["accounts"][0]["name"] = json!("   ");
+            }),
+            "accounts[0].name",
+        ),
+        (
+            invalid(|document| {
+                document["categories"][0]["name"] = json!("");
+            }),
+            "categories[0].name",
+        ),
+        (
+            invalid(|document| {
+                document["subscriptions"][0]["merchant"] = json!(" \t ");
+            }),
+            "subscriptions[0].merchant",
+        ),
+        (
+            invalid(|document| {
+                document["goals"][0]["name"] = json!("");
+            }),
+            "goals[0].name",
+        ),
+        (
+            invalid(|document| {
+                document["accounts"][0]
+                    .as_object_mut()
+                    .expect("account object")
+                    .remove("version");
+            }),
+            "accounts[0].version",
+        ),
+        (
+            invalid(|document| {
+                document["transactions"][0]["version"] = json!(-1);
+            }),
+            "transactions[0].version",
+        ),
+        (
+            invalid(|document| {
+                document["categories"][0]["version"] = json!("1");
+            }),
+            "categories[0].version",
+        ),
+        (
+            invalid(|document| {
+                document["budgets"][0]["version"] = json!(1.5);
+            }),
+            "budgets[0].version",
+        ),
+        (
+            invalid(|document| {
+                document["subscriptions"][0]["version"] = Value::Null;
+            }),
+            "subscriptions[0].version",
         ),
     ];
 

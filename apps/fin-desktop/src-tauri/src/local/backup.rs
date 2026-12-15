@@ -32,6 +32,7 @@ use base64::Engine as _;
 use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
 use ring::pbkdf2;
 use ring::rand::{SecureRandom, SystemRandom};
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{json, Map, Value};
 
@@ -39,8 +40,8 @@ use super::bootstrap::{clear_mirror, order_categories};
 use super::profile::profile_in;
 use super::write::write_in;
 use super::{
-    canonical_uuid, ensure_sync_state, now_iso, Entity, LocalStore, MutationOp, Profile,
-    ProfileMode, Result, StoreError, LIST_LIMIT,
+    canonical_uuid, ensure_sync_state, list_active_page_in, now_iso, Entity, LocalStore,
+    MutationOp, Profile, ProfileMode, Result, StoreError, LIST_LIMIT,
 };
 
 /// The largest backup document the importer accepts.
@@ -270,13 +271,19 @@ impl LocalStore {
 
     /// Exports the active ledger, encrypting it as the portable v2 envelope
     /// when `passphrase` is present and not empty.
+    ///
+    /// The profile and every entity page are read inside one SQLite read
+    /// transaction, so a concurrent write cannot leave the document with
+    /// dangling references or rows from two different snapshots.
     pub fn export_backup_with_passphrase(
         &self,
         app_version: &str,
         passphrase: Option<&str>,
     ) -> Result<BackupExport> {
-        let profile = self.local_profile()?;
-        let exported_at = now_iso(self.connection())?;
+        self.local_profile()?;
+        let transaction = self.connection().unchecked_transaction()?;
+        let profile = local_profile_in(&transaction)?;
+        let exported_at = now_iso(&transaction)?;
         let mut document = Map::new();
         document.insert("app".to_string(), json!(BACKUP_APP));
         document.insert("kind".to_string(), json!(BACKUP_KIND));
@@ -291,13 +298,14 @@ impl LocalStore {
             }),
         );
         for (key, entity) in BACKUP_ARRAYS {
-            let rows = self.active_rows(entity)?;
+            let rows = active_rows_in(&transaction, entity)?;
             let mut projected = Vec::with_capacity(rows.len());
             for row in &rows {
                 projected.push(export_row(entity, row, &exported_at)?);
             }
             document.insert(key.to_string(), Value::Array(projected));
         }
+        transaction.commit()?;
         let plaintext_document = Value::Object(document);
         let encoded_plaintext =
             serde_json::to_string_pretty(&plaintext_document).map_err(|error| {
@@ -364,13 +372,11 @@ impl LocalStore {
         contents: &str,
         passphrase: Option<&str>,
     ) -> Result<RestoreReport> {
+        self.local_profile()?;
         let document = parse_backup(contents, passphrase)?;
         let counts = document.counts;
         let transaction = self.connection_mut().transaction()?;
-        let profile = profile_in(&transaction)?.ok_or(StoreError::NoProfile)?;
-        if profile.mode != ProfileMode::Local {
-            return Err(StoreError::NotLocalProfile);
-        }
+        let profile = local_profile_in(&transaction)?;
 
         clear_mirror(&transaction)?;
         transaction.execute_batch("DELETE FROM outbox_mutations; DELETE FROM conflicts;")?;
@@ -434,27 +440,38 @@ impl LocalStore {
 
     /// The local profile, or the typed refusal a server profile gets.
     fn local_profile(&self) -> Result<Profile> {
-        let profile = self.profile()?.ok_or(StoreError::NoProfile)?;
-        if profile.mode != ProfileMode::Local {
-            return Err(StoreError::NotLocalProfile);
-        }
-        Ok(profile)
+        local_profile_from(self.profile()?)
     }
+}
 
-    /// Every active row of one entity, read page by page so a ledger larger
-    /// than one page is exported completely.
-    fn active_rows(&self, entity: Entity) -> Result<Vec<Value>> {
-        let mut rows = Vec::new();
-        let mut offset = 0_u32;
-        loop {
-            let page = self.list_active_page(entity, offset, LIST_LIMIT)?;
-            let length = page.len() as u32;
-            rows.extend(page);
-            if length < LIST_LIMIT {
-                return Ok(rows);
-            }
-            offset += length;
+/// The local profile read through an explicit connection, so a transaction
+/// reads the same profile row every other query sees.
+fn local_profile_in(conn: &Connection) -> Result<Profile> {
+    local_profile_from(profile_in(conn)?)
+}
+
+fn local_profile_from(profile: Option<Profile>) -> Result<Profile> {
+    let profile = profile.ok_or(StoreError::NoProfile)?;
+    if profile.mode != ProfileMode::Local {
+        return Err(StoreError::NotLocalProfile);
+    }
+    Ok(profile)
+}
+
+/// Every active row of one entity, read page by page inside the caller's
+/// read transaction so a ledger larger than one page is exported completely
+/// from a single snapshot.
+fn active_rows_in(conn: &Connection, entity: Entity) -> Result<Vec<Value>> {
+    let mut rows = Vec::new();
+    let mut offset = 0_u32;
+    loop {
+        let page = list_active_page_in(conn, entity, offset, LIST_LIMIT)?;
+        let length = page.len() as u32;
+        rows.extend(page);
+        if length < LIST_LIMIT {
+            return Ok(rows);
         }
+        offset += length;
     }
 }
 
@@ -763,6 +780,15 @@ impl<'a> Row<'a> {
         }
     }
 
+    /// A display name must be a non-blank string, matching Android's parser.
+    fn name(&self, key: &str) -> Result<String> {
+        let value = self.string(key)?;
+        if value.trim().is_empty() {
+            return Err(self.fail(key, "must not be empty"));
+        }
+        Ok(value)
+    }
+
     fn optional_string(&self, key: &str) -> Result<Option<String>> {
         match self.map.get(key) {
             None | Some(Value::Null) => Ok(None),
@@ -887,12 +913,14 @@ impl<'a> Row<'a> {
         }
     }
 
-    /// Version 0 is a Room row; the file always accepts at least 1.
-    fn check_version(&self) -> Result<()> {
-        match self.optional_integer("version")? {
-            Some(version) if version < 0 => Err(self.fail("version", "must not be negative")),
-            _ => Ok(()),
+    /// The row version: required and never negative. Version 0 is a Room row
+    /// and the shared file contract carries at least 1, matching Android.
+    fn version(&self) -> Result<i64> {
+        let version = self.integer("version")?;
+        if version < 0 {
+            return Err(self.fail("version", "must not be negative"));
         }
+        Ok(version.max(1))
     }
 }
 
@@ -939,9 +967,13 @@ fn validate_array(
     let mut payloads = Vec::with_capacity(rows.len());
     for (index, value) in rows.iter().enumerate() {
         let row = row_at(key, index, value)?;
-        row.check_version()?;
+        let version = row.version()?;
         row.reject_tombstone()?;
-        payloads.push(validate(&row)?);
+        let mut payload = validate(&row)?;
+        if let Value::Object(map) = &mut payload {
+            map.insert("version".to_string(), Value::from(version));
+        }
+        payloads.push(payload);
     }
     Ok(payloads)
 }
@@ -964,7 +996,7 @@ fn validate_optional_array(
 fn account_row(row: &Row<'_>) -> Result<Value> {
     Ok(json!({
         "id": row.id,
-        "name": row.string("name")?,
+        "name": row.name("name")?,
         "type": row.enumerate("type", &ACCOUNT_TYPES)?,
         "currency": row.currency("currency")?,
         "institution": row.optional_string("institution")?,
@@ -979,7 +1011,7 @@ fn category_row(row: &Row<'_>) -> Result<Value> {
     Ok(json!({
         "id": row.id,
         "parent_id": row.optional_uuid("parent_id")?,
-        "name": row.string("name")?,
+        "name": row.name("name")?,
         "kind": row.enumerate("kind", &CATEGORY_KINDS)?,
         "color": row.optional_string("color")?,
         "created_at": row.timestamp("created_at")?,
@@ -1017,7 +1049,7 @@ fn subscription_row(row: &Row<'_>) -> Result<Value> {
     }
     Ok(json!({
         "id": row.id,
-        "merchant": row.string("merchant")?,
+        "merchant": row.name("merchant")?,
         "amount_minor": row.integer("amount_minor")?,
         "currency": row.currency("currency")?,
         "cadence": row.enumerate("cadence", &CADENCES)?,
@@ -1047,7 +1079,7 @@ fn goal_row(row: &Row<'_>) -> Result<Value> {
     positive(row, "target_minor")?;
     Ok(json!({
         "id": row.id,
-        "name": row.string("name")?,
+        "name": row.name("name")?,
         "target_minor": row.integer("target_minor")?,
         "currency": row.currency("currency")?,
         "target_date": row.date("target_date")?,
