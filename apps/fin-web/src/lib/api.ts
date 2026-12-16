@@ -9,6 +9,7 @@
 
 import type {
   AccountBalance,
+  AnomalyList,
   AIAskInput,
   AIAskResponse,
   AICategorizeInput,
@@ -559,6 +560,10 @@ export const api = {
 
   deleteFxRate(id: string): Promise<void> {
     return request<void>(`/v1/fx-rates/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  anomalies(explain = false): Promise<AnomalyList> {
+    return request<AnomalyList>(`/v1/anomalies${explain ? "?explain=true" : ""}`);
   },
 
   monthlyReport(month: string, currency?: string): Promise<MonthlyReport> {

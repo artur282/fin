@@ -6,23 +6,22 @@ import re
 
 _WHITESPACE = re.compile(r"\s+")
 _PAYMENT_PREFIXES = (
-    "merpago*",
-    "merpago ",
-    "card payment*",
-    "card payment ",
-    "pos ",
-    "compra ",
-    "purchase ",
-    "payment to ",
-    "payment ",
-    "visa ",
-    "mastercard ",
-    "debit ",
-    "sepa ",
-    "transfer ",
-    "transferencia ",
-    "paypal*",
-    "paypal ",
+    "mercado pago",
+    "card payment",
+    "transferencia",
+    "merpago",
+    "paypal",
+    "purchase",
+    "payment to",
+    "transfer",
+    "mastercard",
+    "compra",
+    "payment",
+    "visa",
+    "debit",
+    "sepa",
+    "pos",
+    "dd",
 )
 _EDGE_PUNCTUATION = " -*.,;:_#"
 
@@ -37,17 +36,18 @@ def _strip_prefixes(value: str) -> str:
     while changed:
         changed = False
         lowered = current.casefold()
-        if "*" in current:
-            head, tail = current.split("*", 1)
-            if tail.strip() and " " not in head.strip() and len(head.strip()) <= 24:
-                current = tail.strip()
-                changed = True
-                continue
         for prefix in _PAYMENT_PREFIXES:
-            if lowered.startswith(prefix):
-                current = current[len(prefix) :]
-                changed = True
-                break
+            if not lowered.startswith(prefix):
+                continue
+            rest = current[len(prefix) :]
+            if rest[:1] not in ("*", " ", "-", ":"):
+                continue
+            candidate = rest.lstrip(" *-:").strip()
+            if not candidate or candidate.casefold() == lowered:
+                continue
+            current = candidate
+            changed = True
+            break
     return current.strip(_EDGE_PUNCTUATION)
 
 

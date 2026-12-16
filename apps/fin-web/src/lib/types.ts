@@ -548,7 +548,7 @@ export interface AIOCRResponse {
   duplicate_transactions?: Transaction[];
 }
 
-export type AICategorizeSource = "history" | "ai" | "none";
+export type AICategorizeSource = "rule" | "history" | "ai" | "none";
 
 export interface AICategorizeInput {
   transaction_id: string;
@@ -634,3 +634,28 @@ export interface LocalEncryptedBackupDocument {
 
 /** A backup file exported by either client: plaintext v1 or encrypted v2. */
 export type LocalBackupFile = LocalBackupDocument | LocalEncryptedBackupDocument;
+
+
+// --- insights -------------------------------------------------------------
+
+export type AnomalyType = "duplicate" | "unusual_amount" | "subscription_price_change";
+
+export interface Anomaly {
+  id: string;
+  type: AnomalyType;
+  severity: "info" | "warning";
+  title: string;
+  detail: string;
+  transaction_ids: string[];
+  subscription_id: string | null;
+  amount_minor: number | null;
+  currency: string | null;
+  date: string | null;
+}
+
+export interface AnomalyList {
+  anomalies: Anomaly[];
+  summary: string;
+  ai_summary: string | null;
+  generated_at: string;
+}

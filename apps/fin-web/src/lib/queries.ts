@@ -25,9 +25,17 @@ export const queryKeys = {
   forecastMonths: (months: number, currency?: string) =>
     ["forecast", months, currency ?? ""] as const,
   imports: ["imports"] as const,
+  anomalies: ["anomalies"] as const,
   aiStatus: ["ai", "status"] as const,
   aiProviders: ["ai", "providers"] as const,
 };
+
+export function useAnomalies(explain = false) {
+  return useQuery({
+    queryKey: [...queryKeys.anomalies, explain ? "explained" : "plain"] as const,
+    queryFn: () => api.anomalies(explain),
+  });
+}
 
 export function useAccounts() {
   return useQuery({ queryKey: queryKeys.accounts, queryFn: api.accounts });

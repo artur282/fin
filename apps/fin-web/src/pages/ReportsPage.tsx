@@ -14,7 +14,7 @@ import { describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { describeAppliedRate } from "../lib/fx";
 import { DEFAULT_CURRENCY, formatMinor, isValidCurrencyCode, normalizeCurrency } from "../lib/money";
-import { useMonthlyReport } from "../lib/queries";
+import { useAnomalies, useMonthlyReport } from "../lib/queries";
 import { currentMonthIso, monthLabel } from "../lib/reports";
 import type { BudgetAlert, BudgetStatus, MonthlyReport } from "../lib/types";
 
@@ -109,8 +109,10 @@ export function ReportsPage() {
     ? normalizedCurrency
     : baseCurrency;
   const reportQuery = useMonthlyReport(month, activeCurrency);
+  const anomaliesQuery = useAnomalies();
   const report = reportQuery.data;
   const errorInfo = reportQuery.error ? describeError(reportQuery.error) : null;
+  const anomalies = anomaliesQuery.data?.anomalies ?? [];
 
   return (
     <>
@@ -146,6 +148,36 @@ export function ReportsPage() {
           <ErrorBanner message={errorInfo.message} requestId={errorInfo.requestId} />
         </div>
       ) : null}
+
+      <div className="mb-4">
+        <Card
+          title="Anomalies"
+          description={
+            anomaliesQuery.data?.summary ??
+            "Possible duplicates, unusual expenses and subscription price changes."
+          }
+        >
+          {anomaliesQuery.isPending ? (
+            <Spinner label="Checking anomalies" />
+          ) : anomalies.length === 0 ? (
+            <p className="text-sm text-slate-600">No anomalies detected.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {anomalies.map((anomaly) => (
+                <li key={anomaly.id} className="py-2">
+                  <div className="flex items-center gap-2">
+                    <Badge tone="warning">{anomaly.title}</Badge>
+                    {anomaly.date ? (
+                      <span className="text-xs text-slate-500">{anomaly.date}</span>
+                    ) : null}
+                  </div>
+                  <p className="mt-1 text-sm text-slate-700">{anomaly.detail}</p>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       {reportQuery.isPending ? <Spinner label="Loading report" /> : null}
 

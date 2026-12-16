@@ -19,6 +19,7 @@ from fin_api.ratelimit import RateLimiter
 from fin_api.routes import (
     accounts,
     ai,
+    anomalies,
     auth,
     budgets,
     categories,
@@ -94,6 +95,7 @@ def create_app(
     app.include_router(reports.router, prefix="/v1")
     app.include_router(imports.router, prefix="/v1")
     app.include_router(ai.router, prefix="/v1")
+    app.include_router(anomalies.router, prefix="/v1")
     return app
 
 

@@ -788,6 +788,29 @@ class AICategoryRuleOut(BaseModel):
     updated_at: datetime
 
 
+AnomalyType = Literal["duplicate", "unusual_amount", "subscription_price_change"]
+
+
+class AnomalyOut(BaseModel):
+    id: str
+    type: AnomalyType
+    severity: Literal["info", "warning"]
+    title: str
+    detail: str
+    transaction_ids: list[UUID] = Field(default_factory=list)
+    subscription_id: UUID | None = None
+    amount_minor: int | None = None
+    currency: str | None = None
+    date: DateOnly | None = None
+
+
+class AnomalyList(BaseModel):
+    anomalies: list[AnomalyOut]
+    summary: str
+    ai_summary: str | None = None
+    generated_at: datetime
+
+
 class AIProviderTestOut(BaseModel):
     provider: str
     ok: bool

@@ -7,11 +7,13 @@ import type { MonthlyReport } from "../lib/types";
 
 const mocks = vi.hoisted(() => ({
   monthlyReport: vi.fn(),
+  anomalies: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
   api: {
     monthlyReport: mocks.monthlyReport,
+    anomalies: mocks.anomalies,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -94,6 +96,12 @@ describe("ReportsPage", () => {
 
   beforeEach(() => {
     mocks.monthlyReport.mockResolvedValue(report);
+    mocks.anomalies.mockResolvedValue({
+      anomalies: [],
+      summary: "No anomalies detected.",
+      ai_summary: null,
+      generated_at: "2026-01-15T00:00:00Z",
+    });
   });
 
   it("renders the real monthly report from the mocked API", async () => {
