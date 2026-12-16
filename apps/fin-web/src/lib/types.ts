@@ -524,6 +524,7 @@ export interface AIAskResponse {
   model: string;
   usage: AIUsage;
   context_summary: string;
+  tools_used?: string[];
 }
 
 export interface AIOCRInput {

@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime
-from typing import Any
+from datetime import UTC, date, datetime
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
@@ -17,7 +17,7 @@ from py_core.ai.provider import Provider
 from py_core.ai.types import ChatRequest, ChatResponse, Message, Role, Usage
 from py_core.config import ProviderConfig, ProviderType, builtin_providers
 from py_core.errors import AppError, ErrorCode
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -47,7 +47,7 @@ from fin_api.services.ai_usage import enforce_cost_caps, record_usage
 from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
 from fin_api.services.normalization import normalize_counterparty
-from fin_api.services.periods import utc_today
+from fin_api.services.periods import parse_month, utc_today
 from fin_api.services.reports import forecast, monthly_report
 
 _ANSWER_SCHEMA: dict[str, Any] = {
@@ -79,12 +79,15 @@ _CATEGORIZE_SCHEMA: dict[str, Any] = {
     },
 }
 
-_ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided.
-Never invent transactions, amounts, categories or dates. Answer in the same language as
-the question. Cite every factual claim with transaction_ids from the provided transactions
-and/or aggregate_ids from the provided aggregates. If the data does not answer the question,
-set insufficient_data to true and explain what is missing. Do not give tax, legal or
-investment advice. Return JSON only."""
+_ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided and the
+results of read-only tools. Never invent transactions, amounts, categories or dates. Answer
+in the same language as the question. Cite every factual claim with transaction_ids from
+provided or tool-returned transactions and/or aggregate_ids from the provided aggregates or
+tool results. You may request read-only tools by returning tool_calls with a name and
+arguments object; available tools are recent_transactions, category_totals, budget_status,
+list_subscriptions and forecast. If the data does not answer the question, set
+insufficient_data to true and explain what is missing. Do not give tax, legal or investment
+advice. Return JSON only."""
 
 _CATEGORIZE_SYSTEM = """You suggest one expense category for a transaction. Choose only from the
 provided categories. Return JSON only. If none fits, return category_id null and confidence 0."""
@@ -449,6 +452,342 @@ async def probe_provider(
     return True, f"{row.model} responded"
 
 
+_ASK_TOOL_NAMES = (
+    "recent_transactions",
+    "category_totals",
+    "budget_status",
+    "list_subscriptions",
+    "forecast",
+)
+_ASK_TOOL_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["answer", "insufficient_data", "citations", "tool_calls"],
+    "properties": {
+        "answer": {"type": "string", "maxLength": 4000},
+        "insufficient_data": {"type": "boolean"},
+        "citations": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["transaction_ids", "aggregate_ids"],
+            "properties": {
+                "transaction_ids": {"type": "array", "items": {"type": "string"}},
+                "aggregate_ids": {"type": "array", "items": {"type": "string"}},
+            },
+        },
+        "tool_calls": {
+            "type": "array",
+            "maxItems": 2,
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["name", "arguments"],
+                "properties": {
+                    "name": {"type": "string", "enum": list(_ASK_TOOL_NAMES)},
+                    "arguments": {"type": "object"},
+                },
+            },
+        },
+    },
+}
+
+
+class _ToolCall(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: Literal[
+        "recent_transactions",
+        "category_totals",
+        "budget_status",
+        "list_subscriptions",
+        "forecast",
+    ]
+    arguments: dict[str, Any] = Field(default_factory=dict)
+
+
+class _AskStepPayload(BaseModel):
+    answer: str = ""
+    insufficient_data: bool = False
+    citations: _AnswerCitations = Field(default_factory=_AnswerCitations)
+    tool_calls: list[_ToolCall] = Field(default_factory=list)
+
+
+class _RecentTransactionsArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    from_date: date | None = Field(default=None, alias="from")
+    to: date | None = None
+    category_id: UUID | None = None
+    counterparty: str | None = Field(default=None, max_length=160)
+    limit: int = Field(default=10, ge=1, le=20)
+
+
+class _MonthArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    month: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
+
+
+class _ForecastArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    months: int = Field(default=6, ge=3, le=12)
+
+
+class _SubscriptionsArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["detected", "confirmed", "ignored", "cancelled"] | None = None
+
+
+def parse_tool_step(text: str) -> _AskStepPayload:
+    try:
+        return _AskStepPayload.model_validate_json(text)
+    except ValidationError:
+        start = text.find("{")
+        end = text.rfind("}")
+        if start == -1 or end <= start:
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            ) from None
+        try:
+            return _AskStepPayload.model_validate_json(text[start : end + 1])
+        except ValidationError as exc:
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            ) from exc
+
+
+def _month_value(value: str | None) -> date:
+    return parse_month(value) if value is not None else utc_today().replace(day=1)
+
+
+async def _tool_recent_transactions(
+    session: AsyncSession,
+    user: User,
+    arguments: dict[str, Any],
+    tool_transactions: dict[str, Transaction],
+) -> dict[str, Any]:
+    args = _RecentTransactionsArgs.model_validate(arguments)
+    statement = select(Transaction).where(
+        Transaction.user_id == user.id,
+        Transaction.deleted_at.is_(None),
+    )
+    if args.from_date is not None:
+        statement = statement.where(Transaction.date >= args.from_date)
+    if args.to is not None:
+        statement = statement.where(Transaction.date <= args.to)
+    if args.category_id is not None:
+        statement = statement.where(Transaction.category_id == args.category_id)
+    if args.counterparty:
+        statement = statement.where(Transaction.counterparty.ilike(f"%{args.counterparty}%"))
+    rows = list(
+        await session.scalars(
+            statement.order_by(Transaction.date.desc(), Transaction.id.desc()).limit(args.limit)
+        )
+    )
+    for row in rows:
+        tool_transactions[str(row.id)] = row
+    return {
+        "transactions": [
+            {
+                "transaction_id": str(row.id),
+                "date": row.date.isoformat(),
+                "amount_minor": row.amount_minor,
+                "currency": row.currency,
+                "counterparty": row.counterparty,
+                "description": row.description,
+                "category_id": str(row.category_id) if row.category_id else None,
+            }
+            for row in rows
+        ]
+    }
+
+
+async def _tool_category_totals(
+    session: AsyncSession,
+    user: User,
+    arguments: dict[str, Any],
+    tool_aggregates: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    args = _MonthArgs.model_validate(arguments)
+    month = _month_value(args.month)
+    month_key = month.strftime("%Y-%m")
+    report = await monthly_report(session, user.id, month, user.base_currency)
+    for key, label, amount in (
+        ("income", f"Income for {month_key}", report.income_minor),
+        ("expenses", f"Expenses for {month_key}", report.expenses_minor),
+        ("net", f"Net for {month_key}", report.net_minor),
+    ):
+        aggregate_id = f"tool.category_totals.{month_key}.{key}"
+        tool_aggregates[aggregate_id] = {
+            "label": label,
+            "amount_minor": amount,
+            "currency": report.currency,
+        }
+    categories: list[dict[str, Any]] = []
+    for item in report.top_categories:
+        key = str(item.category_id) if item.category_id else item.name
+        aggregate_id = f"tool.category_totals.{month_key}.{key}"
+        tool_aggregates[aggregate_id] = {
+            "label": f"{item.name} spending for {month_key}",
+            "amount_minor": item.amount_minor,
+            "currency": report.currency,
+        }
+        categories.append(
+            {
+                "aggregate_id": aggregate_id,
+                "category_id": str(item.category_id) if item.category_id else None,
+                "name": item.name,
+                "amount_minor": item.amount_minor,
+            }
+        )
+    return {
+        "month": month_key,
+        "currency": report.currency,
+        "income_aggregate_id": f"tool.category_totals.{month_key}.income",
+        "expenses_aggregate_id": f"tool.category_totals.{month_key}.expenses",
+        "net_aggregate_id": f"tool.category_totals.{month_key}.net",
+        "income_minor": report.income_minor,
+        "expenses_minor": report.expenses_minor,
+        "net_minor": report.net_minor,
+        "top_categories": categories,
+    }
+
+
+async def _tool_budget_status(
+    session: AsyncSession,
+    user: User,
+    arguments: dict[str, Any],
+    tool_aggregates: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    args = _MonthArgs.model_validate(arguments)
+    month = _month_value(args.month)
+    month_key = month.strftime("%Y-%m")
+    statuses = await budget_status(session, user.id, month)
+    rows: list[dict[str, Any]] = []
+    for item in statuses:
+        spent_id = f"tool.budget.{item.budget_id}.{month_key}.spent"
+        amount_id = f"tool.budget.{item.budget_id}.{month_key}.amount"
+        budget_name = item.category_name or "all expenses"
+        tool_aggregates[spent_id] = {
+            "label": f"Spent in budget {budget_name} ({month_key})",
+            "amount_minor": item.spent_minor,
+            "currency": item.currency,
+        }
+        tool_aggregates[amount_id] = {
+            "label": f"Limit of budget {budget_name} ({month_key})",
+            "amount_minor": item.amount_minor,
+            "currency": item.currency,
+        }
+        rows.append(
+            {
+                "budget_id": str(item.budget_id),
+                "category_name": item.category_name,
+                "currency": item.currency,
+                "amount_minor": item.amount_minor,
+                "spent_minor": item.spent_minor,
+                "remaining_minor": item.remaining_minor,
+                "percent": item.percent,
+                "alert": item.alert,
+                "spent_aggregate_id": spent_id,
+                "amount_aggregate_id": amount_id,
+            }
+        )
+    return {"month": month_key, "budgets": rows}
+
+
+async def _tool_list_subscriptions(
+    session: AsyncSession,
+    user: User,
+    arguments: dict[str, Any],
+) -> dict[str, Any]:
+    args = _SubscriptionsArgs.model_validate(arguments)
+    statement = select(Subscription).where(
+        Subscription.user_id == user.id,
+        Subscription.deleted_at.is_(None),
+    )
+    if args.status is not None:
+        statement = statement.where(Subscription.status == args.status)
+    else:
+        statement = statement.where(Subscription.status.in_(("detected", "confirmed")))
+    rows = list(
+        await session.scalars(
+            statement.order_by(Subscription.next_renewal.asc(), Subscription.id.asc())
+        )
+    )
+    return {
+        "subscriptions": [
+            {
+                "subscription_id": str(row.id),
+                "merchant": row.merchant,
+                "amount_minor": row.amount_minor,
+                "currency": row.currency,
+                "cadence": row.cadence,
+                "next_renewal": row.next_renewal.isoformat(),
+                "status": row.status,
+            }
+            for row in rows
+        ]
+    }
+
+
+async def _tool_forecast(
+    session: AsyncSession,
+    user: User,
+    arguments: dict[str, Any],
+    tool_aggregates: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    args = _ForecastArgs.model_validate(arguments)
+    data = await forecast(session, user.id, args.months, user.base_currency)
+    months: list[dict[str, Any]] = []
+    for item in data.months:
+        net_id = f"tool.forecast.{item.month}.net"
+        tool_aggregates[net_id] = {
+            "label": f"Forecast net for {item.month}",
+            "amount_minor": item.expected_net_minor,
+            "currency": data.currency,
+        }
+        months.append(
+            {
+                "month": item.month,
+                "expected_income_minor": item.expected_income_minor,
+                "expected_expenses_minor": item.expected_expenses_minor,
+                "expected_net_minor": item.expected_net_minor,
+                "lower_minor": item.lower_minor,
+                "upper_minor": item.upper_minor,
+                "net_aggregate_id": net_id,
+            }
+        )
+    return {"currency": data.currency, "months": months}
+
+
+async def _execute_tool(
+    session: AsyncSession,
+    user: User,
+    call: _ToolCall,
+    tool_transactions: dict[str, Transaction],
+    tool_aggregates: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    try:
+        if call.name == "recent_transactions":
+            return await _tool_recent_transactions(session, user, call.arguments, tool_transactions)
+        if call.name == "category_totals":
+            return await _tool_category_totals(session, user, call.arguments, tool_aggregates)
+        if call.name == "budget_status":
+            return await _tool_budget_status(session, user, call.arguments, tool_aggregates)
+        if call.name == "list_subscriptions":
+            return await _tool_list_subscriptions(session, user, call.arguments)
+        return await _tool_forecast(session, user, call.arguments, tool_aggregates)
+    except ValidationError as exc:
+        details = [{"loc": list(error["loc"]), "msg": error["msg"]} for error in exc.errors()[:3]]
+        return {"error": "invalid tool arguments", "details": details}
+    except AppError as exc:
+        return {"error": exc.message}
+
+
 async def ask(
     session: AsyncSession,
     settings: Settings,
@@ -472,16 +811,19 @@ async def ask(
     ]
     request_model = model or row.model
     pricing = _model_pricing(settings, row.provider, request_model)
-    await enforce_cost_caps(
-        session,
-        settings,
-        user_id=user.id,
-        provider=row.provider,
-        pricing=pricing,
-        messages=messages,
-        max_tokens=900,
-    )
+    tools_used: list[str] = []
+    tool_transactions: dict[str, Transaction] = {}
+    tool_aggregates: dict[str, dict[str, Any]] = {}
     if row.provider == "mock":
+        await enforce_cost_caps(
+            session,
+            settings,
+            user_id=user.id,
+            provider=row.provider,
+            pricing=pricing,
+            messages=messages,
+            max_tokens=900,
+        )
         payload = _AnswerPayload(
             answer=f"(mock) {question}",
             citations=_AnswerCitations(
@@ -500,49 +842,125 @@ async def ask(
             ),
             finish_reason="stop",
         )
-    else:
-        chat = await _call_provider(
-            settings,
-            row,
-            messages,
-            model=model,
-            response_schema=_ANSWER_SCHEMA,
-            max_tokens=900,
+        total_usage = chat.usage
+        cost_micros = estimate_cost_micros(pricing, chat.usage)
+        final_step = _AskStepPayload(
+            answer=payload.answer,
+            insufficient_data=payload.insufficient_data,
+            citations=payload.citations,
+            tool_calls=[],
         )
+    else:
+        total_in = 0
+        total_out = 0
+        total_tokens = 0
+        cost_micros = 0
+        final_step = _AskStepPayload()
+        chat = None
+        max_tool_rounds = 2
+        for round_index in range(max_tool_rounds + 1):
+            await enforce_cost_caps(
+                session,
+                settings,
+                user_id=user.id,
+                provider=row.provider,
+                pricing=pricing,
+                messages=messages,
+                max_tokens=900,
+            )
+            chat = await _call_provider(
+                settings,
+                row,
+                messages,
+                model=model,
+                response_schema=_ASK_TOOL_SCHEMA,
+                max_tokens=900,
+            )
+            total_in += chat.usage.input_tokens
+            total_out += chat.usage.output_tokens
+            total_tokens += chat.usage.total_tokens
+            cost_micros += estimate_cost_micros(pricing, chat.usage)
+            step = parse_tool_step(chat.text)
+            if step.tool_calls and round_index < max_tool_rounds:
+                results = []
+                for call in step.tool_calls:
+                    tools_used.append(call.name)
+                    result = await _execute_tool(
+                        session,
+                        user,
+                        call,
+                        tool_transactions,
+                        tool_aggregates,
+                    )
+                    results.append(
+                        {"name": call.name, "arguments": call.arguments, "result": result}
+                    )
+                messages.append(Message(role=Role.ASSISTANT, content=chat.text))
+                messages.append(
+                    Message(
+                        role=Role.USER,
+                        content=json.dumps({"tool_results": results}, default=str),
+                    )
+                )
+                continue
+            final_step = _AskStepPayload(
+                answer=step.answer,
+                insufficient_data=step.insufficient_data,
+                citations=step.citations,
+                tool_calls=[],
+            )
+            break
+        total_usage = Usage(
+            input_tokens=total_in,
+            output_tokens=total_out,
+            total_tokens=total_tokens,
+        )
+        if chat is None or final_step.answer.strip() == "":
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            )
 
-    cost_micros = estimate_cost_micros(pricing, chat.usage)
     record_usage(
         session,
         user_id=user.id,
         row=row,
         kind="ask",
-        usage=chat.usage,
+        usage=total_usage,
         cost_micros=cost_micros,
     )
-    parsed = parse_answer(chat.text)
     valid_transactions = {str(item.id): item for item in recent}
+    valid_transactions.update(tool_transactions)
+    valid_aggregates = {**aggregates, **tool_aggregates}
     cited_transactions = list(
         dict.fromkeys(
             transaction_id
-            for transaction_id in parsed.citations.transaction_ids
+            for transaction_id in final_step.citations.transaction_ids
             if transaction_id in valid_transactions
         )
     )
     cited_aggregates = list(
         dict.fromkeys(
             aggregate_id
-            for aggregate_id in parsed.citations.aggregate_ids
-            if aggregate_id in aggregates
+            for aggregate_id in final_step.citations.aggregate_ids
+            if aggregate_id in valid_aggregates
         )
     )
-    insufficient = parsed.insufficient_data
-    answer = parsed.answer
+    insufficient = final_step.insufficient_data
+    answer = final_step.answer
     if not insufficient and not cited_transactions and not cited_aggregates:
         insufficient = True
         answer = "I don't have enough data in your records to answer that."
 
     row.last_used_at = datetime.now(UTC)
     row.last_error = None
+    context_summary = (
+        f"{len(context['accounts'])} accounts, month {context['month']['month']}, "
+        f"{len(context['budgets'])} budgets, {len(context['subscriptions'])} subscriptions, "
+        f"{len(context['transactions'])} recent transactions."
+    )
+    if tools_used:
+        context_summary += f" Tools: {', '.join(dict.fromkeys(tools_used))}."
     return AIAskResponse(
         answer=answer,
         insufficient_data=insufficient,
@@ -554,14 +972,11 @@ async def ask(
             TransactionOut.model_validate(transaction_payload(valid_transactions[item]))
             for item in cited_transactions
         ],
-        provider=chat.provider,
-        model=chat.model,
-        usage=AIUsageOut(**chat.usage.model_dump(), estimated_cost_micros=cost_micros),
-        context_summary=(
-            f"{len(context['accounts'])} accounts, month {context['month']['month']}, "
-            f"{len(context['budgets'])} budgets, {len(context['subscriptions'])} subscriptions, "
-            f"{len(context['transactions'])} recent transactions."
-        ),
+        provider=chat.provider if chat is not None else row.provider,
+        model=chat.model if chat is not None else row.model,
+        usage=AIUsageOut(**total_usage.model_dump(), estimated_cost_micros=cost_micros),
+        context_summary=context_summary,
+        tools_used=tools_used,
     )
 
 

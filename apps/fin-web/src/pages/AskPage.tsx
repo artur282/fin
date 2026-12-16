@@ -60,6 +60,9 @@ function AnswerCard({ answer }: { answer: AIAskResponse }) {
             {providerLabel(answer.provider)} · {answer.model}
           </span>
           {usage ? <span>· {usage}</span> : null}
+          {answer.tools_used && answer.tools_used.length > 0 ? (
+            <span>· Tools: {answer.tools_used.join(", ")}</span>
+          ) : null}
         </p>
 
         <p className="whitespace-pre-wrap text-sm leading-6 text-slate-900">

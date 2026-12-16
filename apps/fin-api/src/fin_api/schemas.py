@@ -729,6 +729,7 @@ class AIAskResponse(BaseModel):
     model: str
     usage: AIUsageOut
     context_summary: str
+    tools_used: list[str] = Field(default_factory=list)
 
 
 class AIOCRRequest(APIModel):
