@@ -18,11 +18,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fin_api.config import Settings
 from fin_api.db import get_session
 from fin_api.deps import Principal, get_app_settings, get_principal
-from fin_api.models import Account, Import, Transaction
+from fin_api.models import Account, Import, Transaction, User
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
     ImportCommitResponse,
     ImportMapping,
+    ImportMappingInferRequest,
+    ImportMappingInferResponse,
     ImportOut,
     ImportPreviewPdfRequest,
     ImportPreviewRequest,
@@ -30,8 +32,10 @@ from fin_api.schemas import (
     ImportRow,
 )
 from fin_api.services.csv_import import MAX_CONTENT_BYTES, ParsedRow, parse_csv
+from fin_api.services.import_mapping import infer_mapping, parse_csv_rows
 from fin_api.services.ocr import ReceiptPayload, extract_receipt, resolve_vision_provider
 from fin_api.services.pdf_import import (
+    extract_sample_rows,
     extract_text_pdf_csv,
     receipts_to_csv,
     render_pdf_pages,
@@ -182,6 +186,48 @@ async def _store_preview(
         rows_ok=rows_ok,
         rows_error=rows_error,
         duplicates=duplicates,
+    )
+
+
+@router.post("/imports/infer-mapping", response_model=ImportMappingInferResponse)
+async def infer_import_mapping(
+    request: ImportMappingInferRequest,
+    principal: Principal = Depends(get_principal),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> ImportMappingInferResponse:
+    if request.content is not None:
+        rows, delimiter = parse_csv_rows(request.content)
+    else:
+        if not request.filename.lower().endswith(".pdf"):
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "content_base64 is only supported for PDF files",
+            )
+        try:
+            raw = base64.b64decode(request.content_base64 or "", validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise AppError(ErrorCode.INVALID_INPUT, "content_base64 is not valid base64") from exc
+        if len(raw) > MAX_CONTENT_BYTES:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "import is too large",
+                details={"bytes": len(raw), "max_bytes": MAX_CONTENT_BYTES},
+            )
+        rows = extract_sample_rows(raw)
+        delimiter = ","
+    user = await session.get(User, principal.user_id)
+    if user is None:
+        raise AppError(ErrorCode.NOT_FOUND, "user not found")
+    mapping, source, confidence, columns = await infer_mapping(
+        session, settings, user, rows=rows, delimiter=delimiter
+    )
+    await session.commit()
+    return ImportMappingInferResponse(
+        mapping=mapping,
+        source="ai" if source == "ai" else "rules",
+        confidence=confidence,
+        columns=columns,
     )
 
 

@@ -32,6 +32,7 @@ describe("buildImportMapping", () => {
       currency_column: null,
       external_id_column: null,
       date_format: "%d/%m/%Y",
+      normalize_counterparty: false,
     });
   });
 

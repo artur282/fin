@@ -26,6 +26,7 @@ import {
   DEFAULT_IMPORT_MAPPING_FORM,
   fileKind,
   MAX_IMPORT_BYTES,
+  mappingToImportForm,
   readFileAsBase64,
   type ImportMappingForm,
 } from "../lib/imports";
@@ -33,6 +34,7 @@ import { formatMinor } from "../lib/money";
 import { queryKeys, useAccounts, useImports } from "../lib/queries";
 import type {
   ImportCommitResponse,
+  ImportMappingInferInput,
   ImportPdfPreviewInput,
   ImportPreviewInput,
   ImportPreviewResponse,
@@ -84,6 +86,7 @@ export function ImportsPage() {
   const [formError, setFormError] = useState<ErrorInfo | null>(null);
   const [preview, setPreview] = useState<ImportPreviewResponse | null>(null);
   const [commitResult, setCommitResult] = useState<ImportCommitResponse | null>(null);
+  const [inferNotice, setInferNotice] = useState<string | null>(null);
 
   useEffect(() => {
     const selectionIsActive = activeAccounts.some((account) => account.id === accountId);
@@ -105,6 +108,21 @@ export function ImportsPage() {
     },
     onError: (caught) => {
       setPreview(null);
+      setFormError(describeError(caught));
+    },
+  });
+
+  const inferMutation = useMutation({
+    mutationFn: (input: ImportMappingInferInput) => api.inferImportMapping(input),
+    onSuccess: (result) => {
+      setMappingForm(mappingToImportForm(result.mapping));
+      setInferNotice(
+        `Mapping inferred (${result.source}, ${result.confidence}% confidence).`,
+      );
+      setFormError(null);
+    },
+    onError: (caught) => {
+      setInferNotice(null);
       setFormError(describeError(caught));
     },
   });
@@ -131,6 +149,7 @@ export function ImportsPage() {
     setPreview(null);
     setCommitResult(null);
     setFormError(null);
+    setInferNotice(null);
 
     if (!file) {
       setFileInfo(null);
@@ -166,6 +185,31 @@ export function ImportsPage() {
       setFileInfo(null);
       setFormError(describeError(caught));
     }
+  }
+
+  function handleInfer() {
+    setFormError(null);
+    setInferNotice(null);
+    if (!fileInfo) {
+      setFormError({ message: "Choose a CSV or PDF file first.", requestId: null });
+      return;
+    }
+    if (fileInfo.kind === "pdf") {
+      if (fileInfo.base64 === undefined) {
+        setFormError({ message: "Choose a CSV or PDF file first.", requestId: null });
+        return;
+      }
+      inferMutation.mutate({
+        filename: fileInfo.filename,
+        content_base64: fileInfo.base64,
+      });
+      return;
+    }
+    if (fileInfo.content === undefined) {
+      setFormError({ message: "Choose a CSV or PDF file first.", requestId: null });
+      return;
+    }
+    inferMutation.mutate({ filename: fileInfo.filename, content: fileInfo.content });
   }
 
   function handlePreview(event: FormEvent<HTMLFormElement>) {
@@ -288,7 +332,19 @@ export function ImportsPage() {
               </div>
 
               <fieldset className="space-y-3">
-                <legend className="text-sm font-semibold text-slate-900">Mapping</legend>
+                <div className="flex flex-wrap items-center gap-3">
+                  <legend className="text-sm font-semibold text-slate-900">Mapping</legend>
+                  <Button
+                    type="button"
+                    onClick={handleInfer}
+                    disabled={inferMutation.isPending || !fileInfo}
+                  >
+                    {inferMutation.isPending ? "Inferring…" : "Infer mapping"}
+                  </Button>
+                  {inferNotice ? (
+                    <span className="text-xs text-slate-600">{inferNotice}</span>
+                  ) : null}
+                </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <TextField
                     label="Delimiter"
@@ -368,6 +424,20 @@ export function ImportsPage() {
                     }
                   />
                 </div>
+                <label className="flex items-center gap-2 text-sm text-slate-800">
+                  <input
+                    type="checkbox"
+                    className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                    checked={mappingForm.normalizeCounterparty}
+                    onChange={(event) =>
+                      setMappingForm({
+                        ...mappingForm,
+                        normalizeCounterparty: event.target.checked,
+                      })
+                    }
+                  />
+                  Normalize counterparties (for example MERPAGO*TIENDA to Tienda)
+                </label>
               </fieldset>
 
               <div className="space-y-2">

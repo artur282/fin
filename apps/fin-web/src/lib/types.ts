@@ -374,6 +374,20 @@ export interface ImportMappingInput {
   currency_column: string | null;
   external_id_column: string | null;
   date_format: string;
+  normalize_counterparty?: boolean;
+}
+
+export interface ImportMappingInferInput {
+  filename: string;
+  content?: string;
+  content_base64?: string;
+}
+
+export interface ImportMappingInferResponse {
+  mapping: ImportMappingInput;
+  source: "rules" | "ai";
+  confidence: number;
+  columns: string[];
 }
 
 export interface ImportPreviewInput {

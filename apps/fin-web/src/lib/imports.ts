@@ -40,6 +40,7 @@ export interface ImportMappingForm {
   currencyColumn: string;
   externalIdColumn: string;
   dateFormat: string;
+  normalizeCounterparty: boolean;
 }
 
 export const DEFAULT_IMPORT_MAPPING_FORM: ImportMappingForm = {
@@ -51,7 +52,23 @@ export const DEFAULT_IMPORT_MAPPING_FORM: ImportMappingForm = {
   currencyColumn: "",
   externalIdColumn: "",
   dateFormat: "%Y-%m-%d",
+  normalizeCounterparty: false,
 };
+
+/** Turn an inferred API mapping into the editable import form. */
+export function mappingToImportForm(mapping: ImportMappingInput): ImportMappingForm {
+  return {
+    delimiter: mapping.delimiter,
+    dateColumn: mapping.date_column,
+    amountColumn: mapping.amount_column,
+    descriptionColumn: mapping.description_column ?? "",
+    counterpartyColumn: mapping.counterparty_column ?? "",
+    currencyColumn: mapping.currency_column ?? "",
+    externalIdColumn: mapping.external_id_column ?? "",
+    dateFormat: mapping.date_format,
+    normalizeCounterparty: mapping.normalize_counterparty ?? false,
+  };
+}
 
 function optionalColumn(value: string): string | null {
   const trimmed = value.trim();
@@ -89,5 +106,6 @@ export function buildImportMapping(form: ImportMappingForm): ImportMappingInput 
     currency_column: optionalColumn(form.currencyColumn),
     external_id_column: optionalColumn(form.externalIdColumn),
     date_format: dateFormat,
+    normalize_counterparty: form.normalizeCounterparty,
   };
 }

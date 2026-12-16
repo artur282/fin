@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fin_api.config import Settings
 from fin_api.models import AIProvider, AIUsage
 
-UsageKind = Literal["ask", "categorize", "probe", "ocr"]
+UsageKind = Literal["ask", "categorize", "probe", "ocr", "summary", "insight", "import_mapping"]
 
 
 def utc_day_bounds(now: datetime | None = None) -> tuple[datetime, datetime]:

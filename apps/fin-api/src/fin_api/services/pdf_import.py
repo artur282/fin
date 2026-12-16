@@ -201,3 +201,22 @@ def receipts_to_csv(mapping: ImportMapping, receipts: Sequence[ReceiptPayload]) 
             values[mapping.external_id_column] = ""
         writer.writerow([values.get(column, "") for column in columns])
     return buffer.getvalue()
+
+
+def extract_sample_rows(raw: bytes, *, max_rows: int = 6) -> list[list[str]]:
+    """Return up to max_rows from the first text table for mapping inference."""
+
+    try:
+        with pdfplumber.open(io.BytesIO(raw)) as pdf:
+            for page in pdf.pages[:3]:
+                for table in page.extract_tables():
+                    rows = _normalized_rows(table)
+                    if rows:
+                        return rows[:max_rows]
+    except Exception as exc:
+        raise _pdf_read_error(exc) from exc
+    raise AppError(
+        ErrorCode.INVALID_INPUT,
+        "PDF has no extractable table; AI mapping inference needs a text table",
+        details={"reason": "no_table"},
+    )

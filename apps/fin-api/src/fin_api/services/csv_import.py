@@ -19,6 +19,7 @@ from typing import Any
 from py_core.errors import AppError, ErrorCode
 
 from fin_api.schemas import MAX_IMPORT_CONTENT_BYTES, ImportMapping
+from fin_api.services.normalization import clean_counterparty
 
 MAX_CONTENT_BYTES = MAX_IMPORT_CONTENT_BYTES
 MAX_DATA_ROWS = 5000
@@ -204,6 +205,8 @@ def _parse_row(
             )
         if mapping.counterparty_column is not None:
             counterparty = (raw.get(mapping.counterparty_column) or "").strip() or None
+            if counterparty is not None and mapping.normalize_counterparty:
+                counterparty = clean_counterparty(counterparty)
         if mapping.description_column is not None:
             description = (raw.get(mapping.description_column) or "").strip() or None
         if mapping.external_id_column is not None:

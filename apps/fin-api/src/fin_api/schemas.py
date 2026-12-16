@@ -505,6 +505,7 @@ class ImportMapping(APIModel):
     currency_column: str | None = Field(default=None, max_length=80)
     external_id_column: str | None = Field(default=None, max_length=80)
     date_format: str = Field(default="%Y-%m-%d", min_length=1, max_length=40)
+    normalize_counterparty: bool = False
 
     @field_validator("delimiter")
     @classmethod
@@ -512,6 +513,27 @@ class ImportMapping(APIModel):
         if value in {'"', "\r", "\n"}:
             raise ValueError("delimiter must be a printable separator")
         return value
+
+
+class ImportMappingInferRequest(APIModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str | None = Field(default=None, min_length=1, max_length=MAX_IMPORT_CONTENT_CHARS)
+    content_base64: str | None = Field(
+        default=None, min_length=1, max_length=MAX_IMPORT_BASE64_CHARS
+    )
+
+    @model_validator(mode="after")
+    def _one_payload(self) -> ImportMappingInferRequest:
+        if (self.content is None) == (self.content_base64 is None):
+            raise ValueError("provide exactly one of content or content_base64")
+        return self
+
+
+class ImportMappingInferResponse(BaseModel):
+    mapping: ImportMapping
+    source: Literal["rules", "ai"]
+    confidence: int
+    columns: list[str]
 
 
 class ImportPreviewRequest(APIModel):

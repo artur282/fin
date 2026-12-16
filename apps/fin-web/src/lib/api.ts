@@ -42,6 +42,8 @@ import type {
   GoalCreateInput,
   GoalPatch,
   ImportCommitResponse,
+  ImportMappingInferInput,
+  ImportMappingInferResponse,
   ImportPdfPreviewInput,
   ImportPreviewInput,
   ImportPreviewResponse,
@@ -569,6 +571,13 @@ export const api = {
     const params = new URLSearchParams({ months: String(months) });
     if (currency) params.set("currency", currency);
     return request<ForecastResponse>(`/v1/forecast?${params.toString()}`);
+  },
+
+  inferImportMapping(input: ImportMappingInferInput): Promise<ImportMappingInferResponse> {
+    return request<ImportMappingInferResponse>("/v1/imports/infer-mapping", {
+      method: "POST",
+      body: input,
+    });
   },
 
   previewImport(input: ImportPreviewInput): Promise<ImportPreviewResponse> {
