@@ -9,14 +9,14 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.models import Budget, Category, Transaction
-from fin_api.schemas import BudgetStatus
+from fin_api.schemas import BudgetStatus, BudgetSuggestionOut
 from fin_api.services.fx import (
     ConversionTracker,
     FxResolver,
     applied_rates_payload,
     load_fx_resolver,
 )
-from fin_api.services.periods import period_bounds
+from fin_api.services.periods import add_months, period_bounds, utc_today
 
 
 def _children_map(rows: list[tuple[UUID, UUID | None]]) -> dict[UUID | None, list[UUID]]:
@@ -155,3 +155,81 @@ async def _converted_spent(
         tracker.record_conversion(rate)
         spent += -converted
     return spent
+
+
+async def suggest_budgets(
+    session: AsyncSession,
+    user_id: UUID,
+    currency: str,
+    *,
+    months: int = 3,
+    today: date | None = None,
+) -> list[BudgetSuggestionOut]:
+    """Suggest monthly budgets from recent base-currency category spending."""
+
+    current = today or utc_today()
+    current_month = current.replace(day=1)
+    start = add_months(current_month, -(months - 1))
+    end = add_months(current_month, 1)
+    categories = {
+        row.id: row.name
+        for row in await session.scalars(
+            select(Category)
+            .where(Category.user_id == user_id, Category.deleted_at.is_(None))
+            .order_by(Category.name.asc())
+        )
+    }
+    existing_rows = list(
+        await session.scalars(
+            select(Budget)
+            .where(
+                Budget.user_id == user_id,
+                Budget.deleted_at.is_(None),
+                Budget.category_id.is_not(None),
+            )
+            .order_by(Budget.created_at.asc(), Budget.id.asc())
+        )
+    )
+    existing = {row.category_id: row.id for row in existing_rows if row.category_id is not None}
+    rows = (
+        await session.execute(
+            select(
+                Transaction.category_id,
+                func.sum(-Transaction.amount_minor),
+                func.count(func.distinct(func.date_trunc("month", Transaction.date))),
+            )
+            .where(
+                Transaction.user_id == user_id,
+                Transaction.deleted_at.is_(None),
+                Transaction.amount_minor < 0,
+                Transaction.currency == currency,
+                Transaction.category_id.is_not(None),
+                Transaction.date >= start,
+                Transaction.date < end,
+            )
+            .group_by(Transaction.category_id)
+        )
+    ).all()
+    suggestions: list[BudgetSuggestionOut] = []
+    for category_id, total, months_with_spending in rows:
+        if category_id is None or category_id not in categories:
+            continue
+        total_minor = int(total or 0)
+        if total_minor <= 0:
+            continue
+        average_minor = (total_minor + months // 2) // months
+        suggested_minor = max(1, ((average_minor + 99) // 100) * 100)
+        suggestions.append(
+            BudgetSuggestionOut(
+                category_id=category_id,
+                category_name=categories[category_id],
+                currency=currency,
+                months_considered=months,
+                months_with_spending=int(months_with_spending or 0),
+                average_minor=average_minor,
+                suggested_amount_minor=suggested_minor,
+                existing_budget_id=existing.get(category_id),
+            )
+        )
+    suggestions.sort(key=lambda item: (-item.average_minor, item.category_name))
+    return suggestions

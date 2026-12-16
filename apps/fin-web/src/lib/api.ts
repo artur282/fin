@@ -10,6 +10,8 @@
 import type {
   AccountBalance,
   AnomalyList,
+  AISummaryInput,
+  AISummaryResponse,
   AIAskInput,
   AIAskResponse,
   AICategorizeInput,
@@ -30,6 +32,7 @@ import type {
   BudgetPatch,
   BudgetPeriod,
   BudgetStatus,
+  BudgetSuggestion,
   Category,
   DataExport,
   DeleteAccountInput,
@@ -560,6 +563,17 @@ export const api = {
 
   deleteFxRate(id: string): Promise<void> {
     return request<void>(`/v1/fx-rates/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  aiSummary(input: AISummaryInput): Promise<AISummaryResponse> {
+    return request<AISummaryResponse>("/v1/ai/summary", {
+      method: "POST",
+      body: input,
+    });
+  },
+
+  budgetSuggestions(months = 3): Promise<BudgetSuggestion[]> {
+    return request<BudgetSuggestion[]>(`/v1/budgets/suggestions?months=${months}`);
   },
 
   anomalies(explain = false): Promise<AnomalyList> {

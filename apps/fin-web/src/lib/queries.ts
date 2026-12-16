@@ -16,6 +16,7 @@ export const queryKeys = {
   subscriptions: ["subscriptions"] as const,
   budgets: ["budgets"] as const,
   budgetStatus: (month: string) => ["budgets", "status", month] as const,
+  budgetSuggestions: (months: number) => ["budgets", "suggestions", months] as const,
   goals: ["goals"] as const,
   fxRates: ["fx-rates"] as const,
   reports: ["reports"] as const,
@@ -61,6 +62,13 @@ export function useBudgetStatus(month: string) {
   return useQuery({
     queryKey: queryKeys.budgetStatus(month),
     queryFn: () => api.budgetStatus(month),
+  });
+}
+
+export function useBudgetSuggestions(months = 3) {
+  return useQuery({
+    queryKey: queryKeys.budgetSuggestions(months),
+    queryFn: () => api.budgetSuggestions(months),
   });
 }
 

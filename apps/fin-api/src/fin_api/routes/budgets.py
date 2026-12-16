@@ -11,12 +11,19 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.db import get_session
-from fin_api.deps import Principal, get_principal, idempotency_key
+from fin_api.deps import Principal, get_current_user, get_principal, idempotency_key
 from fin_api.entities import budget_payload
-from fin_api.models import Budget
+from fin_api.models import Budget, User
 from fin_api.mutations import apply_mutation
-from fin_api.schemas import BudgetCreate, BudgetOut, BudgetPeriod, BudgetStatus, BudgetUpdate
-from fin_api.services.budgets import budget_status
+from fin_api.schemas import (
+    BudgetCreate,
+    BudgetOut,
+    BudgetPeriod,
+    BudgetStatus,
+    BudgetSuggestionOut,
+    BudgetUpdate,
+)
+from fin_api.services.budgets import budget_status, suggest_budgets
 from fin_api.services.periods import parse_month, utc_today
 
 router = APIRouter(tags=["budgets"])
@@ -59,6 +66,15 @@ async def get_budget_status(
 ) -> list[BudgetStatus]:
     target = parse_month(month) if month is not None else utc_today().replace(day=1)
     return await budget_status(session, principal.user_id, target, period)
+
+
+@router.get("/budgets/suggestions", response_model=list[BudgetSuggestionOut])
+async def budget_suggestions(
+    months: int = Query(default=3, ge=1, le=12),
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[BudgetSuggestionOut]:
+    return await suggest_budgets(session, user.id, user.base_currency, months=months)
 
 
 @router.post("/budgets", response_model=BudgetOut, status_code=status.HTTP_201_CREATED)

@@ -16,8 +16,18 @@ import {
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/format";
-import { DEFAULT_CURRENCY, formatMinor, parseAmountToMinor } from "../lib/money";
-import { queryKeys, useBudgetStatus, useExpenseCategories } from "../lib/queries";
+import {
+  DEFAULT_CURRENCY,
+  formatMinor,
+  minorToDecimalString,
+  parseAmountToMinor,
+} from "../lib/money";
+import {
+  queryKeys,
+  useBudgetStatus,
+  useBudgetSuggestions,
+  useExpenseCategories,
+} from "../lib/queries";
 import { currentMonthIso, monthLabel } from "../lib/reports";
 import type { BudgetAlert, BudgetCreateInput, BudgetPeriod } from "../lib/types";
 
@@ -56,7 +66,9 @@ export function BudgetsPage() {
 
   const [month, setMonth] = useState(currentMonthIso());
   const statusQuery = useBudgetStatus(month);
+  const suggestionsQuery = useBudgetSuggestions(3);
   const categoriesQuery = useExpenseCategories();
+  const suggestions = suggestionsQuery.data ?? [];
   const statuses = statusQuery.data ?? [];
   const categories = categoriesQuery.data ?? [];
 
@@ -176,6 +188,53 @@ export function BudgetsPage() {
           {notice}
         </p>
       ) : null}
+
+      <div className="mb-4">
+        <Card
+          title="Suggested budgets"
+          description="Based on your average monthly spending in this currency over the last three months."
+        >
+          {suggestionsQuery.isPending ? (
+            <Spinner label="Loading suggestions" />
+          ) : suggestions.length === 0 ? (
+            <p className="text-sm text-slate-600">No spending history to suggest budgets yet.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {suggestions.map((item) => (
+                <li
+                  key={item.category_id}
+                  className="flex flex-wrap items-center justify-between gap-2 py-2"
+                >
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">{item.category_name}</p>
+                    <p className="text-xs text-slate-500">
+                      Suggested {formatMinor(item.suggested_amount_minor, item.currency)}/month
+                      {" "}· average {formatMinor(item.average_minor, item.currency)} over{" "}
+                      {item.months_considered} months ({item.months_with_spending} with spending)
+                      {item.existing_budget_id ? " · budget exists" : ""}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...form,
+                        category_id: item.category_id,
+                        amount: minorToDecimalString(
+                          item.suggested_amount_minor,
+                          item.currency,
+                        ),
+                      })
+                    }
+                  >
+                    Use suggestion
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      </div>
 
       <div className="space-y-4">
         <Card

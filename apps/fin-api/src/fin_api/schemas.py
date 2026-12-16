@@ -385,6 +385,17 @@ class BudgetOut(BaseModel):
     updated_at: datetime
 
 
+class BudgetSuggestionOut(BaseModel):
+    category_id: UUID
+    category_name: str
+    currency: str
+    months_considered: int
+    months_with_spending: int
+    average_minor: int
+    suggested_amount_minor: int
+    existing_budget_id: UUID | None = None
+
+
 class BudgetStatus(BaseModel):
     budget_id: UUID
     category_id: UUID | None
@@ -730,6 +741,24 @@ class AIAskResponse(BaseModel):
     usage: AIUsageOut
     context_summary: str
     tools_used: list[str] = Field(default_factory=list)
+
+
+class AISummaryRequest(APIModel):
+    month: str | None = Field(default=None, pattern=r"^\d{4}-\d{2}$")
+    currency: str | None = None
+    provider_id: UUID | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=120)
+
+
+class AISummaryResponse(BaseModel):
+    month: str
+    currency: str
+    narrative: str
+    key_points: list[str]
+    generated_by: Literal["deterministic", "ai"]
+    provider: str | None = None
+    model: str | None = None
+    usage: AIUsageOut | None = None
 
 
 class AIOCRRequest(APIModel):

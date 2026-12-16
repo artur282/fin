@@ -659,3 +659,33 @@ export interface AnomalyList {
   ai_summary: string | null;
   generated_at: string;
 }
+
+
+export interface AISummaryInput {
+  month?: string;
+  currency?: string;
+  provider_id?: string;
+  model?: string;
+}
+
+export interface AISummaryResponse {
+  month: string;
+  currency: string;
+  narrative: string;
+  key_points: string[];
+  generated_by: "deterministic" | "ai";
+  provider: string | null;
+  model: string | null;
+  usage: AIUsage | null;
+}
+
+export interface BudgetSuggestion {
+  category_id: string;
+  category_name: string;
+  currency: string;
+  months_considered: number;
+  months_with_spending: number;
+  average_minor: number;
+  suggested_amount_minor: number;
+  existing_budget_id: string | null;
+}

@@ -32,6 +32,8 @@ from fin_api.schemas import (
     AIProviderTestOut,
     AIProviderUpdate,
     AIStatusOut,
+    AISummaryRequest,
+    AISummaryResponse,
     AIUsageOut,
     TransactionOut,
 )
@@ -43,6 +45,8 @@ from fin_api.services.ai_gateway import (
     suggest_category,
 )
 from fin_api.services.ocr import decode_image_base64, extract_receipt
+from fin_api.services.periods import parse_month
+from fin_api.services.summary import monthly_summary
 
 router = APIRouter(tags=["ai"])
 
@@ -407,3 +411,23 @@ async def delete_categorization_rule(
     rule.version += 1
     await session.commit()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post("/ai/summary", response_model=AISummaryResponse)
+async def ai_summary(
+    request: AISummaryRequest,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AISummaryResponse:
+    response = await monthly_summary(
+        session,
+        settings,
+        user,
+        month=parse_month(request.month) if request.month is not None else None,
+        currency=request.currency,
+        provider_id=request.provider_id,
+        model=request.model,
+    )
+    await session.commit()
+    return response

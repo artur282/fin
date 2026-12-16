@@ -8,12 +8,14 @@ import type { MonthlyReport } from "../lib/types";
 const mocks = vi.hoisted(() => ({
   monthlyReport: vi.fn(),
   anomalies: vi.fn(),
+  aiSummary: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
   api: {
     monthlyReport: mocks.monthlyReport,
     anomalies: mocks.anomalies,
+    aiSummary: mocks.aiSummary,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -102,6 +104,16 @@ describe("ReportsPage", () => {
       ai_summary: null,
       generated_at: "2026-01-15T00:00:00Z",
     });
+    mocks.aiSummary.mockResolvedValue({
+      month: "2026-01",
+      currency: "EUR",
+      narrative: "Mock narrative summary.",
+      key_points: ["Income was 3000.00 EUR."],
+      generated_by: "deterministic",
+      provider: null,
+      model: null,
+      usage: null,
+    });
   });
 
   it("renders the real monthly report from the mocked API", async () => {
@@ -184,5 +196,17 @@ describe("ReportsPage", () => {
     expect(await screen.findByText("No transactions in January 2026")).toBeTruthy();
     expect(screen.getByText("No active subscriptions")).toBeTruthy();
     expect(screen.getByText("No budgets cover this month")).toBeTruthy();
+  });
+
+  it("requests and renders the monthly summary", async () => {
+    renderPage();
+    await screen.findByText("€3,000.00");
+    fireEvent.click(screen.getByRole("button", { name: "Generate summary" }));
+    expect(await screen.findByText("Mock narrative summary.")).toBeTruthy();
+    expect(screen.getByText("Income was 3000.00 EUR.")).toBeTruthy();
+    expect(mocks.aiSummary).toHaveBeenCalledWith({
+      month: currentMonthIso(),
+      currency: "EUR",
+    });
   });
 });
