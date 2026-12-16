@@ -52,18 +52,18 @@ def upgrade() -> None:
         unique=True,
         postgresql_where=sa.text("deleted_at IS NULL"),
     )
-    op.drop_constraint("ck_ai_usage_kind_valid", "ai_usage", type_="check")
+    op.drop_constraint(op.f("ck_ai_usage_kind_valid"), "ai_usage", type_="check")
     op.create_check_constraint(
-        "ck_ai_usage_kind_valid",
+        op.f("ck_ai_usage_kind_valid"),
         "ai_usage",
         "kind in ('ask', 'categorize', 'probe', 'ocr', 'summary', 'insight', 'import_mapping')",
     )
 
 
 def downgrade() -> None:
-    op.drop_constraint("ck_ai_usage_kind_valid", "ai_usage", type_="check")
+    op.drop_constraint(op.f("ck_ai_usage_kind_valid"), "ai_usage", type_="check")
     op.create_check_constraint(
-        "ck_ai_usage_kind_valid",
+        op.f("ck_ai_usage_kind_valid"),
         "ai_usage",
         "kind in ('ask', 'categorize', 'probe', 'ocr')",
     )
