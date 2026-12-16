@@ -18,7 +18,7 @@ Tus finanzas personales en todos tus dispositivos, con sincronización propia y 
 > keyring-backed desktop credentials) or **Connect to a server**; the browser and
 > server-profile paths keep the existing API behavior, and browser offline support is
 > the app shell only. Latest tagged release:
-> `v0.1.4`; features below reflect the release.
+> `v0.2.0`; features below reflect the release.
 
 ## Why Fin
 
@@ -276,7 +276,7 @@ See [`CONTRIBUTING.md`](CONTRIBUTING.md) for the issue-first workflow and commit
 
 - Every push and pull request to `main` runs seven jobs: py-core (ruff, mypy, pytest, build), fin-api (ruff, mypy, pytest against PostgreSQL 16, build), fin-cli (ruff, mypy, pytest, build), fin-web (typecheck, Vitest, build), fin-android (assembleDebug, unit tests), fin-desktop (Tauri build with WebKitGTK) and workflow-lint. Audit steps run `pip-audit` 2.10.1 for py-core/API/CLI, `npm audit --audit-level=high` for web and desktop (including dev dependencies) and the RustSec audit check on desktop; workflow actions are pinned to commit SHAs.
 - Dependabot covers pip (py-core/API/CLI), npm (web and desktop), cargo (desktop), Docker (API/web), GitHub Actions and Gradle (Android). Dependency policy tests validate manifest bounds and tracked lock files across py-core/API/CLI using packaging versions/specifiers.
-- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, the Ed25519-signed AppImage and the keystore-signed Android APK, merges `SHA256SUMS`, signs the merged file and publishes a GitHub release. Latest tagged release: `v0.1.4`.
+- Releases are tag-driven (`v*`). The workflow builds the py-core wheel and sdist, the Ed25519-signed AppImage and the keystore-signed Android APK, merges `SHA256SUMS`, signs the merged file and publishes a GitHub release. Latest tagged release: `v0.2.0`.
 - Branch protection blocks force pushes and deletion; it does not force pull requests for this personal repository.
 
 ## Security and privacy
