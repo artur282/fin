@@ -319,4 +319,25 @@ describe("ReceiptsPage", () => {
     expect(mocks.accounts).not.toHaveBeenCalled();
     expect(mocks.ocrReceipt).not.toHaveBeenCalled();
   });
+
+  it("prefills the suggested category and warns about duplicate transactions", async () => {
+    mocks.ocrReceipt.mockResolvedValue({
+      ...ocrResponse,
+      suggested_category_id: groceries.id,
+      suggested_category_name: groceries.name,
+      suggested_category_confidence: 95,
+      suggested_category_source: "rule",
+      duplicate_transactions: [transaction],
+    });
+    renderPage();
+    await chooseImage(imageFile());
+
+    fireEvent.click(screen.getByRole("button", { name: "Extract receipt" }));
+    expect(await screen.findByText("Possible duplicate transaction")).toBeTruthy();
+    expect(screen.getByText(/Mock Merchant · 2026-01-15/)).toBeTruthy();
+    expect((screen.getByLabelText("Category") as HTMLSelectElement).value).toBe(
+      groceries.id,
+    );
+    expect(screen.getByText(/Suggested category: Groceries/)).toBeTruthy();
+  });
 });

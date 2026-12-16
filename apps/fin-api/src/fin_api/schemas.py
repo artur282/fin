@@ -723,6 +723,11 @@ class AIOCRResponse(BaseModel):
     provider: str
     model: str
     usage: AIUsageOut
+    suggested_category_id: UUID | None = None
+    suggested_category_name: str | None = None
+    suggested_category_confidence: int = 0
+    suggested_category_source: AICategorizeSource = "none"
+    duplicate_transactions: list[TransactionOut] = Field(default_factory=list)
 
 
 class AICategorizeRequest(APIModel):

@@ -14,7 +14,8 @@ from fin_api.config import Settings
 from fin_api.crypto import encrypt_secret, master_key_bytes
 from fin_api.db import get_session
 from fin_api.deps import get_app_settings, get_current_user
-from fin_api.models import AIProvider, Category, CategoryRule, User
+from fin_api.entities import transaction_payload
+from fin_api.models import AIProvider, Category, CategoryRule, Transaction, User
 from fin_api.schemas import (
     AIAskRequest,
     AIAskResponse,
@@ -22,6 +23,7 @@ from fin_api.schemas import (
     AICategorizeBulkResponse,
     AICategorizeRequest,
     AICategorizeResponse,
+    AICategorizeSource,
     AICategoryRuleOut,
     AIOCRRequest,
     AIOCRResponse,
@@ -31,12 +33,14 @@ from fin_api.schemas import (
     AIProviderUpdate,
     AIStatusOut,
     AIUsageOut,
+    TransactionOut,
 )
 from fin_api.services.ai_gateway import (
     ask,
     categorize,
     categorize_uncategorized,
     probe_provider,
+    suggest_category,
 )
 from fin_api.services.ocr import decode_image_base64, extract_receipt
 
@@ -267,6 +271,39 @@ async def ocr_receipt(
         # A provider call may already have recorded ledger usage before a parse error.
         await session.commit()
         raise
+    suggested_id: UUID | None = None
+    suggested_name: str | None = None
+    suggested_confidence = 0
+    suggested_source: AICategorizeSource = "none"
+    try:
+        suggestion = await suggest_category(
+            session,
+            settings,
+            user,
+            counterparty=result.receipt.merchant,
+            description=None,
+            amount_minor=-abs(result.receipt.amount_minor),
+            currency=result.receipt.currency,
+            allow_ai=False,
+        )
+    except AppError:
+        suggestion = None
+    if suggestion is not None:
+        suggested_id, suggested_name, suggested_confidence, suggested_source = suggestion
+    duplicates = list(
+        await session.scalars(
+            select(Transaction)
+            .where(
+                Transaction.user_id == user.id,
+                Transaction.deleted_at.is_(None),
+                Transaction.date == result.receipt.date,
+                Transaction.currency == result.receipt.currency,
+                func.abs(Transaction.amount_minor) == abs(result.receipt.amount_minor),
+            )
+            .order_by(Transaction.date.desc(), Transaction.id.desc())
+            .limit(5)
+        )
+    )
     await session.commit()
     return AIOCRResponse(
         merchant=result.receipt.merchant,
@@ -276,6 +313,13 @@ async def ocr_receipt(
         provider=result.provider,
         model=result.model,
         usage=AIUsageOut(**result.usage.model_dump(), estimated_cost_micros=result.cost_micros),
+        suggested_category_id=suggested_id,
+        suggested_category_name=suggested_name,
+        suggested_category_confidence=suggested_confidence,
+        suggested_category_source=suggested_source,
+        duplicate_transactions=[
+            TransactionOut.model_validate(transaction_payload(row)) for row in duplicates
+        ],
     )
 
 

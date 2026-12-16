@@ -526,6 +526,11 @@ export interface AIOCRResponse {
   provider: string;
   model: string;
   usage: AIUsage;
+  suggested_category_id?: string | null;
+  suggested_category_name?: string | null;
+  suggested_category_confidence?: number;
+  suggested_category_source?: AICategorizeSource;
+  duplicate_transactions?: Transaction[];
 }
 
 export type AICategorizeSource = "history" | "ai" | "none";

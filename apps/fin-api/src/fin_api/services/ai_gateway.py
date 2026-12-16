@@ -826,6 +826,7 @@ async def suggest_category(
     amount_minor: int,
     currency: str,
     exclude_transaction_id: UUID | None = None,
+    allow_ai: bool = True,
 ) -> tuple[UUID, str, int, AICategorizeSource] | None:
     """Deterministic rules first, then history, name match and optional AI."""
 
@@ -844,7 +845,7 @@ async def suggest_category(
             counterparty=counterparty,
             description=description,
         )
-    if suggestion is None:
+    if suggestion is None and allow_ai:
         provider = await _first_enabled(session, user.id)
         if provider is not None:
             try:

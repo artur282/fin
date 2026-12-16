@@ -126,7 +126,7 @@ function ServerReceiptsPage() {
         date: result.date,
         amount: minorToDecimalString(result.amount_minor, result.currency),
         currency: result.currency,
-        categoryId: "",
+        categoryId: result.suggested_category_id ?? "",
       });
       setError(null);
       setCreated(null);
@@ -327,6 +327,29 @@ function ServerReceiptsPage() {
             title="Receipt fields"
             description="Check the extracted merchant, date, total and currency. Positive totals are saved as expenses (negative amounts)."
           >
+            {(receipt.duplicate_transactions ?? []).length > 0 ? (
+              <div
+                role="status"
+                className="mb-4 border-2 border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-950"
+              >
+                <p className="font-semibold">Possible duplicate transaction</p>
+                <ul className="mt-1 list-disc pl-5 text-xs">
+                  {(receipt.duplicate_transactions ?? []).map((duplicate) => (
+                    <li key={duplicate.id}>
+                      {duplicate.counterparty ?? "Unknown"} · {duplicate.date} ·{" "}
+                      {formatMinor(duplicate.amount_minor, duplicate.currency)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+            {receipt.suggested_category_id ? (
+              <p className="mb-3 text-xs text-slate-500">
+                Suggested category: {receipt.suggested_category_name} (
+                {receipt.suggested_category_source ?? "none"},{" "}
+                {receipt.suggested_category_confidence ?? 0}% confidence).
+              </p>
+            ) : null}
             {activeAccounts.length === 0 ? (
               <EmptyState
                 title="No active account available"

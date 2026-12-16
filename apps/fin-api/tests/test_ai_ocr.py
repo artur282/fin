@@ -25,7 +25,7 @@ from fin_api.models import AIProvider, AIUsage, User
 from fin_api.services import ai_gateway
 from fin_api.services.ai_gateway import _call_provider
 from fin_api.services.ocr import normalize_image_bytes, parse_receipt
-from tests.helpers import auth_headers
+from tests.helpers import auth_headers, create_account, create_category, create_transaction
 
 TEST_MASTER_KEY = base64.b64encode(b"a" * 32).decode()
 MAX_OCR_IMAGE_BYTES = 5 * 1024 * 1024
@@ -548,3 +548,35 @@ async def test_ocr_per_request_cost_cap_rejects_before_provider_call(
         assert row is not None
         assert row.last_used_at is None
         assert row.last_error is None
+
+
+async def test_ocr_returns_rule_category_and_duplicate_transactions(
+    ai_client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(ai_client, email="ocr-suggest@example.com")
+    account = await create_account(ai_client, headers)
+    category = await create_category(ai_client, headers, name="Groceries")
+    existing = await create_transaction(
+        ai_client,
+        headers,
+        account["id"],
+        date="2026-01-15",
+        amount_minor=-1250,
+        counterparty="Mock Merchant",
+    )
+    patched = await ai_client.patch(
+        f"/v1/transactions/{existing['id']}",
+        json={"category_id": category["id"]},
+        headers=headers,
+    )
+    assert patched.status_code == 200
+    await _add_mock(ai_client, headers)
+
+    response = await ai_client.post("/v1/ai/ocr", json=_ocr_body(_image_bytes()), headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["suggested_category_id"] == category["id"]
+    assert body["suggested_category_name"] == "Groceries"
+    assert body["suggested_category_source"] == "rule"
+    assert body["suggested_category_confidence"] == 95
+    assert [item["id"] for item in body["duplicate_transactions"]] == [existing["id"]]
