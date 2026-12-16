@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Response, status
@@ -13,12 +14,15 @@ from fin_api.config import Settings
 from fin_api.crypto import encrypt_secret, master_key_bytes
 from fin_api.db import get_session
 from fin_api.deps import get_app_settings, get_current_user
-from fin_api.models import AIProvider, User
+from fin_api.models import AIProvider, Category, CategoryRule, User
 from fin_api.schemas import (
     AIAskRequest,
     AIAskResponse,
+    AICategorizeBulkRequest,
+    AICategorizeBulkResponse,
     AICategorizeRequest,
     AICategorizeResponse,
+    AICategoryRuleOut,
     AIOCRRequest,
     AIOCRResponse,
     AIProviderCreate,
@@ -28,7 +32,12 @@ from fin_api.schemas import (
     AIStatusOut,
     AIUsageOut,
 )
-from fin_api.services.ai_gateway import ask, categorize, probe_provider
+from fin_api.services.ai_gateway import (
+    ask,
+    categorize,
+    categorize_uncategorized,
+    probe_provider,
+)
 from fin_api.services.ocr import decode_image_base64, extract_receipt
 
 router = APIRouter(tags=["ai"])
@@ -286,3 +295,71 @@ async def categorize_transaction(
     )
     await session.commit()
     return response
+
+
+@router.post("/ai/categorize/bulk", response_model=AICategorizeBulkResponse)
+async def categorize_bulk(
+    request: AICategorizeBulkRequest,
+    user: User = Depends(get_current_user),
+    settings: Settings = Depends(get_app_settings),
+    session: AsyncSession = Depends(get_session),
+) -> AICategorizeBulkResponse:
+    response = await categorize_uncategorized(
+        session,
+        settings,
+        user,
+        apply=request.apply,
+        limit=request.limit,
+    )
+    await session.commit()
+    return response
+
+
+@router.get("/ai/categorization-rules", response_model=list[AICategoryRuleOut])
+async def list_categorization_rules(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> list[AICategoryRuleOut]:
+    rows = (
+        await session.execute(
+            select(CategoryRule, Category.name)
+            .join(Category, Category.id == CategoryRule.category_id)
+            .where(
+                CategoryRule.user_id == user.id,
+                CategoryRule.deleted_at.is_(None),
+                Category.deleted_at.is_(None),
+            )
+            .order_by(CategoryRule.updated_at.desc(), CategoryRule.id.desc())
+        )
+    ).all()
+    return [
+        AICategoryRuleOut(
+            id=rule.id,
+            match_pattern=rule.match_pattern,
+            category_id=rule.category_id,
+            category_name=name,
+            version=rule.version,
+            created_at=rule.created_at,
+            updated_at=rule.updated_at,
+        )
+        for rule, name in rows
+    ]
+
+
+@router.delete("/ai/categorization-rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_categorization_rule(
+    rule_id: UUID,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> Response:
+    rule = await session.get(CategoryRule, rule_id)
+    if rule is None or rule.user_id != user.id or rule.deleted_at is not None:
+        raise AppError(
+            ErrorCode.NOT_FOUND,
+            "categorization rule not found",
+            details={"rule_id": str(rule_id)},
+        )
+    rule.deleted_at = datetime.now(UTC)
+    rule.version += 1
+    await session.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -25,6 +25,7 @@ TEST_DATABASE_URL = os.environ.get(
 
 _TRUNCATE = (
     "TRUNCATE TABLE changes, imports, goals, budgets, subscriptions, ai_usage, ai_providers, "
+    "category_rules, "
     "fx_rates, transactions, categories, accounts, auth_tokens, refresh_tokens, devices, users "
     "RESTART IDENTITY CASCADE"
 )

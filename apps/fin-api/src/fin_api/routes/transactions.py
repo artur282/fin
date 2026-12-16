@@ -26,6 +26,7 @@ from fin_api.schemas import (
     TransactionPage,
     TransactionUpdate,
 )
+from fin_api.services.ai_gateway import learn_category_rule
 
 router = APIRouter(tags=["transactions"])
 
@@ -173,6 +174,10 @@ async def bulk_categorize(
             payload={"category_id": category_id},
             mutation_id=None,
         )
+        if request.category_id is not None:
+            await learn_category_rule(
+                session, principal.user_id, transaction.counterparty, request.category_id
+            )
         updated += 1
     await session.commit()
     return {"updated": updated, "skipped": skipped}
@@ -207,6 +212,13 @@ async def update_transaction(
         payload=request.model_dump(mode="json", exclude_unset=True),
         mutation_id=mutation_id,
     )
+    if request.category_id is not None:
+        counterparty = (
+            request.counterparty
+            if "counterparty" in request.model_fields_set
+            else transaction.counterparty
+        )
+        await learn_category_rule(session, principal.user_id, counterparty, request.category_id)
     await session.commit()
     return TransactionOut.model_validate(outcome.payload)
 

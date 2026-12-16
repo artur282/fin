@@ -36,7 +36,7 @@ AIProviderName = Literal[
     "mistral",
     "together",
 ]
-AICategorizeSource = Literal["history", "ai", "none"]
+AICategorizeSource = Literal["rule", "history", "ai", "none"]
 MutationOp = Literal["create", "update", "delete"]
 
 
@@ -737,6 +737,27 @@ class AICategorizeResponse(BaseModel):
     confidence: int
     source: AICategorizeSource
     applied: bool
+
+
+class AICategorizeBulkRequest(APIModel):
+    apply: bool = False
+    limit: int = Field(default=20, ge=1, le=100)
+
+
+class AICategorizeBulkResponse(BaseModel):
+    items: list[AICategorizeResponse]
+    applied: int
+    remaining_uncategorized: int
+
+
+class AICategoryRuleOut(BaseModel):
+    id: UUID
+    match_pattern: str
+    category_id: UUID
+    category_name: str
+    version: int
+    created_at: datetime
+    updated_at: datetime
 
 
 class AIProviderTestOut(BaseModel):

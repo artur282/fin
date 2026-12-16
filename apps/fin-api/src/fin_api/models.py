@@ -169,6 +169,32 @@ class Category(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
 
 
+class CategoryRule(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
+    """Learned counterparty -> category rule, maintained from manual corrections."""
+
+    __tablename__ = "category_rules"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    match_pattern: Mapped[str] = mapped_column(String(160), nullable=False)
+    category_id: Mapped[UUID] = mapped_column(
+        ForeignKey("categories.id", ondelete="CASCADE"), nullable=False
+    )
+
+    __table_args__ = (
+        Index(
+            "ux_category_rules_user_pattern",
+            "user_id",
+            "match_pattern",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        CheckConstraint("version >= 1", name="version_positive"),
+    )
+
+
 class Transaction(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     __tablename__ = "transactions"
 
@@ -397,7 +423,10 @@ class AIUsage(Base):
 
     __table_args__ = (
         Index("ix_ai_usage_user_created", "user_id", "created_at"),
-        CheckConstraint("kind in ('ask', 'categorize', 'probe', 'ocr')", name="kind_valid"),
+        CheckConstraint(
+            "kind in ('ask', 'categorize', 'probe', 'ocr', 'summary', 'insight', 'import_mapping')",
+            name="kind_valid",
+        ),
         CheckConstraint(
             "input_tokens >= 0 and output_tokens >= 0 and total_tokens >= 0",
             name="tokens_non_negative",

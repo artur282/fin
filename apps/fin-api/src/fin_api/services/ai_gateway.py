@@ -24,10 +24,19 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fin_api.config import Settings
 from fin_api.crypto import decrypt_secret, master_key_bytes
 from fin_api.entities import transaction_payload
-from fin_api.models import Account, AIProvider, Category, Subscription, Transaction, User
+from fin_api.models import (
+    Account,
+    AIProvider,
+    Category,
+    CategoryRule,
+    Subscription,
+    Transaction,
+    User,
+)
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
     AIAskResponse,
+    AICategorizeBulkResponse,
     AICategorizeResponse,
     AICategorizeSource,
     AICitationOut,
@@ -37,6 +46,7 @@ from fin_api.schemas import (
 from fin_api.services.ai_usage import enforce_cost_caps, record_usage
 from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
+from fin_api.services.normalization import normalize_counterparty
 from fin_api.services.periods import utc_today
 from fin_api.services.reports import forecast, monthly_report
 
@@ -555,23 +565,104 @@ async def ask(
     )
 
 
-async def _history_suggestion(
-    session: AsyncSession, user_id: UUID, transaction: Transaction
-) -> tuple[UUID, str, int, AICategorizeSource] | None:
-    if not transaction.counterparty or not transaction.counterparty.strip():
+async def learn_category_rule(
+    session: AsyncSession,
+    user_id: UUID,
+    counterparty: str | None,
+    category_id: UUID,
+) -> CategoryRule | None:
+    """Upsert the deterministic rule for a manually corrected counterparty."""
+
+    pattern = normalize_counterparty(counterparty)
+    if not pattern:
         return None
+    category = await session.get(Category, category_id)
+    if category is None or category.user_id != user_id or category.deleted_at is not None:
+        return None
+    existing = await session.scalar(
+        select(CategoryRule).where(
+            CategoryRule.user_id == user_id,
+            CategoryRule.match_pattern == pattern,
+            CategoryRule.deleted_at.is_(None),
+        )
+    )
+    if existing is not None:
+        if existing.category_id != category_id:
+            existing.category_id = category_id
+            existing.version += 1
+        return existing
+    rule = CategoryRule(
+        user_id=user_id,
+        match_pattern=pattern,
+        category_id=category_id,
+        version=1,
+    )
+    session.add(rule)
+    return rule
+
+
+async def record_manual_category(
+    session: AsyncSession,
+    user_id: UUID,
+    transaction: Transaction,
+    category_id: UUID | None,
+) -> None:
+    if category_id is None:
+        return
+    await learn_category_rule(session, user_id, transaction.counterparty, category_id)
+
+
+async def _rule_suggestion(
+    session: AsyncSession,
+    user_id: UUID,
+    counterparty: str | None,
+    amount_minor: int,
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    pattern = normalize_counterparty(counterparty)
+    if not pattern:
+        return None
+    kind = "expense" if amount_minor < 0 else "income"
+    row = await session.scalar(
+        select(CategoryRule)
+        .join(Category, Category.id == CategoryRule.category_id)
+        .where(
+            CategoryRule.user_id == user_id,
+            CategoryRule.match_pattern == pattern,
+            CategoryRule.deleted_at.is_(None),
+            Category.user_id == user_id,
+            Category.deleted_at.is_(None),
+            Category.kind == kind,
+        )
+        .limit(1)
+    )
+    if row is None:
+        return None
+    category = await session.get(Category, row.category_id)
+    if category is None or category.deleted_at is not None:
+        return None
+    return category.id, category.name, 95, "rule"
+
+
+async def _history_suggestion(
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    counterparty: str | None,
+    exclude_transaction_id: UUID | None = None,
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    if not counterparty or not counterparty.strip():
+        return None
+    statement = select(Transaction.category_id, func.count()).where(
+        Transaction.user_id == user_id,
+        Transaction.deleted_at.is_(None),
+        Transaction.counterparty == counterparty,
+        Transaction.category_id.is_not(None),
+    )
+    if exclude_transaction_id is not None:
+        statement = statement.where(Transaction.id != exclude_transaction_id)
     rows = (
         await session.execute(
-            select(Transaction.category_id, func.count())
-            .where(
-                Transaction.user_id == user_id,
-                Transaction.deleted_at.is_(None),
-                Transaction.counterparty == transaction.counterparty,
-                Transaction.category_id.is_not(None),
-                Transaction.id != transaction.id,
-            )
-            .group_by(Transaction.category_id)
-            .order_by(func.count().desc())
+            statement.group_by(Transaction.category_id).order_by(func.count().desc())
         )
     ).all()
     if not rows:
@@ -588,9 +679,13 @@ async def _history_suggestion(
 
 
 async def _name_suggestion(
-    session: AsyncSession, user_id: UUID, transaction: Transaction
+    session: AsyncSession,
+    user_id: UUID,
+    *,
+    counterparty: str | None,
+    description: str | None,
 ) -> tuple[UUID, str, int, AICategorizeSource] | None:
-    text = f"{transaction.description or ''} {transaction.counterparty or ''}".casefold()
+    text = f"{description or ''} {counterparty or ''}".casefold()
     if not text.strip():
         return None
     categories = list(
@@ -623,9 +718,13 @@ async def _ai_suggestion(
     settings: Settings,
     user: User,
     provider: AIProvider,
-    transaction: Transaction,
+    *,
+    counterparty: str | None,
+    description: str | None,
+    amount_minor: int,
+    currency: str,
 ) -> tuple[UUID, str, int, AICategorizeSource] | None:
-    kind = "expense" if transaction.amount_minor < 0 else "income"
+    kind = "expense" if amount_minor < 0 else "income"
     categories = list(
         await session.scalars(
             select(Category)
@@ -668,10 +767,10 @@ async def _ai_suggestion(
             role=Role.USER,
             content=json.dumps(
                 {
-                    "counterparty": transaction.counterparty,
-                    "description": transaction.description,
-                    "amount_minor": transaction.amount_minor,
-                    "currency": transaction.currency,
+                    "counterparty": counterparty,
+                    "description": description,
+                    "amount_minor": amount_minor,
+                    "currency": currency,
                     "categories": [
                         {"id": str(category.id), "name": category.name} for category in categories
                     ],
@@ -717,6 +816,56 @@ async def _ai_suggestion(
     return category.id, category.name, parsed.confidence, "ai"
 
 
+async def suggest_category(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    *,
+    counterparty: str | None,
+    description: str | None,
+    amount_minor: int,
+    currency: str,
+    exclude_transaction_id: UUID | None = None,
+) -> tuple[UUID, str, int, AICategorizeSource] | None:
+    """Deterministic rules first, then history, name match and optional AI."""
+
+    suggestion = await _rule_suggestion(session, user.id, counterparty, amount_minor)
+    if suggestion is None:
+        suggestion = await _history_suggestion(
+            session,
+            user.id,
+            counterparty=counterparty,
+            exclude_transaction_id=exclude_transaction_id,
+        )
+    if suggestion is None:
+        suggestion = await _name_suggestion(
+            session,
+            user.id,
+            counterparty=counterparty,
+            description=description,
+        )
+    if suggestion is None:
+        provider = await _first_enabled(session, user.id)
+        if provider is not None:
+            try:
+                suggestion = await _ai_suggestion(
+                    session,
+                    settings,
+                    user,
+                    provider,
+                    counterparty=counterparty,
+                    description=description,
+                    amount_minor=amount_minor,
+                    currency=currency,
+                )
+            except AppError as exc:
+                if exc.code == ErrorCode.COST_CAP_EXCEEDED:
+                    raise
+                provider.last_error = exc.message[:255]
+                suggestion = None
+    return suggestion
+
+
 async def categorize(
     session: AsyncSession,
     settings: Settings,
@@ -732,21 +881,26 @@ async def categorize(
             details={"transaction_id": str(transaction_id)},
         )
 
-    suggestion = await _history_suggestion(session, user.id, transaction)
-    if suggestion is None:
-        suggestion = await _name_suggestion(session, user.id, transaction)
-    if suggestion is None:
-        provider = await _first_enabled(session, user.id)
-        if provider is not None:
-            try:
-                suggestion = await _ai_suggestion(session, settings, user, provider, transaction)
-            except AppError as exc:
-                if exc.code == ErrorCode.COST_CAP_EXCEEDED:
-                    raise
-                # Categorization is a suggestion: a provider failure degrades to none.
-                provider.last_error = exc.message[:255]
-                suggestion = None
+    suggestion = await suggest_category(
+        session,
+        settings,
+        user,
+        counterparty=transaction.counterparty,
+        description=transaction.description,
+        amount_minor=transaction.amount_minor,
+        currency=transaction.currency,
+        exclude_transaction_id=transaction.id,
+    )
+    return await _apply_suggestion(session, user, transaction, suggestion, apply)
 
+
+async def _apply_suggestion(
+    session: AsyncSession,
+    user: User,
+    transaction: Transaction,
+    suggestion: tuple[UUID, str, int, AICategorizeSource] | None,
+    apply: bool,
+) -> AICategorizeResponse:
     if suggestion is None:
         return AICategorizeResponse(
             transaction_id=transaction.id,
@@ -770,6 +924,7 @@ async def categorize(
                 base_version=transaction.version,
                 payload={"category_id": str(category_id)},
             )
+        await learn_category_rule(session, user.id, transaction.counterparty, category_id)
         applied = True
     return AICategorizeResponse(
         transaction_id=transaction.id,
@@ -778,4 +933,60 @@ async def categorize(
         confidence=confidence,
         source=source,
         applied=applied,
+    )
+
+
+async def categorize_uncategorized(
+    session: AsyncSession,
+    settings: Settings,
+    user: User,
+    *,
+    apply: bool,
+    limit: int,
+) -> AICategorizeBulkResponse:
+    total = int(
+        await session.scalar(
+            select(func.count())
+            .select_from(Transaction)
+            .where(
+                Transaction.user_id == user.id,
+                Transaction.deleted_at.is_(None),
+                Transaction.category_id.is_(None),
+            )
+        )
+        or 0
+    )
+    pending = list(
+        await session.scalars(
+            select(Transaction)
+            .where(
+                Transaction.user_id == user.id,
+                Transaction.deleted_at.is_(None),
+                Transaction.category_id.is_(None),
+            )
+            .order_by(Transaction.date.desc(), Transaction.id.desc())
+            .limit(limit)
+        )
+    )
+    items: list[AICategorizeResponse] = []
+    applied = 0
+    for transaction in pending:
+        suggestion = await suggest_category(
+            session,
+            settings,
+            user,
+            counterparty=transaction.counterparty,
+            description=transaction.description,
+            amount_minor=transaction.amount_minor,
+            currency=transaction.currency,
+            exclude_transaction_id=transaction.id,
+        )
+        response = await _apply_suggestion(session, user, transaction, suggestion, apply)
+        if response.applied:
+            applied += 1
+        items.append(response)
+    return AICategorizeBulkResponse(
+        items=items,
+        applied=applied,
+        remaining_uncategorized=max(0, total - (applied if apply else 0)),
     )
