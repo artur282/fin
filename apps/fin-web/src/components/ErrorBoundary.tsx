@@ -26,7 +26,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (this.state.error) {
       return (
         <div className="mx-auto flex max-w-lg flex-col items-center px-4 py-20 text-center">
-          <h1 className="text-xl font-semibold text-slate-900">Something went wrong</h1>
+          <h1 className="text-xl font-semibold text-slate-900">This page could not load</h1>
           <p className="mt-2 text-sm text-slate-600">{errorMessage(this.state.error)}</p>
           <Button className="mt-6" onClick={() => window.location.reload()}>
             Reload the app

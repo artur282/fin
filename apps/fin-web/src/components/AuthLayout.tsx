@@ -11,7 +11,7 @@ export function AuthLayout({
   asideEyebrow,
   asideTitle,
   asideDescription,
-  asideFooter = "Self-hosted · private by default · no bank connections",
+  asideFooter = "Self-hosted. Private by default. No bank connections.",
   footer,
   children,
 }: {
@@ -32,12 +32,12 @@ export function AuthLayout({
           <p className="text-3xl font-black tracking-[-0.05em]">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
             Personal ledger
           </p>
         </div>
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#ff8a7a]">
             {asideEyebrow}
           </p>
           <h2 className="mt-3 text-5xl font-black uppercase leading-[0.92] tracking-[-0.05em]">
@@ -47,7 +47,7 @@ export function AuthLayout({
             {asideDescription}
           </p>
         </div>
-        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/40">
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
           {asideFooter}
         </p>
       </aside>
@@ -57,7 +57,7 @@ export function AuthLayout({
           <p className="text-3xl font-black tracking-[-0.05em] lg:hidden">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e] lg:mt-0">
+          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c7261b] lg:mt-0">
             {eyebrow}
           </p>
           <h1 className="mt-2 text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">

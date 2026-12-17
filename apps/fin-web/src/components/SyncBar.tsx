@@ -141,7 +141,7 @@ export function SyncBar() {
           <>
             <p
               role="status"
-              className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#b36b00]"
+              className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#7a4a00]"
             >
               Server session not restored · showing the copy on this device
             </p>

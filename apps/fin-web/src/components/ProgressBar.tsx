@@ -27,7 +27,7 @@ export function ProgressBar({
       className="h-2 w-full overflow-hidden rounded-none bg-[#f4f4f4]"
     >
       <div
-        className={["h-full rounded-none transition-[width]", TONE_CLASSES[tone]].join(" ")}
+        className={["h-full rounded-none", TONE_CLASSES[tone]].join(" ")}
         style={{ width: width + "%" }}
       />
     </div>

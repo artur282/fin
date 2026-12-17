@@ -10,17 +10,17 @@ import type {
 type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BUTTON_BASE =
-  "inline-flex items-center justify-center gap-2 rounded-none border-2 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] transition disabled:cursor-not-allowed";
+  "inline-flex items-center justify-center gap-2 rounded-none border-2 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] transition pointer-coarse:min-h-11 disabled:cursor-not-allowed";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "border-[#111] bg-[#e23b2e] text-white hover:bg-[#111] hover:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
+    "border-[#111] bg-[#c7261b] text-white hover:bg-[#111] hover:text-white active:bg-[#111] active:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
   secondary:
-    "border-[#111] bg-white text-[#111] hover:bg-[#111] hover:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
+    "border-[#111] bg-white text-[#111] hover:bg-[#111] hover:text-white active:bg-[#111] active:text-white disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
   danger:
-    "border-[#111] bg-[#111] text-white hover:border-[#e23b2e] hover:bg-[#e23b2e] disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
+    "border-[#111] bg-[#111] text-white hover:border-[#c7261b] hover:bg-[#c7261b] active:border-[#c7261b] active:bg-[#c7261b] disabled:border-[#d4d4d4] disabled:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
   ghost:
-    "border-transparent bg-transparent text-[#111] hover:border-[#111] disabled:text-[#8a8a8a]",
+    "border-transparent bg-transparent text-[#111] hover:border-[#111] active:bg-[#f4f4f4] disabled:text-[#8a8a8a]",
 };
 
 export function Button({
@@ -39,10 +39,10 @@ export function Button({
 }
 
 const LABEL_CLASS = "block text-[10px] font-bold uppercase tracking-[0.14em] text-[#111]";
-const HINT_CLASS = "text-[10px] leading-relaxed text-[#5f5f5f]";
-const ERROR_CLASS = "text-[10px] font-bold uppercase tracking-[0.06em] text-[#c7261b]";
+const HINT_CLASS = "text-xs leading-relaxed text-[#5f5f5f]";
+const ERROR_CLASS = "text-xs font-bold uppercase tracking-[0.06em] text-[#c7261b]";
 const INPUT_CLASS =
-  "block w-full rounded-none border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#111] placeholder:text-[#8a8a8a] focus:outline-none focus:ring-2 focus:ring-[#e23b2e] focus:ring-offset-0 disabled:cursor-not-allowed disabled:bg-[#f4f4f4]";
+  "block w-full rounded-none border-2 border-[#111] bg-white px-3 py-2 text-base text-[#111] placeholder:text-[#6b6b6b] focus:outline-none focus:ring-2 focus:ring-[#e23b2e] focus:ring-offset-0 pointer-coarse:min-h-11 disabled:cursor-not-allowed disabled:bg-[#f4f4f4]";
 
 interface FieldExtras {
   label: string;
@@ -68,7 +68,7 @@ export function TextField({
       </label>
       <input
         id={fieldId}
-        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
+        className={[INPUT_CLASS, error ? "border-[#c7261b]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
@@ -104,7 +104,7 @@ export function TextAreaField({
       </label>
       <textarea
         id={fieldId}
-        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
+        className={[INPUT_CLASS, error ? "border-[#c7261b]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
@@ -141,7 +141,7 @@ export function SelectField({
       </label>
       <select
         id={fieldId}
-        className={[INPUT_CLASS, error ? "border-[#e23b2e]" : "", className].join(" ")}
+        className={[INPUT_CLASS, error ? "border-[#c7261b]" : "", className].join(" ")}
         aria-invalid={error ? true : undefined}
         aria-describedby={hint || error ? descriptionId : undefined}
         {...props}
@@ -175,11 +175,11 @@ export function Card({
   className?: string;
 }) {
   return (
-    <section className={["rounded-none border-2 border-[#111] bg-white p-4 sm:p-5", className].join(" ")}>
+    <section className={["min-w-0 rounded-none border-2 border-[#111] bg-white p-4 sm:p-5", className].join(" ")}>
       {title || actions ? (
         <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
-            {title ? <h2 className="text-[13px] font-bold tracking-tight text-[#111]">{title}</h2> : null}
+            {title ? <h2 className="text-sm font-bold tracking-tight text-[#111]">{title}</h2> : null}
             {description ? <p className="mt-1 text-xs text-[#5f5f5f]">{description}</p> : null}
           </div>
           {actions}
@@ -223,7 +223,7 @@ export function ErrorBanner({
   return (
     <div
       role="alert"
-      className="rounded-none border-2 border-[#e23b2e] bg-[#fff1ef] px-3 py-2 text-sm text-[#111]"
+      className="rounded-none border-2 border-[#c7261b] bg-[#fff1ef] px-3 py-2 text-sm text-[#111]"
     >
       <p>{message}</p>
       {requestId ? (
@@ -256,14 +256,14 @@ export function Badge({
 }) {
   const tones = {
     neutral: "border-[#111] bg-white text-[#111]",
-    warning: "border-[#b36b00] bg-[#f7e9cf] text-[#b36b00]",
+    warning: "border-[#b36b00] bg-[#f7e9cf] text-[#7a4a00]",
     success: "border-[#0a6b3d] bg-[#e2f0e7] text-[#0a6b3d]",
     danger: "border-[#c7261b] bg-[#fff1ef] text-[#c7261b]",
   } as const;
   return (
     <span
       className={[
-        "inline-flex items-center rounded-none border-2 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em]",
+        "inline-flex items-center rounded-none border-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em]",
         tones[tone],
       ].join(" ")}
     >
@@ -283,7 +283,7 @@ export function PageHeader({
 }) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
-      <div className="min-w-0">
+      <div className="min-w-0 basis-full sm:basis-0 sm:flex-1">
         <h1 className="text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">
           {title}
         </h1>

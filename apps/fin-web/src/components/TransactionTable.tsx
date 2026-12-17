@@ -19,17 +19,17 @@ export function TransactionTable({
       <table className="min-w-full divide-y divide-[#111] text-sm">
         <caption className="sr-only">Transactions</caption>
         <thead>
-          <tr className="text-left text-[9px] font-bold uppercase tracking-[0.12em] text-[#5f5f5f]">
+          <tr className="text-left text-[10px] font-bold uppercase tracking-[0.12em] text-[#5f5f5f]">
             <th scope="col" className="whitespace-nowrap py-2 pr-4">
               Date
             </th>
             <th scope="col" className="py-2 pr-4">
               Description
             </th>
-            <th scope="col" className="hidden py-2 pr-4 sm:table-cell">
+            <th scope="col" className="hidden py-2 pr-4 lg:table-cell">
               Account
             </th>
-            <th scope="col" className="hidden py-2 pr-4 md:table-cell">
+            <th scope="col" className="hidden py-2 pr-4 lg:table-cell">
               Category
             </th>
             <th scope="col" className="py-2 pl-4 text-right">
@@ -62,10 +62,10 @@ export function TransactionTable({
                     </span>
                   ) : null}
                 </td>
-                <td className="hidden py-2 pr-4 text-[#5f5f5f] sm:table-cell">
+                <td className="hidden py-2 pr-4 text-[#5f5f5f] lg:table-cell">
                   {accountNames.get(transaction.account_id) ?? "Unknown account"}
                 </td>
-                <td className="hidden py-2 pr-4 text-[#5f5f5f] md:table-cell">{categoryName}</td>
+                <td className="hidden py-2 pr-4 text-[#5f5f5f] lg:table-cell">{categoryName}</td>
                 <td
                   className={[
                     "whitespace-nowrap py-2 pl-4 text-right font-semibold tabular-nums",

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
@@ -46,17 +46,17 @@ const MOBILE_LABELS: Record<string, string> = {
 
 function desktopNavClass(isActive: boolean): string {
   return [
-    "flex items-center justify-between px-3 py-2 text-[12px] font-semibold transition",
+    "flex items-center justify-between px-3 py-2 text-[12px] font-semibold transition pointer-coarse:min-h-11",
     isActive
-      ? "bg-[#e23b2e] text-white"
+      ? "bg-[#c7261b] text-white"
       : "text-white/65 hover:bg-white/10 hover:text-white",
   ].join(" ");
 }
 
 function mobileNavClass(isActive: boolean): string {
   return [
-    "flex flex-col items-center justify-center gap-1 py-2.5 text-[9px] font-bold uppercase tracking-[0.06em]",
-    isActive ? "text-[#e23b2e]" : "text-[#5f5f5f]",
+    "flex flex-col items-center justify-center gap-1 py-2.5 text-[10px] font-bold uppercase tracking-[0.06em]",
+    isActive ? "text-[#c7261b]" : "text-[#5f5f5f]",
   ].join(" ");
 }
 
@@ -109,11 +109,32 @@ export function AppShell() {
   const { user, signOut } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuButtonRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
   const navItems = visibleNavItems();
+
+  const restoreFocusRef = useRef(false);
+
+  function closeMenu(restoreFocus = true) {
+    restoreFocusRef.current = restoreFocus;
+    setMenuOpen(false);
+  }
 
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
+
+  useEffect(() => {
+    if (menuOpen) {
+      closeButtonRef.current?.focus();
+      return;
+    }
+    if (restoreFocusRef.current) {
+      restoreFocusRef.current = false;
+      menuButtonRef.current?.focus();
+    }
+  }, [menuOpen]);
 
   useEffect(() => {
     if (!menuOpen) {
@@ -121,7 +142,33 @@ export function AppShell() {
     }
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        setMenuOpen(false);
+        closeMenu();
+        return;
+      }
+      if (event.key !== "Tab") {
+        return;
+      }
+      const dialog = dialogRef.current;
+      if (!dialog) {
+        return;
+      }
+      const focusable = [...dialog.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )].filter((element) => element.getClientRects().length > 0);
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (!first || !last) {
+        return;
+      }
+      const active = document.activeElement;
+      if (event.shiftKey) {
+        if (active === first || !dialog.contains(active)) {
+          event.preventDefault();
+          last.focus();
+        }
+      } else if (active === last || !dialog.contains(active)) {
+        event.preventDefault();
+        first.focus();
       }
     }
     document.addEventListener("keydown", onKeyDown);
@@ -135,7 +182,7 @@ export function AppShell() {
 
   return (
     <>
-      <div className="flex min-h-screen bg-white">
+      <div className="flex min-h-screen bg-white" inert={menuOpen || undefined}>
         <a
           href="#main"
           className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:border-2 focus:border-[#111] focus:bg-white focus:px-3 focus:py-2 focus:text-[10px] focus:font-bold focus:uppercase focus:tracking-[0.12em] focus:text-[#111]"
@@ -147,7 +194,7 @@ export function AppShell() {
           <Link to="/" className="text-2xl font-black tracking-[-0.05em] text-white">
             Fin<span className="text-[#e23b2e]">.</span>
           </Link>
-          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
             Personal ledger
           </p>
           <nav aria-label="Main" className="mt-6 flex flex-1 flex-col gap-0.5">
@@ -163,7 +210,7 @@ export function AppShell() {
             ))}
           </nav>
           <div className="border-t border-white/15 pt-4">
-            <p className="truncate text-[10px] text-white/45">{user?.email}</p>
+            <p className="truncate text-[10px] text-white/60">{user?.email}</p>
             <button
               type="button"
               onClick={() => void signOut()}
@@ -178,22 +225,23 @@ export function AppShell() {
           <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b-2 border-[#111] bg-white px-4 py-3 md:px-6">
             <div className="flex min-w-0 items-center gap-3">
               <button
+                ref={menuButtonRef}
                 type="button"
                 onClick={() => setMenuOpen(true)}
                 aria-label="Open menu"
                 aria-expanded={menuOpen}
                 aria-controls="mobile-menu"
-                className="flex h-9 w-9 flex-col items-center justify-center gap-1 border-2 border-[#111] md:hidden"
+                className="flex h-11 w-11 flex-col items-center justify-center gap-1 border-2 border-[#111] md:hidden"
               >
                 <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
                 <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
                 <span aria-hidden="true" className="h-0.5 w-4 bg-[#111]" />
               </button>
-              <Link to="/" className="text-lg font-black tracking-[-0.05em] text-[#111] md:hidden">
+              <Link to="/" className="inline-flex min-h-11 min-w-11 items-center justify-center text-2xl font-black tracking-[-0.05em] text-[#111] md:hidden">
                 Fin<span className="text-[#e23b2e]">.</span>
               </Link>
               <p className="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-[#5f5f5f]">
-                Personal <span className="mx-2 text-[#e23b2e]">/</span>{" "}
+                Personal <span className="mx-2 text-[#c7261b]">/</span>{" "}
                 <span className="text-[#111]">{current}</span>
               </p>
             </div>
@@ -223,6 +271,7 @@ export function AppShell() {
 
       <nav
         aria-label="Primary mobile"
+        inert={menuOpen || undefined}
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 border-t-2 border-[#111] bg-white md:hidden"
       >
         {navItems.filter((item) => PRIMARY_MOBILE.has(item.to)).map((item) => (
@@ -247,6 +296,7 @@ export function AppShell() {
 
       {menuOpen ? (
         <div
+          ref={dialogRef}
           id="mobile-menu"
           role="dialog"
           aria-modal="true"
@@ -258,8 +308,9 @@ export function AppShell() {
               Fin<span className="text-[#e23b2e]">.</span>
             </span>
             <button
+              ref={closeButtonRef}
               type="button"
-              onClick={() => setMenuOpen(false)}
+              onClick={() => closeMenu()}
               className="border-2 border-white/30 px-3 py-2 text-[10px] font-bold uppercase tracking-[0.12em] text-white transition hover:border-white hover:bg-white hover:text-[#111]"
             >
               Close
@@ -275,7 +326,9 @@ export function AppShell() {
                 className={({ isActive }) =>
                   [
                     "block border-b border-white/10 py-3 text-sm font-semibold transition",
-                    isActive ? "text-[#e23b2e]" : "text-white/75 hover:text-white",
+                    isActive
+                      ? "-mx-3 bg-[#c7261b] px-3 text-white"
+                      : "text-white/75 hover:text-white",
                   ].join(" ")
                 }
               >

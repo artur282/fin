@@ -111,6 +111,22 @@ describe("Layout navigation", () => {
     expect(within(mobilePrimary).queryByRole("link", { name: "Conflicts" })).toBeNull();
   });
 
+  it("moves focus into the mobile menu and makes the shell inert while open", async () => {
+    renderShell();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+
+    expect(screen.getByRole("button", { name: "Close" })).toBe(document.activeElement);
+    expect(
+      screen.getByRole("navigation", { name: "Primary mobile" }).hasAttribute("inert"),
+    ).toBe(true);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(screen.queryByRole("dialog", { name: "Menu" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Open menu" })).toBe(document.activeElement);
+  });
+
   it("adds the Conflicts item to the mobile menu with the native bridge", async () => {
     installBridge(
       vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(
