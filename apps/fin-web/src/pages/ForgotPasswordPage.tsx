@@ -6,7 +6,7 @@ import { Button, ErrorBanner, TextField } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
 
 const LINK_CLASS =
-  "font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]";
+  "inline-flex min-h-6 items-center pointer-coarse:min-h-11 font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]";
 const NOTICE_CLASS =
   "mb-4 border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]";
 

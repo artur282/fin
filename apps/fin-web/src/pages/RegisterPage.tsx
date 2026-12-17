@@ -59,12 +59,12 @@ export function RegisterPage() {
           <p className="text-3xl font-black tracking-[-0.05em]">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
             Personal ledger
           </p>
         </div>
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#ff8a7a]">
             Bootstrap
           </p>
           <h2 className="mt-3 text-5xl font-black uppercase leading-[0.92] tracking-[-0.05em]">
@@ -77,8 +77,8 @@ export function RegisterPage() {
             only while the database has no users.
           </p>
         </div>
-        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/40">
-          Self-hosted · private by default · no bank connections
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
+          Self-hosted. Private by default. No bank connections.
         </p>
       </aside>
 
@@ -87,7 +87,7 @@ export function RegisterPage() {
           <p className="text-3xl font-black tracking-[-0.05em] lg:hidden">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e] lg:mt-0">
+          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c7261b] lg:mt-0">
             Bootstrap
           </p>
           <h1 className="mt-2 text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">
@@ -138,7 +138,7 @@ export function RegisterPage() {
           <p className="mt-4 text-center text-[11px] text-[#5f5f5f]">
             Already registered?{" "}
             <Link
-              className="font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]"
+              className="font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]"
               to="/login"
             >
               Sign in

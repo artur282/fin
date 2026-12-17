@@ -56,12 +56,12 @@ export function WelcomePage() {
           <p className="text-3xl font-black tracking-[-0.05em]">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-1 text-[9px] font-bold uppercase tracking-[0.2em] text-white/45">
+          <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.2em] text-white/60">
             Personal ledger
           </p>
         </div>
         <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e]">
+          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#ff8a7a]">
             Local first
           </p>
           <h2 className="mt-3 text-5xl font-black uppercase leading-[0.92] tracking-[-0.05em]">
@@ -74,8 +74,8 @@ export function WelcomePage() {
             than one device.
           </p>
         </div>
-        <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-white/40">
-          No account required · no bank connections · no invented metrics
+        <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-white/60">
+          No account required. No bank connections.
         </p>
       </aside>
 
@@ -84,7 +84,7 @@ export function WelcomePage() {
           <p className="text-3xl font-black tracking-[-0.05em] lg:hidden">
             Fin<span className="text-[#e23b2e]">.</span>
           </p>
-          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#e23b2e] lg:mt-0">
+          <p className="mt-8 text-[10px] font-bold uppercase tracking-[0.2em] text-[#c7261b] lg:mt-0">
             Welcome
           </p>
           <h1 className="mt-2 text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">
@@ -97,7 +97,7 @@ export function WelcomePage() {
           {error ? (
             <p
               role="alert"
-              className="mt-4 border-2 border-[#e23b2e] bg-[#fbe4e2] px-3 py-2 text-[11px] font-semibold text-[#8f2018]"
+              className="mt-4 border-2 border-[#c7261b] bg-[#fbe4e2] px-3 py-2 text-[11px] font-semibold text-[#8f2018]"
             >
               {error}
             </p>
