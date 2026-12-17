@@ -285,7 +285,7 @@ function ServerSettings() {
                       Last seen {formatDateTime(device.last_seen_at)}
                     </p>
                     {device.revoked_at ? (
-                      <p className="mt-0.5 text-xs text-amber-800">
+                      <p className="mt-0.5 text-xs text-[#7a4a00]">
                         Revoked {formatDateTime(device.revoked_at)}
                       </p>
                     ) : null}
@@ -382,7 +382,7 @@ function ServerSettings() {
         >
           <Link
             to="/settings/ai"
-            className="inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white"
+            className="inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white"
           >
             Manage AI providers
           </Link>

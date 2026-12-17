@@ -171,7 +171,7 @@ export function AccountsPage() {
         </p>
       ) : null}
 
-      <div className="grid gap-4 lg:grid-cols-3">
+      <div className="grid items-start gap-4 lg:grid-cols-3">
         <Card
           title="Your accounts"
           description="Active accounts sort first; archived accounts stay visible."

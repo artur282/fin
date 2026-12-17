@@ -96,6 +96,11 @@ describe("ReportsPage", () => {
     cleanup();
   });
 
+  it("shows the empty anomalies message once", async () => {
+    renderPage();
+    expect(await screen.findAllByText("No anomalies detected.")).toHaveLength(1);
+  });
+
   beforeEach(() => {
     mocks.monthlyReport.mockResolvedValue(report);
     mocks.anomalies.mockResolvedValue({

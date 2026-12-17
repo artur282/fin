@@ -87,7 +87,7 @@ describe("AskPage", () => {
     expect(screen.queryByLabelText("Question")).toBeNull();
   });
 
-  it("renders an answer with its AI label, citations and insufficient-data note", async () => {
+  it("renders an answer with its provider, citations and insufficient-data note", async () => {
     mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
     mocks.askAI.mockResolvedValue(answer);
     renderPage();
@@ -98,7 +98,7 @@ describe("AskPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask" }));
 
     expect(await screen.findByText(answer.answer)).toBeTruthy();
-    expect(screen.getByText("AI")).toBeTruthy();
+    expect(screen.getByText("Answer")).toBeTruthy();
     expect(screen.getByText("OpenAI · gpt-4o-mini")).toBeTruthy();
     expect(screen.getByText(/Insufficient data/)).toBeTruthy();
     expect(screen.getByText("Jan 10, 2026")).toBeTruthy();

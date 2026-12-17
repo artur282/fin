@@ -33,7 +33,7 @@ import { queryKeys, useAccounts, useExpenseCategories } from "../lib/queries";
 import type { AIOCRResponse, Transaction } from "../lib/types";
 
 const linkButtonClass =
-  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 const RECEIPT_FILE_ACCEPT = RECEIPT_IMAGE_MIMES.join(",");
 

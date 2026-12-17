@@ -28,7 +28,7 @@ const CashflowChart = lazy(() =>
 );
 
 const linkButtonClass =
-  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 export function DashboardPage() {
   const { user } = useAuth();
@@ -117,7 +117,7 @@ export function DashboardPage() {
             </p>
           ) : null}
 
-          <div className="grid gap-4 lg:grid-cols-3">
+          <div className="grid items-start gap-4 lg:grid-cols-3">
             <Card
               title="Net cashflow"
               description={
@@ -170,7 +170,7 @@ export function DashboardPage() {
               title="Accounts"
               description="Opening balance plus real transactions."
               actions={
-                <Link className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/accounts">
+                <Link className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-[11px] font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/accounts">
                   Manage
                 </Link>
               }
@@ -212,7 +212,7 @@ export function DashboardPage() {
               title="Latest transactions"
               description="The 10 most recent transactions."
               actions={
-                <Link className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/transactions">
+                <Link className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-[11px] font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]" to="/transactions">
                   View all
                 </Link>
               }

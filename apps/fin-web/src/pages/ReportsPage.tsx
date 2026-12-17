@@ -126,7 +126,7 @@ export function ReportsPage() {
         description="Income, expenses and budget variance computed from real transactions, converted with FX rates when a rate applies."
         actions={
           <div className="flex flex-wrap items-end gap-3">
-            <div className="w-44">
+            <div className="w-56">
               <TextField
                 label="Month"
                 type="month"
@@ -206,9 +206,7 @@ export function ReportsPage() {
         >
           {anomaliesQuery.isPending ? (
             <Spinner label="Checking anomalies" />
-          ) : anomalies.length === 0 ? (
-            <p className="text-sm text-slate-600">No anomalies detected.</p>
-          ) : (
+          ) : anomalies.length === 0 ? null : (
             <ul className="divide-y divide-slate-100">
               {anomalies.map((anomaly) => (
                 <li key={anomaly.id} className="py-2">
@@ -254,7 +252,7 @@ export function ReportsPage() {
                 </Card>
               </div>
 
-              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="grid items-start gap-4 lg:grid-cols-2">
                 <Card
                   title="Top expense categories"
                   description="The five largest expense categories in this month."
@@ -347,7 +345,7 @@ export function ReportsPage() {
             </Card>
           )}
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
             <Card
               title="Subscriptions"
               description="Active subscriptions and their normalized monthly cost."

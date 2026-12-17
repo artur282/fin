@@ -251,7 +251,7 @@ export function AISettingsPage() {
         title="AI settings"
         description="Configure the providers used by Ask and receipt OCR. Keys are encrypted on the server and never returned."
         actions={
-          <Link to="/settings" className="text-[11px] font-bold uppercase tracking-[0.06em] text-[#e23b2e] underline decoration-2 underline-offset-4 hover:text-[#111]">
+          <Link to="/settings" className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-[11px] font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]">
             Back to settings
           </Link>
         }
@@ -415,12 +415,12 @@ export function AISettingsPage() {
               hint="Optional. Must start with http:// or https://."
             />
 
-            <label className="flex items-center gap-2 text-sm font-medium text-slate-800 sm:col-span-2">
+            <label className="flex items-center gap-2 text-sm font-medium text-slate-800 pointer-coarse:min-h-11 sm:col-span-2">
               <input
                 type="checkbox"
                 checked={form.enabled}
                 onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
-                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                className="h-6 w-6 shrink-0 rounded border-slate-300 text-teal-700"
               />
               Enabled
             </label>

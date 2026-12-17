@@ -424,10 +424,10 @@ export function ImportsPage() {
                     }
                   />
                 </div>
-                <label className="flex items-center gap-2 text-sm text-slate-800">
+                <label className="flex items-center gap-2 text-sm text-slate-800 pointer-coarse:min-h-11">
                   <input
                     type="checkbox"
-                    className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                    className="h-6 w-6 shrink-0 rounded border-slate-300 text-teal-700"
                     checked={mappingForm.normalizeCounterparty}
                     onChange={(event) =>
                       setMappingForm({

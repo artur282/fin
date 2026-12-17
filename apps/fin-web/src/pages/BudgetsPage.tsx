@@ -151,7 +151,7 @@ export function BudgetsPage() {
         title="Budgets"
         description="Budgets count the whole category subtree, or every expense in the currency when no category is set."
         actions={
-          <div className="w-44">
+          <div className="w-56">
             <TextField
               label="Month"
               type="month"
@@ -357,10 +357,10 @@ export function BudgetsPage() {
                 hint="Taken from your base currency."
                 value={currency}
               />
-              <label className="flex items-center gap-2 text-sm text-slate-800 sm:col-span-2">
+              <label className="flex items-center gap-2 text-sm text-slate-800 pointer-coarse:min-h-11 sm:col-span-2">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                  className="h-6 w-6 shrink-0 rounded border-slate-300 text-teal-700"
                   checked={form.rollover}
                   onChange={(event) =>
                     setForm({ ...form, rollover: event.target.checked })

@@ -54,7 +54,7 @@ function readFilters(params: URLSearchParams): AppliedFilters {
 }
 
 const linkButtonClass =
-  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 export function TransactionsPage() {
   const queryClient = useQueryClient();
@@ -227,6 +227,14 @@ export function TransactionsPage() {
       <PageHeader
         title="Transactions"
         description="Filter the ledger, page through results and record new transactions."
+        actions={
+          <a
+            href="#add-transaction"
+            className="inline-flex items-center justify-center border-2 border-[#111] bg-white px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-[#111] transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white"
+          >
+            Add transaction
+          </a>
+        }
       />
 
       {supportingErrorInfo ? (
@@ -344,10 +352,11 @@ export function TransactionsPage() {
           </div>
         </Card>
 
-        <Card
-          title="Add transaction"
-          description="Amounts become integer minor units using the account currency."
-        >
+        <div id="add-transaction" className="scroll-mt-24">
+          <Card
+            title="Add transaction"
+            description="Amounts become integer minor units using the account currency."
+          >
           {activeAccounts.length === 0 ? (
             <EmptyState
               title="No active account available"
@@ -436,7 +445,8 @@ export function TransactionsPage() {
               </div>
             </form>
           )}
-        </Card>
+          </Card>
+        </div>
       </div>
     </>
   );

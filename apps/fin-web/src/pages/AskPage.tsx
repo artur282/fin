@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { useMutation } from "@tanstack/react-query";
 
 import {
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -20,7 +19,7 @@ import { useAIStatus } from "../lib/queries";
 import type { AIAskResponse, Transaction } from "../lib/types";
 
 const linkButtonClass =
-  "inline-flex items-center justify-center border-2 border-[#111] bg-[#e23b2e] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
+  "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111] hover:text-white";
 
 function CitedTransactionRow({ transaction }: { transaction: Transaction }) {
   return (
@@ -53,7 +52,7 @@ function AnswerCard({ answer }: { answer: AIAskResponse }) {
   const usage = formatTokenUsage(answer.usage);
 
   return (
-    <Card title="Answer" actions={<Badge tone="success">AI</Badge>}>
+    <Card title="Answer">
       <div className="space-y-5">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
           <span className="font-medium text-slate-700">
