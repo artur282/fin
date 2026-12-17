@@ -20,8 +20,8 @@ Branch: main (work units as commits). Delivery strategy: ask-on-risk. Test runne
 - T3 [S3] inline - done (e3b9deb, 048887d)
 - T4 [S4] inline - done (e3b9deb, 048887d)
 - T5 [S5] inline - done (e3b9deb, fa7a05e, 048887d)
-- T6 [S6] inline - done (docs commit: chart, config, visit report, Señal tokens/README, ignore rule for wiring.json)
-- T7 [S7] inline - in progress (make check passed; verification recorded, issue close pending)
+- T6 [S6] inline - done (bfffb2c: chart, config, visit report, Señal tokens/README, ignore rule for wiring.json)
+- T7 [S7] inline - done (make check passed; Playwright/dom-probe clean; commits e3b9deb..bfffb2c; issue #69 closed)
 
 ## Log
 
@@ -29,3 +29,4 @@ Branch: main (work units as commits). Delivery strategy: ask-on-risk. Test runne
 - L2: Installed unslop-anything and unslop into ~/.config/opencode/skills (installed skills are user-level, not committed). Audit run: detector on src (105 findings: 91 tracked-caps-label, 6 heavy-weight, 4 template-punctuation, 2 oops-error, 1 animate-layout, 1 static-badge); Playwright screenshots + dom-probe on 13 routes at 390/768/1280/1920; 200% zoom (640 px) and 320 px checks; keyboard tab and mobile drawer checks. Case: light treatment inside the chosen Señal brand. Brand tells accepted: tracked-caps-label and heavy-weight (design/senal/tokens.json, README rule 5, user chose Señal in odd/tasks/fin-senal-ui.md). Issue #69 opened. Demo server started with scripts/demo.sh against fin_demo seed.
 - L3: Fixed contrast (signalDark/signalOnDark/warningInk/placeholder/white opacity), target sizes (coarse-pointer 44 px, 24 px links/checkboxes, 44 px menu/brand, shrink-0), 16 px inputs, responsive overflow (min-w-0, table columns lg, items-start grids, w-56 month inputs, PageHeader flex), Reports duplicate anomalies copy, mobile drawer focus/inert/trap/restore, type drift (9->10 px labels, 12 px hints/errors, 14 px card titles), error copy, auth footer copy, static AI badge, ProgressBar layout transition, pressed states, Add transaction header anchor.
 - L4: Verification 2026-12-17: make check passed (py-core 80, API, CLI, fin-web 299 tests + vite build). Playwright probes: 0 detector findings with config ignoreRules; dom-probe clean (0 contrast fails, 0 <24 px targets, no clipping, no overflow) at 320/390/640/768/1280/1920; drawer focus trap/inert/restore verified; touch emulation 44 px controls, 24 px checkbox; input font 16 px. Wiring check kept 35/35 links, 2/2 test ids, 32/32 files; 1 intentional onClick handler change (closeMenu) documented in the visit report. Report: .unslop-anything/visits/2026-12-17-1230-web-app.md.
+- L5: Feature closed. Commit series on main: e3b9deb (primitives/shell), fa7a05e (auth pages), 048887d (app pages), bfffb2c (docs/artifacts), and this verification log commit. Issue #69 closed; pushed to origin/main. Not released: web-only design/accessibility polish, no packaging or API change.
