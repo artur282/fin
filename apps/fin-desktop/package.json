@@ -1,7 +1,7 @@
 {
   "name": "fin-desktop",
   "private": true,
-  "version": "0.2.1",
+  "version": "0.2.2",
   "type": "module",
   "description": "Fin desktop shell: a Tauri 2 window around the existing fin-web build",
   "scripts": {
