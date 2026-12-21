@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.login
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +26,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.ui.rememberLocalNetworkAccess
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalErrorCard
@@ -46,10 +48,18 @@ fun LoginScreen(
     onBack: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val requireLocalNetwork = rememberLocalNetworkAccess()
+    val submit = {
+        requireLocalNetwork(
+            state.baseUrl,
+            { viewModel.submit() },
+            { viewModel.onLocalNetworkDenied() },
+        )
+    }
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .background(Paper)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
@@ -128,7 +138,7 @@ fun LoginScreen(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
                 enabled = !state.submitting,
-                onSubmit = viewModel::submit,
+                onSubmit = submit,
             )
 
             if (state.error != null) {
@@ -147,7 +157,7 @@ fun LoginScreen(
             Spacer(Modifier.height(20.dp))
             SenalButton(
                 text = if (state.submitting) "Signing in" else "Sign in",
-                onClick = viewModel::submit,
+                onClick = submit,
                 enabled = !state.submitting,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -155,12 +165,17 @@ fun LoginScreen(
 
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "The Android emulator reaches your machine at 10.0.2.2. On a physical device use the host LAN address.",
+            text = "The Android emulator reaches your machine at 10.0.2.2. On a physical " +
+                "device use the host LAN address; Android asks for local network access the " +
+                "first time.",
             style = MaterialTheme.typography.bodySmall,
             color = Gray,
         )
         Spacer(Modifier.height(24.dp))
-        SenalLabel("No offline cache · Tokens encrypted with the Android Keystore", color = Gray)
+        SenalLabel(
+            "Tokens encrypted with the Android Keystore · Offline ledger synced with your server",
+            color = Gray,
+        )
         Spacer(Modifier.height(32.dp))
     }
 }

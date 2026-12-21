@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.moves
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,6 +44,7 @@ fun TransactionDetailScreen(
     moveId: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    showSyncState: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val move = state.items.firstOrNull { it.id == moveId }
@@ -55,7 +57,7 @@ fun TransactionDetailScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -101,12 +103,13 @@ fun TransactionDetailScreen(
                     label = "State",
                     value = when {
                         move.conflict -> "Conflict · resolve before editing"
+                        !showSyncState -> "Stored on this device"
                         move.pending -> "Pending sync"
                         else -> "Synced"
                     },
                     valueColor = when {
                         move.conflict -> Signal
-                        move.pending -> Warning
+                        showSyncState && move.pending -> Warning
                         else -> Ink
                     },
                 )
@@ -139,7 +142,11 @@ fun TransactionDetailScreen(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(24.dp))
-            SenalLabel("Local data · no network calls", color = Muted)
+            SenalLabel(
+                if (showSyncState) "Local mirror · syncs with your server"
+                else "Local data · no network calls",
+                color = Muted,
+            )
             Spacer(Modifier.height(32.dp))
         }
     }
@@ -167,6 +174,7 @@ fun TransactionDetailScreen(
     state.deleteCandidate?.let { item ->
         ConfirmDeleteDialog(
             item = item,
+            showSync = showSyncState,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,
         )

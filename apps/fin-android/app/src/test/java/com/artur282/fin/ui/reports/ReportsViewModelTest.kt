@@ -86,12 +86,16 @@ class ReportsViewModelTest {
         advanceUntilIdle()
 
         assertEquals(emptyList<Pair<String?, String?>>(), reader.calls)
-        assertNotNull(viewModel.state.value.error)
+        assertNull(viewModel.state.value.error)
+        assertNotNull(viewModel.state.value.validationError)
         assertEquals(
             "Currency must be a three-letter ISO-4217 code",
-            viewModel.state.value.error,
+            viewModel.state.value.validationError,
         )
         assertEquals("EURO", viewModel.state.value.currencyInput)
+
+        viewModel.onCurrencyChange("USD")
+        assertNull(viewModel.state.value.validationError)
     }
 
     @Test
@@ -113,6 +117,31 @@ class ReportsViewModelTest {
         assertEquals("EUR", viewModel.state.value.report?.currency)
     }
 
+    @Test
+    fun previousAndNextMonthReloadTheSelectedMonth() = runTest(dispatcher) {
+        val reader = FakeLedgerReader()
+        val viewModel = ReportsViewModel(reader, localSession(this))
+        viewModel.load()
+        advanceUntilIdle()
+
+        viewModel.previousMonth()
+        advanceUntilIdle()
+        assertEquals("2026-04", viewModel.state.value.report?.month)
+
+        viewModel.nextMonth()
+        advanceUntilIdle()
+        assertEquals("2026-05", viewModel.state.value.report?.month)
+
+        assertEquals(
+            listOf<Pair<String?, String?>>(
+                null to null,
+                "2026-04" to null,
+                "2026-05" to null,
+            ),
+            reader.calls,
+        )
+    }
+
     private fun localSession(scope: CoroutineScope): SessionRepository = SessionRepository(
         FakeProfileStore(local = LocalProfile("profile-1", "EUR")),
         FakeSessionApi(),
@@ -128,7 +157,7 @@ class ReportsViewModelTest {
             calls += month to currency
             val target = currency ?: "EUR"
             return MonthlyReportDto(
-                month = "2026-05",
+                month = month ?: "2026-05",
                 currency = target,
                 incomeMinor = 100,
                 expensesMinor = 40,

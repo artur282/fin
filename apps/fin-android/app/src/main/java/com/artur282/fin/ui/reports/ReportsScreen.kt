@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.reports
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -53,7 +54,7 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -95,6 +96,14 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
                 imeAction = ImeAction.Done,
                 onSubmit = viewModel::applyCurrency,
             )
+            state.validationError?.let { message ->
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = Signal,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             SenalButton(
                 text = "Load currency",
@@ -114,6 +123,26 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
                 style = SenalNumberLarge,
                 color = Ink,
             )
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SenalButton(
+                    text = "Previous month",
+                    onClick = viewModel::previousMonth,
+                    enabled = !state.loading && report != null,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                SenalButton(
+                    text = "Next month",
+                    onClick = viewModel::nextMonth,
+                    enabled = !state.loading && report != null,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             if (report != null) {
                 Spacer(Modifier.height(12.dp))
                 SenalKeyValueRow(

@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.accounts
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,10 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -50,18 +48,18 @@ object AccountListFilter {
 @Composable
 fun AccountsScreen(
     viewModel: AccountsViewModel,
-    initialFilter: String,
+    filter: String,
+    onFilterChange: (String) -> Unit,
     onOpenAccount: (String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    showSyncState: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    var filter by rememberSaveable(initialFilter) {
-        mutableStateOf(normalizeFilter(initialFilter))
-    }
+    val activeFilter = normalizeFilter(filter)
 
-    val visible = remember(state.items, filter) {
-        when (filter) {
+    val visible = remember(state.items, activeFilter) {
+        when (activeFilter) {
             AccountListFilter.ARCHIVED -> state.items.filter { it.account.archivedAt != null }
             AccountListFilter.ACTIVE -> state.items.filter { it.account.archivedAt == null }
             else -> state.items
@@ -70,14 +68,14 @@ fun AccountsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
             title = "Accounts",
-            subtitle = when (filter) {
+            subtitle = when (activeFilter) {
                 AccountListFilter.ARCHIVED -> "Archived accounts"
                 AccountListFilter.ACTIVE -> "Active accounts"
                 else -> "All accounts"
@@ -105,22 +103,22 @@ fun AccountsScreen(
         Row(Modifier.fillMaxWidth()) {
             FilterButton(
                 text = "All",
-                selected = filter == AccountListFilter.ALL,
-                onClick = { filter = AccountListFilter.ALL },
+                selected = activeFilter == AccountListFilter.ALL,
+                onClick = { onFilterChange(AccountListFilter.ALL) },
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
             FilterButton(
                 text = "Active",
-                selected = filter == AccountListFilter.ACTIVE,
-                onClick = { filter = AccountListFilter.ACTIVE },
+                selected = activeFilter == AccountListFilter.ACTIVE,
+                onClick = { onFilterChange(AccountListFilter.ACTIVE) },
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
             FilterButton(
                 text = "Archived",
-                selected = filter == AccountListFilter.ARCHIVED,
-                onClick = { filter = AccountListFilter.ARCHIVED },
+                selected = activeFilter == AccountListFilter.ARCHIVED,
+                onClick = { onFilterChange(AccountListFilter.ARCHIVED) },
                 modifier = Modifier.weight(1f),
             )
         }
@@ -134,15 +132,15 @@ fun AccountsScreen(
                 SenalEmptyState(
                     when {
                         state.loading -> "Loading accounts"
-                        filter == AccountListFilter.ARCHIVED -> "No archived accounts"
-                        filter == AccountListFilter.ACTIVE -> "No active accounts"
+                        activeFilter == AccountListFilter.ARCHIVED -> "No archived accounts"
+                        activeFilter == AccountListFilter.ACTIVE -> "No active accounts"
                         else -> "No accounts yet"
                     },
                 )
             } else {
                 visible.forEachIndexed { index, item ->
                     if (index > 0) SenalDivider()
-                    AccountRow(item) { onOpenAccount(item.account.id) }
+                    AccountRow(item, showSyncState) { onOpenAccount(item.account.id) }
                 }
             }
         }
@@ -168,7 +166,7 @@ private fun FilterButton(
 }
 
 @Composable
-private fun AccountRow(item: AccountItem, onClick: () -> Unit) {
+private fun AccountRow(item: AccountItem, showSyncState: Boolean, onClick: () -> Unit) {
     val account = item.account
     Row(
         modifier = Modifier
@@ -194,21 +192,23 @@ private fun AccountRow(item: AccountItem, onClick: () -> Unit) {
                 Spacer(Modifier.height(4.dp))
                 SenalLabel("Archived", color = Warning)
             }
-            when {
-                item.conflict -> {
-                    Spacer(Modifier.height(4.dp))
-                    SenalLabel("Conflict · resolve before editing", color = Signal)
-                }
-                item.pending -> {
-                    Spacer(Modifier.height(4.dp))
-                    SenalLabel("Pending sync", color = Warning)
+            if (showSyncState) {
+                when {
+                    item.conflict -> {
+                        Spacer(Modifier.height(4.dp))
+                        SenalLabel("Conflict · resolve before editing", color = Signal)
+                    }
+                    item.pending -> {
+                        Spacer(Modifier.height(4.dp))
+                        SenalLabel("Pending sync", color = Warning)
+                    }
                 }
             }
         }
     }
 }
 
-private fun normalizeFilter(value: String): String = when (value) {
+internal fun normalizeFilter(value: String): String = when (value) {
     AccountListFilter.ACTIVE, AccountListFilter.ARCHIVED -> value
     else -> AccountListFilter.ALL
 }

@@ -10,6 +10,7 @@ import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.auth.TokenStore
 import com.artur282.fin.domain.BaseUrl
+import com.artur282.fin.domain.LocalNetwork
 import com.artur282.fin.ui.describeFailure
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,6 +50,13 @@ class LoginViewModel(
         _state.update { it.copy(password = value, error = null, requestId = null) }
     }
 
+    /** The runtime ACCESS_LOCAL_NETWORK prompt was denied. */
+    fun onLocalNetworkDenied() {
+        _state.update {
+            it.copy(error = LocalNetwork.PERMISSION_DENIED_MESSAGE, requestId = null)
+        }
+    }
+
     fun submit() {
         val current = _state.value
         if (current.submitting) return
@@ -76,6 +84,7 @@ class LoginViewModel(
                     email = auth.user.email,
                     accessToken = auth.tokens.accessToken,
                     refreshToken = auth.tokens.refreshToken,
+                    baseCurrency = auth.user.baseCurrency,
                 )
                 _state.update { it.copy(submitting = false, password = "") }
                 session.onSignedIn()

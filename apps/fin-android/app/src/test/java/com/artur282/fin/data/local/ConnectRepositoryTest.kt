@@ -64,6 +64,9 @@ class ConnectRepositoryTest {
 
     @Test
     fun uploadsTheOutboxBeforeTheFirstSyncAndThenPulls() = runTest {
+        // A local profile with another base currency proves the server user's
+        // base currency is stored on connect.
+        profiles = FakeProfileStore(local = LocalProfile("profile-1", "USD"))
         LocalSeedRepository(store).seedIfEmpty("EUR")
         var accountsAtPush = -1
         val gateway = FakeGateway()
@@ -87,6 +90,9 @@ class ConnectRepositoryTest {
         assertEquals(1, profiles.savedLogins.size)
         assertEquals(BASE_URL, profiles.savedLogins.single()[0])
         assertEquals("ana@example.com", profiles.savedLogins.single()[1])
+        // The server user's base currency replaces the local profile's one.
+        assertEquals("EUR", profiles.savedLogins.single()[4])
+        assertEquals("EUR", profiles.baseCurrency())
         assertNull(profiles.localProfile())
         assertEquals(1, connected)
     }

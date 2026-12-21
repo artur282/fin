@@ -33,8 +33,10 @@ import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalTextField
+import com.artur282.fin.ui.minorUnitPreview
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
+import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Signal
 
@@ -91,6 +93,9 @@ internal fun MoveFormDialog(
     val categoryName = form.categoryId
         ?.let { id -> categories.firstOrNull { it.id == id }?.name }
         ?: "No category"
+    val accountCurrency = selectableAccounts.firstOrNull { it.id == form.accountId }
+        ?.currency
+        ?: "EUR"
 
     SenalDialog(
         title = if (form.id == null) "New move" else "Edit move",
@@ -122,6 +127,10 @@ internal fun MoveFormDialog(
             keyboardType = KeyboardType.Text,
             enabled = !form.saving,
         )
+        minorUnitPreview(form.amount, accountCurrency)?.let { preview ->
+            Spacer(Modifier.height(4.dp))
+            SenalLabel(preview, color = Muted)
+        }
         Spacer(Modifier.height(12.dp))
 
         ChoiceField(
@@ -244,13 +253,20 @@ internal fun ChoiceField(
 @Composable
 internal fun ConfirmDeleteDialog(
     item: MoveItem,
+    showSync: Boolean,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val name = item.counterparty ?: item.description ?: "this move"
+    val message = when {
+        !showSync -> "Delete $name? This removes it from this device."
+        item.unsyncedCreate ->
+            "Delete $name? It has not reached the server, so it will be removed from this device."
+        else -> "Delete $name? It stays in the outbox until the server confirms the delete."
+    }
     SenalDialog(title = "Delete move", onDismiss = onDismiss) {
         Text(
-            text = "Delete ${item.counterparty ?: item.description ?: "this move"}? " +
-                "It stays in the outbox until the server confirms the delete.",
+            text = message,
             style = MaterialTheme.typography.bodyMedium,
             color = Ink,
         )

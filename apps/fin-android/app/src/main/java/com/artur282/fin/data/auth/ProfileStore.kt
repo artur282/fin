@@ -28,7 +28,13 @@ interface ProfileStore {
 
     fun baseCurrency(): String
 
-    fun saveLogin(baseUrl: String, email: String, accessToken: String, refreshToken: String)
+    fun saveLogin(
+        baseUrl: String,
+        email: String,
+        accessToken: String,
+        refreshToken: String,
+        baseCurrency: String,
+    )
 
     /** Removes the server tokens only; the local profile is managed separately. */
     fun clear()

@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.settings
 
+import com.artur282.fin.ui.components.senalContentWidth
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -20,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +91,13 @@ fun SettingsScreen(
     val context = LocalContext.current
     var showCurrencyDialog by remember { mutableStateOf(false) }
 
+    // Do not keep a typed passphrase in the fields after the flow succeeds.
+    LaunchedEffect(backupState.notice) {
+        val notice = backupState.notice ?: return@LaunchedEffect
+        if (notice.startsWith("Backup written")) exportPassphrase = ""
+        if (notice.startsWith("Ledger restored")) restorePassphrase = ""
+    }
+
     // The unknown-sources grant happens in system Settings, so re-read it when
     // the user comes back instead of trusting the value captured at compose time.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -105,7 +114,7 @@ fun SettingsScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -190,7 +199,7 @@ fun SettingsScreen(
         Spacer(Modifier.height(16.dp))
 
         if (fxRates != null) {
-            FxRatesCard(fxRates)
+            FxRatesCard(fxRates, showPending = localProfile == null)
             Spacer(Modifier.height(16.dp))
         }
 

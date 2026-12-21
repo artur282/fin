@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug only: the API runs on the host machine over plain HTTP and is reached
+  from the emulator at http://10.0.2.2:8000. Release builds use the HTTPS-only
+  policy in src/main.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

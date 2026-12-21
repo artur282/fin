@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.accounts
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -47,6 +48,7 @@ fun AccountDetailScreen(
     accountsViewModel: AccountsViewModel,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    showSyncState: Boolean = true,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val accountActions by accountsViewModel.state.collectAsStateWithLifecycle()
@@ -54,7 +56,7 @@ fun AccountDetailScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -99,7 +101,7 @@ fun AccountDetailScreen(
                 SenalLabel("Opening balance plus live moves", color = Muted)
                 Spacer(Modifier.height(12.dp))
                 SenalDivider()
-                SenalKeyValueRow(label = "Type", value = account.type)
+                SenalKeyValueRow(label = "Type", value = accountTypeLabel(account.type))
                 SenalDivider()
                 SenalKeyValueRow(label = "Institution", value = account.institution ?: "—")
                 SenalDivider()
@@ -113,14 +115,16 @@ fun AccountDetailScreen(
                     Spacer(Modifier.height(8.dp))
                     SenalLabel("Archived account", color = Warning)
                 }
-                when {
-                    state.accountConflict -> {
-                        Spacer(Modifier.height(8.dp))
-                        SenalLabel("Conflict · resolve before editing", color = Signal)
-                    }
-                    state.accountPending -> {
-                        Spacer(Modifier.height(8.dp))
-                        SenalLabel("Pending sync", color = Warning)
+                if (showSyncState) {
+                    when {
+                        state.accountConflict -> {
+                            Spacer(Modifier.height(8.dp))
+                            SenalLabel("Conflict · resolve before editing", color = Signal)
+                        }
+                        state.accountPending -> {
+                            Spacer(Modifier.height(8.dp))
+                            SenalLabel("Pending sync", color = Warning)
+                        }
                     }
                 }
             }
@@ -158,7 +162,7 @@ fun AccountDetailScreen(
                 } else {
                     state.moves.forEachIndexed { index, move ->
                         if (index > 0) SenalDivider()
-                        AccountMoveRow(move)
+                        AccountMoveRow(move, showSyncState)
                     }
                 }
             }
@@ -170,7 +174,7 @@ fun AccountDetailScreen(
 }
 
 @Composable
-private fun AccountMoveRow(move: AccountMoveItem) {
+private fun AccountMoveRow(move: AccountMoveItem, showSyncState: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -187,14 +191,16 @@ private fun AccountMoveRow(move: AccountMoveItem) {
                 move.categoryName?.let { add(it) }
             }.joinToString(" · ")
             SenalLabel(details, color = Muted)
-            when {
-                move.conflict -> {
-                    Spacer(Modifier.height(4.dp))
-                    SenalLabel("Conflict · resolve before editing", color = Signal)
-                }
-                move.pending -> {
-                    Spacer(Modifier.height(4.dp))
-                    SenalLabel("Pending sync", color = Warning)
+            if (showSyncState) {
+                when {
+                    move.conflict -> {
+                        Spacer(Modifier.height(4.dp))
+                        SenalLabel("Conflict · resolve before editing", color = Signal)
+                    }
+                    move.pending -> {
+                        Spacer(Modifier.height(4.dp))
+                        SenalLabel("Pending sync", color = Warning)
+                    }
                 }
             }
         }

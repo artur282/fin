@@ -31,8 +31,10 @@ import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalTextField
+import com.artur282.fin.ui.minorUnitPreview
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
+import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Signal
 
@@ -131,6 +133,10 @@ internal fun AccountFormDialog(
             placeholder = "0",
             enabled = !form.saving,
         )
+        minorUnitPreview(form.openingBalance, form.currency, signed = false)?.let { preview ->
+            Spacer(Modifier.height(4.dp))
+            SenalLabel(preview, color = Muted)
+        }
 
         form.error?.let { message ->
             Spacer(Modifier.height(12.dp))

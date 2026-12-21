@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.connect
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +25,7 @@ import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
+import com.artur282.fin.ui.rememberLocalNetworkAccess
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.settings.BackupUiState
 import com.artur282.fin.ui.settings.BackupViewModel
@@ -49,10 +51,18 @@ fun ConnectScreen(
         BackupUiState()
     }
     val exportBackup = rememberBackupExportAction(backup)
+    val requireLocalNetwork = rememberLocalNetworkAccess()
+    val submit = {
+        requireLocalNetwork(
+            state.baseUrl,
+            { viewModel.submit() },
+            { viewModel.onLocalNetworkDenied() },
+        )
+    }
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .imePadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
@@ -101,7 +111,7 @@ fun ConnectScreen(
                 keyboardType = KeyboardType.Password,
                 imeAction = ImeAction.Done,
                 enabled = !state.submitting,
-                onSubmit = viewModel::submit,
+                onSubmit = submit,
             )
 
             state.error?.let { message ->
@@ -120,7 +130,7 @@ fun ConnectScreen(
             Spacer(Modifier.height(20.dp))
             SenalButton(
                 text = if (state.submitting) "Connecting" else "Connect",
-                onClick = viewModel::submit,
+                onClick = submit,
                 enabled = !state.submitting,
                 modifier = Modifier.fillMaxWidth(),
             )

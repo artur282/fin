@@ -31,15 +31,15 @@ data class BackupCounts(
 
 /** English copy shared by the restore preview, the notice and the tests. */
 fun BackupCounts.summary(): String = listOf(
-    accounts to "account",
-    categories to "category",
-    transactions to "transaction",
-    subscriptions to "subscription",
-    budgets to "budget",
-    goals to "goal",
-    fxRates to "fx rate",
-).joinToString(", ") { (count, noun) ->
-    if (count == 1) "$count $noun" else "$count ${noun}s"
+    Triple(accounts, "account", "accounts"),
+    Triple(categories, "category", "categories"),
+    Triple(transactions, "transaction", "transactions"),
+    Triple(subscriptions, "subscription", "subscriptions"),
+    Triple(budgets, "budget", "budgets"),
+    Triple(goals, "goal", "goals"),
+    Triple(fxRates, "fx rate", "fx rates"),
+).joinToString(", ") { (count, singular, plural) ->
+    "$count ${if (count == 1) singular else plural}"
 }
 
 /**

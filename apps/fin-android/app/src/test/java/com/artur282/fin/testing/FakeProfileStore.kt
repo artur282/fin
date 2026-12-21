@@ -28,6 +28,7 @@ class FakeProfileStore(
 
     override fun clearLocalProfile() {
         local = null
+        currency = LocalProfile.DEFAULT_BASE_CURRENCY
     }
 
     override fun baseCurrency(): String = currency
@@ -37,9 +38,11 @@ class FakeProfileStore(
         email: String,
         accessToken: String,
         refreshToken: String,
+        baseCurrency: String,
     ) {
         session = true
-        savedLogins += listOf(baseUrl, email, accessToken, refreshToken)
+        currency = baseCurrency
+        savedLogins += listOf(baseUrl, email, accessToken, refreshToken, baseCurrency)
     }
 
     override fun clear() {

@@ -123,15 +123,17 @@ class AccountsViewModel(
         local.update { it.copy(form = null) }
     }
 
-    fun onNameChange(value: String) = updateForm { it.copy(name = value) }
+    fun onNameChange(value: String) = updateForm { it.copy(name = value, error = null) }
 
-    fun onTypeChange(value: String) = updateForm { it.copy(type = value) }
+    fun onTypeChange(value: String) = updateForm { it.copy(type = value, error = null) }
 
-    fun onCurrencyChange(value: String) = updateForm { it.copy(currency = value) }
+    fun onCurrencyChange(value: String) = updateForm { it.copy(currency = value, error = null) }
 
-    fun onInstitutionChange(value: String) = updateForm { it.copy(institution = value) }
+    fun onInstitutionChange(value: String) =
+        updateForm { it.copy(institution = value, error = null) }
 
-    fun onOpeningBalanceChange(value: String) = updateForm { it.copy(openingBalance = value) }
+    fun onOpeningBalanceChange(value: String) =
+        updateForm { it.copy(openingBalance = value, error = null) }
 
     fun save() {
         val form = local.value.form ?: return

@@ -34,6 +34,7 @@ class WelcomeViewModel(
             _state.update { it.copy(starting = true, error = null) }
             try {
                 profiles.useOnThisDevice()
+                _state.update { it.copy(starting = false) }
                 session.onLocal()
             } catch (e: CancellationException) {
                 throw e

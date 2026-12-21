@@ -202,6 +202,7 @@ class ConnectRepository(
             email = auth.user.email,
             accessToken = auth.tokens.accessToken,
             refreshToken = auth.tokens.refreshToken,
+            baseCurrency = auth.user.baseCurrency,
         )
         pending = null
         onConnected()

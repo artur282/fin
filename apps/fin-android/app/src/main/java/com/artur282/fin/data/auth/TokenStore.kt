@@ -68,6 +68,7 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
         prefs.edit()
             .remove(KEY_LOCAL_PROFILE_ID)
             .remove(KEY_MODE)
+            .remove(KEY_BASE_CURRENCY)
             .apply()
     }
 
@@ -79,6 +80,7 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
         email: String,
         accessToken: String,
         refreshToken: String,
+        baseCurrency: String,
     ) {
         prefs.edit()
             .putString(KEY_MODE, LocalProfile.MODE_SERVER)
@@ -86,6 +88,7 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
             .putString(KEY_EMAIL, email)
             .putString(KEY_ACCESS_TOKEN, accessToken)
             .putString(KEY_REFRESH_TOKEN, refreshToken)
+            .putString(KEY_BASE_CURRENCY, baseCurrency)
             .apply()
     }
 

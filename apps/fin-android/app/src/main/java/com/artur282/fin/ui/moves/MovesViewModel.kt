@@ -35,6 +35,8 @@ data class MoveItem(
     val notes: String?,
     val pending: Boolean,
     val conflict: Boolean,
+    /** A create that never reached the server; deleting it removes both sides. */
+    val unsyncedCreate: Boolean,
 )
 
 data class MoveFormState(
@@ -68,6 +70,7 @@ data class MovesUiState(
 class MovesViewModel(
     private val repository: MovesRepository,
     store: LocalStore,
+    private val onWritten: () -> Unit = {},
 ) : ViewModel() {
 
     private data class Local(
@@ -107,6 +110,10 @@ class MovesViewModel(
                     notes = row.notes,
                     pending = mutations.any { it.state == OutboxMutationEntity.STATE_PENDING },
                     conflict = mutations.any { it.state == OutboxMutationEntity.STATE_CONFLICT },
+                    unsyncedCreate = mutations.any {
+                        it.state == OutboxMutationEntity.STATE_PENDING &&
+                            it.op == MovesRepository.OP_CREATE
+                    },
                 )
             },
             accounts = accounts,
@@ -162,19 +169,21 @@ class MovesViewModel(
         local.update { it.copy(form = null) }
     }
 
-    fun onAccountChange(id: String) = updateForm { it.copy(accountId = id) }
+    fun onAccountChange(id: String) = updateForm { it.copy(accountId = id, error = null) }
 
-    fun onDateChange(value: String) = updateForm { it.copy(date = value) }
+    fun onDateChange(value: String) = updateForm { it.copy(date = value, error = null) }
 
-    fun onAmountChange(value: String) = updateForm { it.copy(amount = value) }
+    fun onAmountChange(value: String) = updateForm { it.copy(amount = value, error = null) }
 
-    fun onCounterpartyChange(value: String) = updateForm { it.copy(counterparty = value) }
+    fun onCounterpartyChange(value: String) =
+        updateForm { it.copy(counterparty = value, error = null) }
 
-    fun onDescriptionChange(value: String) = updateForm { it.copy(description = value) }
+    fun onDescriptionChange(value: String) =
+        updateForm { it.copy(description = value, error = null) }
 
-    fun onCategoryChange(id: String?) = updateForm { it.copy(categoryId = id) }
+    fun onCategoryChange(id: String?) = updateForm { it.copy(categoryId = id, error = null) }
 
-    fun onNotesChange(value: String) = updateForm { it.copy(notes = value) }
+    fun onNotesChange(value: String) = updateForm { it.copy(notes = value, error = null) }
 
     fun save() {
         val form = local.value.form ?: return
@@ -215,6 +224,7 @@ class MovesViewModel(
                         error = null,
                     )
                 }
+                onWritten()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -244,6 +254,7 @@ class MovesViewModel(
                         error = null,
                     )
                 }
+                onWritten()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -269,8 +280,9 @@ class MovesViewModel(
         fun factory(
             repository: MovesRepository,
             store: LocalStore,
+            onWritten: () -> Unit = {},
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { MovesViewModel(repository, store) }
+            initializer { MovesViewModel(repository, store, onWritten) }
         }
     }
 }

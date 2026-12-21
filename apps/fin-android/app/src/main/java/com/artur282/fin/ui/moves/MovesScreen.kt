@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.moves
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -66,7 +68,7 @@ fun MovesScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -160,9 +162,14 @@ fun MovesScreen(
     state.deleteCandidate?.let { item ->
         ConfirmDeleteDialog(
             item = item,
+            showSync = syncStatus != null,
             onConfirm = viewModel::confirmDelete,
             onDismiss = viewModel::dismissDelete,
         )
+    }
+
+    LaunchedEffect(showConflicts, sync?.conflicts?.size) {
+        if (showConflicts && sync?.conflicts.isNullOrEmpty()) showConflicts = false
     }
 
     if (showConflicts && syncStatus != null) {
@@ -226,7 +233,10 @@ private fun ConflictBanner(count: Int, onReview: () -> Unit) {
         border = BorderStroke(2.dp, Signal),
     ) {
         Column(Modifier.padding(16.dp)) {
-            SenalLabel("$count conflicts need a decision", color = Signal)
+            SenalLabel(
+                if (count == 1) "1 conflict needs a decision" else "$count conflicts need a decision",
+                color = Signal,
+            )
             Spacer(Modifier.height(6.dp))
             Text(
                 text = "The server rejected these offline changes. Nothing is merged automatically.",

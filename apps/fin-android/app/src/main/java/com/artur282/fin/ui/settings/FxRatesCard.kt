@@ -38,7 +38,11 @@ import com.artur282.fin.ui.theme.Warning
  * The list mirrors Room; add/delete queue outbox mutations through the view model.
  */
 @Composable
-fun FxRatesCard(viewModel: FxRatesViewModel, modifier: Modifier = Modifier) {
+fun FxRatesCard(
+    viewModel: FxRatesViewModel,
+    modifier: Modifier = Modifier,
+    showPending: Boolean = true,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     SenalCard(modifier) {
@@ -49,7 +53,9 @@ fun FxRatesCard(viewModel: FxRatesViewModel, modifier: Modifier = Modifier) {
         ) {
             SenalSectionTitle("FX rates")
             SenalLabel(
-                if (state.loading) "Loading" else "${state.items.size} rates",
+                if (state.loading) "Loading"
+                else if (state.items.size == 1) "1 rate"
+                else "${state.items.size} rates",
                 color = Muted,
             )
         }
@@ -105,12 +111,17 @@ fun FxRatesCard(viewModel: FxRatesViewModel, modifier: Modifier = Modifier) {
                                 Spacer(Modifier.height(4.dp))
                                 SenalLabel("Conflict · resolve in sync first", color = Signal)
                             }
-                            item.pending -> {
+                            item.pending && showPending -> {
                                 Spacer(Modifier.height(4.dp))
                                 SenalLabel("Pending sync", color = Warning)
                             }
                         }
                     }
+                    SenalMicroButton(
+                        text = "Edit",
+                        onClick = { viewModel.openEdit(item) },
+                    )
+                    Spacer(Modifier.width(8.dp))
                     SenalMicroButton(
                         text = "Delete",
                         onClick = { viewModel.requestDelete(item) },
@@ -175,7 +186,10 @@ private fun FxRateFormDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    SenalDialog(title = "New FX rate", onDismiss = onDismiss) {
+    SenalDialog(
+        title = if (form.id == null) "New FX rate" else "Edit FX rate",
+        onDismiss = onDismiss,
+    ) {
         SenalTextField(
             value = form.fromCurrency,
             onValueChange = onFromChange,

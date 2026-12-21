@@ -188,6 +188,42 @@ class FxRatesViewModelTest {
         collector.cancel()
     }
 
+    @Test
+    fun openEditPrefillsAndSavesAnUpdateThroughTheSyncHook() = runTest(dispatcher) {
+        val id = repository.create(FxRateInput("USD", "EUR", "2026-05-01", 800_000))
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect()
+        }
+        advanceUntilIdle()
+
+        val item = awaitState { it.items.isNotEmpty() }.items.single()
+        viewModel.openEdit(item)
+        val form = awaitState { it.form != null }.form!!
+        assertEquals(id, form.id)
+        assertEquals("USD", form.fromCurrency)
+        assertEquals("EUR", form.toCurrency)
+        assertEquals("2026-05-01", form.rateDate)
+        assertEquals("0.8", form.rate)
+
+        viewModel.onFromChange("EUR")
+        viewModel.onToChange("USD")
+        viewModel.onRateDateChange("2026-05-02")
+        viewModel.onRateChange("1.25")
+        viewModel.save()
+
+        val updated = awaitState {
+            it.form == null && it.items.singleOrNull()?.fromCurrency == "EUR"
+        }
+        val row = updated.items.single()
+        assertEquals("USD", row.toCurrency)
+        assertEquals("2026-05-02", row.rateDate)
+        assertEquals("1.25", row.displayRate)
+        assertEquals("FX rate updated", updated.notice)
+        assertEquals(1, writes)
+        assertEquals(1, store.outboxForEntity(id).size)
+        collector.cancel()
+    }
+
     private suspend fun TestScope.awaitState(
         predicate: (FxRatesUiState) -> Boolean,
     ): FxRatesUiState {

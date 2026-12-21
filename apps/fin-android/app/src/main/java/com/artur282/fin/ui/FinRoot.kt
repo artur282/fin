@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -17,7 +19,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.artur282.fin.AppContainer
@@ -30,6 +36,7 @@ import com.artur282.fin.ui.accounts.AccountDetailViewModel
 import com.artur282.fin.ui.accounts.AccountFormDialog
 import com.artur282.fin.ui.accounts.AccountsScreen
 import com.artur282.fin.ui.accounts.AccountsViewModel
+import com.artur282.fin.ui.accounts.normalizeFilter
 import com.artur282.fin.ui.components.SenalBottomBar
 import com.artur282.fin.ui.connect.ConnectScreen
 import com.artur282.fin.ui.connect.ConnectViewModel
@@ -53,55 +60,79 @@ import com.artur282.fin.ui.welcome.WelcomeViewModel
 @Composable
 fun FinRoot(container: AppContainer) {
     when (val current = container.session.state.collectAsStateWithLifecycle().value) {
-        SessionState.SignedIn -> key(MODE_SERVER) { MainShell(container, local = false) }
-        SessionState.Local -> {
+        SessionState.SignedIn -> SessionViewModels {
+            key(MODE_SERVER) { MainShell(container, local = false) }
+        }
+        SessionState.Local -> SessionViewModels {
             // Repairs a first run that was killed between the profile and the seed.
             LaunchedEffect(Unit) { runCatching { container.localProfiles.ensureSeeded() } }
             key(MODE_LOCAL) { MainShell(container, local = true) }
         }
-        is SessionState.SignedOut -> {
+        is SessionState.SignedOut -> SessionViewModels {
             var showLogin by rememberSaveable { mutableStateOf(false) }
-            if (showLogin) {
-                val loginViewModel: LoginViewModel = viewModel(
-                    factory = LoginViewModel.factory(
-                        api = container.api,
-                        tokenStore = container.tokenStore,
-                        session = container.session,
-                        onSignedIn = container::onSignedIn,
-                    ),
-                )
-                LoginScreen(
-                    viewModel = loginViewModel,
-                    expired = current.expired,
-                    onBack = { showLogin = false },
-                )
-            } else {
-                val welcomeViewModel: WelcomeViewModel = viewModel(
-                    factory = WelcomeViewModel.factory(
-                        profiles = container.localProfiles,
-                        session = container.session,
-                    ),
-                )
-                WelcomeScreen(
-                    viewModel = welcomeViewModel,
-                    onConnectServer = { showLogin = true },
-                )
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                if (showLogin) {
+                    val loginViewModel: LoginViewModel = viewModel(
+                        factory = LoginViewModel.factory(
+                            api = container.api,
+                            tokenStore = container.tokenStore,
+                            session = container.session,
+                            onSignedIn = container::onSignedIn,
+                        ),
+                    )
+                    LoginScreen(
+                        viewModel = loginViewModel,
+                        expired = current.expired,
+                        onBack = { showLogin = false },
+                    )
+                } else {
+                    val welcomeViewModel: WelcomeViewModel = viewModel(
+                        factory = WelcomeViewModel.factory(
+                            profiles = container.localProfiles,
+                            session = container.session,
+                        ),
+                    )
+                    WelcomeScreen(
+                        viewModel = welcomeViewModel,
+                        onConnectServer = { showLogin = true },
+                    )
+                }
             }
         }
     }
 }
 
+/**
+ * Gives every session branch its own [ViewModelStore]. Switching between
+ * local, server and signed-out sessions disposes the previous store, so
+ * ViewModels never carry callbacks, notices or form state across sessions.
+ */
+@Composable
+private fun SessionViewModels(content: @Composable () -> Unit) {
+    val owner = remember { SessionViewModelOwner() }
+    DisposableEffect(owner) {
+        onDispose { owner.viewModelStore.clear() }
+    }
+    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+        content()
+    }
+}
+
+private class SessionViewModelOwner : ViewModelStoreOwner {
+    override val viewModelStore: ViewModelStore = ViewModelStore()
+}
+
 @Composable
 private fun MainShell(container: AppContainer, local: Boolean) {
     var selectedTab by rememberSaveable { mutableStateOf(FinTab.HOME) }
-    var detail by rememberSaveable(stateSaver = DetailTargetSaver) {
-        mutableStateOf<DetailTarget?>(null)
+    var details by rememberSaveable(stateSaver = DetailTargetStackSaver) {
+        mutableStateOf(emptyList<DetailTarget>())
     }
     var showConnect by rememberSaveable { mutableStateOf(false) }
     val email = remember { container.tokenStore.email() }
     val baseUrl = remember { container.tokenStore.baseUrl() }
-    val localProfile = remember(local) {
-        if (local) container.tokenStore.localProfile() else null
+    var localProfile by remember(local) {
+        mutableStateOf(if (local) container.tokenStore.localProfile() else null)
     }
     // Local mode has nothing to sync and must never call the API.
     val syncStatus: SyncStatusViewModel? = if (local) {
@@ -145,6 +176,7 @@ private fun MainShell(container: AppContainer, local: Boolean) {
         factory = MovesViewModel.factory(
             repository = container.movesRepository,
             store = container.localStore,
+            onWritten = { syncStatus?.syncNow() },
         ),
     )
     // Hoisted so Home, the accounts list and the account detail share one form
@@ -160,7 +192,8 @@ private fun MainShell(container: AppContainer, local: Boolean) {
     val accountsState by accountsViewModel.state.collectAsStateWithLifecycle()
     val ledger: LedgerReader = if (local) container.localLedger else container.api
 
-    BackHandler(enabled = detail != null) { detail = null }
+    val popDetail = { details = details.dropLast(1) }
+    BackHandler(enabled = details.isNotEmpty()) { popDetail() }
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -169,13 +202,16 @@ private fun MainShell(container: AppContainer, local: Boolean) {
             WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
         ),
         bottomBar = {
-            if (detail == null) {
+            if (details.isEmpty()) {
                 SenalBottomBar(selected = selectedTab, onSelect = { selectedTab = it })
             }
         },
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
-            val target = detail
+        Box(
+            modifier = Modifier.fillMaxSize().padding(innerPadding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            val target = details.lastOrNull()
             when (target) {
                 is DetailTarget.Account -> {
                     val accountViewModel: AccountDetailViewModel = viewModel(
@@ -188,21 +224,31 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                     AccountDetailScreen(
                         viewModel = accountViewModel,
                         accountsViewModel = accountsViewModel,
-                        onBack = { detail = null },
+                        onBack = popDetail,
+                        showSyncState = !local,
                     )
                 }
 
                 is DetailTarget.AccountList -> AccountsScreen(
                     viewModel = accountsViewModel,
-                    initialFilter = target.filter,
-                    onOpenAccount = { detail = DetailTarget.Account(it) },
-                    onBack = { detail = null },
+                    filter = target.filter,
+                    onFilterChange = { filter ->
+                        details = details.dropLast(1) +
+                            DetailTarget.AccountList(normalizeFilter(filter))
+                    },
+                    onOpenAccount = {
+                        accountsViewModel.clearNotice()
+                        details = details + DetailTarget.Account(it)
+                    },
+                    onBack = popDetail,
+                    showSyncState = !local,
                 )
 
                 is DetailTarget.Move -> TransactionDetailScreen(
                     viewModel = movesViewModel,
                     moveId = target.id,
-                    onBack = { detail = null },
+                    onBack = popDetail,
+                    showSyncState = !local,
                 )
 
                 null -> when (selectedTab) {
@@ -214,9 +260,12 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                         HomeScreen(
                             viewModel = homeViewModel,
                             accountsViewModel = accountsViewModel,
-                            onAccountClick = { detail = DetailTarget.Account(it) },
+                            onAccountClick = {
+                                accountsViewModel.clearNotice()
+                                details = details + DetailTarget.Account(it)
+                            },
                             onOpenAccounts = { filter ->
-                                detail = DetailTarget.AccountList(filter)
+                                details = details + DetailTarget.AccountList(filter)
                             },
                         )
                     }
@@ -224,7 +273,10 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                     FinTab.MOVES -> MovesScreen(
                         viewModel = movesViewModel,
                         syncStatus = syncStatus,
-                        onOpenMove = { detail = DetailTarget.Move(it) },
+                        onOpenMove = {
+                            movesViewModel.clearNotice()
+                            details = details + DetailTarget.Move(it)
+                        },
                     )
 
                     FinTab.REPORTS -> {
@@ -264,9 +316,11 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                             fxRates = fxRatesViewModel,
                             localProfile = localProfile,
                             onChangeBaseCurrency = { raw ->
-                                runCatching {
+                                val result = runCatching {
                                     container.localProfiles.changeBaseCurrency(raw)
-                                }.exceptionOrNull()?.message
+                                }
+                                result.onSuccess { localProfile = it }
+                                result.exceptionOrNull()?.message
                             },
                             onConnectServer = { showConnect = true },
                         )

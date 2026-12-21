@@ -5,14 +5,13 @@ import androidx.compose.runtime.saveable.listSaver
 import com.artur282.fin.ui.accounts.AccountListFilter
 
 /**
- * The detail screen currently shown over the tab content. MainShell keeps it so
- * the bottom bar can hide and system back can close the detail without a
- * navigation library.
+ * Screens shown over the tab content. MainShell keeps a back stack of them so
+ * the bottom bar hides while a detail is open and system back pops one level.
  */
 sealed interface DetailTarget {
     val id: String
 
-    /** An account opened from Home. */
+    /** An account opened from Home or the accounts list. */
     data class Account(override val id: String) : DetailTarget
 
     /** A move opened from Moves. */
@@ -25,24 +24,29 @@ sealed interface DetailTarget {
     }
 }
 
+/** Encodes one target as a saveable string so the stack survives process death. */
+private fun DetailTarget.encode(): String = when (this) {
+    is DetailTarget.Account -> "account|$id"
+    is DetailTarget.Move -> "move|$id"
+    is DetailTarget.AccountList -> "accounts|$filter"
+}
+
+private fun decodeDetailTarget(value: String): DetailTarget? {
+    val separator = value.indexOf('|')
+    if (separator < 0) return null
+    val kind = value.substring(0, separator)
+    val argument = value.substring(separator + 1)
+    if (argument.isEmpty()) return null
+    return when (kind) {
+        "account" -> DetailTarget.Account(argument)
+        "move" -> DetailTarget.Move(argument)
+        "accounts" -> DetailTarget.AccountList(argument)
+        else -> null
+    }
+}
+
 /** Survives configuration changes and process death next to the selected tab. */
-val DetailTargetSaver: Saver<DetailTarget?, Any> = listSaver(
-    save = { target ->
-        when (target) {
-            null -> emptyList<String>()
-            is DetailTarget.Account -> listOf("account", target.id)
-            is DetailTarget.Move -> listOf("move", target.id)
-            is DetailTarget.AccountList -> listOf("accounts", target.filter)
-        }
-    },
-    restore = { saved ->
-        when (saved.firstOrNull()) {
-            "account" -> saved.getOrNull(1)?.let { DetailTarget.Account(it) }
-            "move" -> saved.getOrNull(1)?.let { DetailTarget.Move(it) }
-            "accounts" -> DetailTarget.AccountList(
-                saved.getOrNull(1) ?: AccountListFilter.ALL,
-            )
-            else -> null
-        }
-    },
+val DetailTargetStackSaver: Saver<List<DetailTarget>, Any> = listSaver(
+    save = { stack -> stack.map { it.encode() } },
+    restore = { saved -> saved.mapNotNull(::decodeDetailTarget) },
 )

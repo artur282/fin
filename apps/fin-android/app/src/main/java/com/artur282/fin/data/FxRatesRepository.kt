@@ -77,6 +77,52 @@ class FxRatesRepository(
         }
     }
 
+    suspend fun update(id: String, input: FxRateInput) {
+        gate.run {
+            store.inTransaction {
+                val row = store.fxRate(id)
+                    ?: throw IllegalArgumentException(NOT_FOUND_MESSAGE)
+                if (row.deletedAt != null) throw IllegalArgumentException(NOT_FOUND_MESSAGE)
+                val open = store.outboxForEntity(id)
+                if (open.any { it.state == OutboxMutationEntity.STATE_CONFLICT }) {
+                    throw IllegalStateException(CONFLICT_MESSAGE)
+                }
+                val clean = normalize(input)
+                val duplicate = store.allFxRates().any { other ->
+                    other.id != id &&
+                        other.fromCurrency == clean.fromCurrency &&
+                        other.toCurrency == clean.toCurrency &&
+                        other.rateDate == clean.rateDate
+                }
+                if (duplicate) throw IllegalArgumentException(DUPLICATE_MESSAGE)
+                val stamp = now()
+                store.upsertFxRate(
+                    row.copy(
+                        fromCurrency = clean.fromCurrency,
+                        toCurrency = clean.toCurrency,
+                        rateDate = clean.rateDate,
+                        rateMicros = clean.rateMicros,
+                        updatedAt = stamp,
+                    ),
+                )
+                val payload = PayloadJson.encodeToString(clean.createPayload())
+                val latest = open
+                    .filter { it.state == OutboxMutationEntity.STATE_PENDING }
+                    .maxByOrNull { it.createdAt }
+                when {
+                    latest == null -> store.putOutbox(
+                        newOutbox(id, OP_UPDATE, row.version, payload),
+                    )
+                    // A create that never reached the server keeps its create
+                    // op and only updates its values.
+                    latest.op == OP_CREATE || latest.op == OP_UPDATE ->
+                        store.putOutbox(latest.copy(payloadJson = payload))
+                    else -> throw IllegalStateException(NOT_FOUND_MESSAGE)
+                }
+            }
+        }
+    }
+
     suspend fun delete(id: String) {
         gate.run {
             store.inTransaction {

@@ -205,4 +205,58 @@ class FxRatesRepositoryTest {
         assertTrue(failure is IllegalArgumentException)
         assertEquals("FX rate not found", failure?.message)
     }
+
+    @Test
+    fun updatingAPendingCreateCoalescesIntoTheSameCreateMutation() = runTest {
+        val id = repository.create(FxRateInput("USD", "EUR", "2026-05-01", 800_000))
+
+        repository.update(id, FxRateInput("EUR", "USD", "2026-05-02", 1_250_000))
+
+        val row = store.fxRate(id)!!
+        assertEquals("EUR", row.fromCurrency)
+        assertEquals("USD", row.toCurrency)
+        assertEquals("2026-05-02", row.rateDate)
+        assertEquals(1_250_000L, row.rateMicros)
+        val mutation = store.outboxForEntity(id).single()
+        assertEquals("create", mutation.op)
+        val payload = Json.parseToJsonElement(mutation.payloadJson).jsonObject
+        assertEquals("EUR", payload["from_currency"]?.jsonPrimitive?.content)
+        assertEquals("1250000", payload["rate_micros"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun updatingASyncedRateQueuesOneUpdateAtItsServerVersion() = runTest {
+        val id = repository.create(FxRateInput("USD", "EUR", "2026-05-01", 800_000))
+        val create = store.outboxForEntity(id).single()
+        store.applyPushResult(
+            PushResponseDto(
+                applied = listOf(AppliedMutationDto(create.mutationId, id, version = 1, seq = 2)),
+            ),
+        )
+
+        repository.update(id, FxRateInput("USD", "EUR", "2026-05-01", 900_000))
+        repository.update(id, FxRateInput("USD", "EUR", "2026-05-01", 950_000))
+
+        val mutation = store.outboxForEntity(id).single()
+        assertEquals("update", mutation.op)
+        assertEquals(1, mutation.baseVersion)
+        val payload = Json.parseToJsonElement(mutation.payloadJson).jsonObject
+        assertEquals("950000", payload["rate_micros"]?.jsonPrimitive?.content)
+        assertEquals(950_000L, store.fxRate(id)?.rateMicros)
+    }
+
+    @Test
+    fun updatingOntoAnotherActivePairAndDateIsRejected() = runTest {
+        repository.create(FxRateInput("USD", "EUR", "2026-05-01", 800_000))
+        val id = repository.create(FxRateInput("GBP", "EUR", "2026-05-01", 900_000))
+        val before = store.fxRate(id)
+
+        val failure = runCatching {
+            repository.update(id, FxRateInput("USD", "EUR", "2026-05-01", 950_000))
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalArgumentException)
+        assertEquals("An active FX rate already exists for this pair and date", failure?.message)
+        assertEquals(before, store.fxRate(id))
+    }
 }

@@ -35,6 +35,7 @@ data class FxRateItem(
 )
 
 data class FxRateFormState(
+    val id: String? = null,
     val fromCurrency: String = "",
     val toCurrency: String = "",
     val rateDate: String = "",
@@ -103,17 +104,35 @@ class FxRatesViewModel(
         }
     }
 
+    fun openEdit(item: FxRateItem) {
+        local.update {
+            it.copy(
+                form = FxRateFormState(
+                    id = item.id,
+                    fromCurrency = item.fromCurrency,
+                    toCurrency = item.toCurrency,
+                    rateDate = item.rateDate,
+                    rate = item.displayRate,
+                ),
+                notice = null,
+                error = null,
+                deleteCandidate = null,
+            )
+        }
+    }
+
     fun dismissForm() {
         local.update { it.copy(form = null) }
     }
 
-    fun onFromChange(value: String) = updateForm { it.copy(fromCurrency = value) }
+    fun onFromChange(value: String) = updateForm { it.copy(fromCurrency = value, error = null) }
 
-    fun onToChange(value: String) = updateForm { it.copy(toCurrency = value) }
+    fun onToChange(value: String) = updateForm { it.copy(toCurrency = value, error = null) }
 
-    fun onRateDateChange(value: String) = updateForm { it.copy(rateDate = value) }
+    fun onRateDateChange(value: String) =
+        updateForm { it.copy(rateDate = value, error = null) }
 
-    fun onRateChange(value: String) = updateForm { it.copy(rate = value) }
+    fun onRateChange(value: String) = updateForm { it.copy(rate = value, error = null) }
 
     fun save() {
         val form = local.value.form ?: return
@@ -130,14 +149,15 @@ class FxRatesViewModel(
             rateDate = form.rateDate,
             rateMicros = micros,
         )
+        val id = form.id
         updateForm { it.copy(saving = true, error = null) }
         viewModelScope.launch {
             try {
-                repository.create(input)
+                if (id == null) repository.create(input) else repository.update(id, input)
                 local.update {
                     it.copy(
                         form = null,
-                        notice = "FX rate saved",
+                        notice = if (id == null) "FX rate saved" else "FX rate updated",
                         error = null,
                     )
                 }

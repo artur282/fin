@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.home
 
+import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,7 +74,7 @@ fun HomeScreen(
 
     Column(
         modifier = modifier
-            .fillMaxSize()
+            .senalContentWidth()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -179,7 +180,7 @@ fun HomeScreen(
             SenalSectionTitle("Accounts")
             Spacer(Modifier.height(8.dp))
             if (state.balances.isEmpty()) {
-                SenalEmptyState("No accounts yet")
+                SenalEmptyState(if (state.loading) "Loading accounts" else "No accounts yet")
             } else {
                 state.balances.forEachIndexed { index, balance ->
                     if (index > 0) SenalDivider()

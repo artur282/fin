@@ -10,6 +10,7 @@ import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.MonthlyReportDto
 import com.artur282.fin.ui.describeFailure
+import java.time.YearMonth
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -24,6 +25,8 @@ data class ReportsUiState(
     val report: MonthlyReportDto? = null,
     val error: String? = null,
     val requestId: String? = null,
+    /** Local input error shown under the field; never a network failure. */
+    val validationError: String? = null,
     /** Draft currency input; blank means the profile base currency. */
     val currencyInput: String = "",
 )
@@ -39,13 +42,21 @@ class ReportsViewModel(
 
     private var loadJob: Job? = null
     private var requestedCurrency: String? = null
+    private var requestedMonth: String? = null
 
     fun load() {
         requestLoad(force = false)
     }
 
     fun onCurrencyChange(value: String) {
-        _state.update { it.copy(currencyInput = value, error = null, requestId = null) }
+        _state.update {
+            it.copy(
+                currencyInput = value,
+                error = null,
+                requestId = null,
+                validationError = null,
+            )
+        }
     }
 
     /** Applies the draft currency: blank is base, otherwise a 3-letter code. */
@@ -53,13 +64,29 @@ class ReportsViewModel(
         val raw = _state.value.currencyInput.trim()
         val currency = if (raw.isEmpty()) null else raw.uppercase(Locale.ROOT)
         if (currency != null && !CURRENCY.matches(currency)) {
-            _state.update { it.copy(error = INVALID_CURRENCY, requestId = null) }
+            _state.update {
+                it.copy(error = null, requestId = null, validationError = INVALID_CURRENCY)
+            }
             return
         }
         requestedCurrency = currency
         if (currency != null) {
-            _state.update { it.copy(currencyInput = currency, error = null, requestId = null) }
+            _state.update {
+                it.copy(currencyInput = currency, error = null, requestId = null)
+            }
         }
+        requestLoad(force = true)
+    }
+
+    /** Moves the report to the previous or next month, keeping currency. */
+    fun previousMonth() = shiftMonth(-1)
+
+    fun nextMonth() = shiftMonth(1)
+
+    private fun shiftMonth(delta: Long) {
+        val current = _state.value.report?.month ?: YearMonth.now().toString()
+        val parsed = runCatching { YearMonth.parse(current) }.getOrNull() ?: return
+        requestedMonth = parsed.plusMonths(delta).toString()
         requestLoad(force = true)
     }
 
@@ -67,9 +94,14 @@ class ReportsViewModel(
         if (!force && loadJob?.isActive == true) return
         if (force) loadJob?.cancel()
         loadJob = viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null, requestId = null) }
+            _state.update {
+                it.copy(loading = true, error = null, requestId = null, validationError = null)
+            }
             try {
-                val report = ledger.monthlyReport(currency = requestedCurrency)
+                val report = ledger.monthlyReport(
+                    month = requestedMonth,
+                    currency = requestedCurrency,
+                )
                 _state.update {
                     it.copy(loading = false, report = report, error = null, requestId = null)
                 }

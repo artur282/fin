@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artur282.fin.data.local.ConnectOutcome
 import com.artur282.fin.data.local.ConnectRepository
 import com.artur282.fin.domain.BaseUrl
+import com.artur282.fin.domain.LocalNetwork
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -45,6 +46,13 @@ class ConnectViewModel(
 
     fun onPasswordChange(value: String) {
         _state.update { it.copy(password = value, error = null, requestId = null) }
+    }
+
+    /** The runtime ACCESS_LOCAL_NETWORK prompt was denied. */
+    fun onLocalNetworkDenied() {
+        _state.update {
+            it.copy(error = LocalNetwork.PERMISSION_DENIED_MESSAGE, requestId = null)
+        }
     }
 
     fun submit() {
