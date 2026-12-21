@@ -106,7 +106,7 @@ object DatabaseEncryption {
                     databaseFile.absolutePath,
                     EMPTY_PASSWORD,
                     null,
-                    SQLiteDatabase.OPEN_READWRITE,
+                    SQLiteDatabase.OPEN_READWRITE or SQLiteDatabase.CREATE_IF_NECESSARY,
                     null,
                     null,
                 )
@@ -120,16 +120,18 @@ object DatabaseEncryption {
                 val userVersion = plaintext.rawQuery("PRAGMA user_version", null).use { cursor ->
                     if (cursor.moveToFirst()) cursor.getInt(0) else 0
                 }
-                val escapedPath = temp.absolutePath.replace("'", "''")
-                val escapedPassphrase = passphrase.replace("'", "''")
-                plaintext.rawExecSQL(
-                    "ATTACH DATABASE '$escapedPath' AS encrypted KEY '$escapedPassphrase';",
+                // Bound parameters keep the passphrase out of SQL text and logs.
+                plaintext.execSQL(
+                    "ATTACH DATABASE ? AS encrypted KEY ?;",
+                    arrayOf(temp.absolutePath, passphrase),
                 )
-                plaintext.rawExecSQL("SELECT sqlcipher_export('encrypted');")
-                if (userVersion > 0) {
-                    plaintext.rawExecSQL("PRAGMA encrypted.user_version = $userVersion;")
+                plaintext.rawQuery("SELECT sqlcipher_export('encrypted');", null).use { cursor ->
+                    cursor.moveToFirst()
                 }
-                plaintext.rawExecSQL("DETACH DATABASE encrypted;")
+                if (userVersion > 0) {
+                    plaintext.execSQL("PRAGMA encrypted.user_version = $userVersion;")
+                }
+                plaintext.execSQL("DETACH DATABASE encrypted;")
             } finally {
                 plaintext.close()
             }

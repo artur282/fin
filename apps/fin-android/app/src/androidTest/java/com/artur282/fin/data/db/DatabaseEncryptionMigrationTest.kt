@@ -22,8 +22,7 @@ import org.junit.runner.RunWith
  * Room opens it, preserving rows and schema; a missing wrapped key is a typed
  * failure that leaves the encrypted file untouched.
  *
- * Device/emulator execution is pending in this environment; this test is
- * compiled with compileDebugAndroidTestKotlin.
+ * Runs on the emulator (connectedDebugAndroidTest) and in CI.
  */
 @RunWith(AndroidJUnit4::class)
 class DatabaseEncryptionMigrationTest {
