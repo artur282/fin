@@ -145,7 +145,7 @@ jobs:
         run: npm audit --audit-level=high
 
   android:
-    name: Fin Android (assemble, unit tests)
+    name: Fin Android (assemble, unit tests, androidTest compile)
     runs-on: ubuntu-24.04
     defaults:
       run:
@@ -170,7 +170,7 @@ jobs:
       - name: Build and test
         run: |
           for attempt in 1 2 3 4 5 6; do
-            if ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest; then
+            if ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin; then
               exit 0
             fi
             if [ "$attempt" -eq 6 ]; then
