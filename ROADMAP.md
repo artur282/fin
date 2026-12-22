@@ -1,6 +1,6 @@
 # Fin roadmap
 
-**Status:** Phase 1 is implemented and tagged as `v0.2.6`. The API, web
+**Status:** Phase 1 is implemented and tagged as `v0.2.7`. The API, web
 client, CLI and MCP proxy cover auth with rate limiting and password/email recovery,
 accounts, categories, transactions, server-authoritative sync, subscriptions, budgets,
 goals, monthly reports, cashflow forecast and manual FX conversion, CSV/PDF imports with
