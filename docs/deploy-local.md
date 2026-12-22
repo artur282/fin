@@ -102,6 +102,7 @@ Safe defaults are shown for development.
 | `FIN_RATE_LIMIT_ENABLED` | unset (enabled outside test) | Set `false` to disable the auth rate limiter; tests disable it unless explicitly enabled. |
 | `FIN_RATE_LIMIT_WINDOW_SECONDS` | `60` | Sliding window in seconds. |
 | `FIN_RATE_LIMIT_AUTH_REQUESTS` | `20` | Default requests per window per auth bucket. |
+| `FIN_RATE_LIMIT_REFRESH_REQUESTS` | `120` | Requests per window for the `refresh` bucket (overridable in `FIN_RATE_LIMIT_BUCKETS`). |
 | `FIN_RATE_LIMIT_BUCKETS` | `{}` | JSON map of per-bucket overrides; auth buckets are `register`, `login`, `refresh`, `password_forgot`, `password_reset`, `email_verify` and `email_resend`. |
 
 Rate limiting is an in-memory, single-process sliding window keyed on the ASGI
