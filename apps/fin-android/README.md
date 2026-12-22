@@ -11,8 +11,12 @@ A local profile can connect to an empty server account later; the local outbox
 is uploaded before the first bootstrap. It can also export its ledger to a
 versioned JSON file and restore it on the same device or on the desktop; see
 [Backup and restore](#backup-and-restore). Accounts can be created, edited,
-archived and unarchived on the device; categories, subscriptions, budgets and
-goals stay read-only mirrors; see [Limits](#limits).
+archived and unarchived on the device. In server mode a **More** tab opens
+Budgets, Goals (savings plans), Subscriptions, Forecast, AI Ask, AI providers,
+Receipts (OCR) and Imports, and Reports adds the AI monthly summary and
+anomalies cards; local mode hides those server features and explains they need
+a connected server. Categories, subscriptions, budgets and goals stay read-only
+mirrors in the offline ledger; see [Limits](#limits).
 
 ## Requirements
 
@@ -100,6 +104,14 @@ rejects cleartext.
   local mode foreign rows convert with the latest rate on or before each
   transaction date, direct pair then reciprocal, using integer-only half-away
   rounding like the API.
+- **More (server features)** — Budgets shows the current month's status with
+  alert colours, create/edit/delete and suggestions; Goals shows capped progress
+  with the linked balance; Subscriptions detects and confirms/ignores/deletes;
+  Forecast loads 3/6/12-month projections with renewals; AI Ask answers with
+  citations; AI providers adds, tests and removes providers without echoing the
+  key; Receipts runs OCR and creates the transaction; Imports infers the CSV
+  mapping, previews rows and commits. Server-mode Reports adds the AI summary
+  and anomalies cards.
 - **Accounts** — Home lists active balances with **New account**, **All
   accounts** and **Archived** entries. The accounts list filters All / Active /
   Archived and opens the account detail, which has **Edit account** and
@@ -296,9 +308,11 @@ sync semantics are unchanged; Room opens the file through
   encrypted only when exported with a passphrase.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
-- **Read-only mirrors.** Only transactions, accounts and FX rates are editable on
-  the device; categories, subscriptions, budgets and goals are synced but not
-  edited here. Accounts cannot be deleted on Android (archive instead), and
+- **Offline mirror scope.** Transactions, accounts and FX rates are edited in
+  the offline ledger; budgets, goals, subscriptions, forecast, AI, receipts and
+  imports require a connected server and are managed from the More screens
+  (categories, subscriptions, budgets and goals remain read-only mirrors in
+  Room). Accounts cannot be deleted on Android (archive instead), and
   changing an account currency is refused while live transactions exist.
   A local profile starts with one seeded `Cash` account and seven categories.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
@@ -376,6 +390,8 @@ app/src/main/java/com/artur282/fin/
   data/sync/                    SyncEngine, SyncStore/SyncApi contracts, worker, scheduler
   domain/                       Money and BaseUrl (pure Kotlin, unit tested)
   ui/                           theme, Señal primitives, welcome/connect and one package per tab
+  ui/features/                  More hub, budgets, goals, subscriptions, forecast, AI,
+                                receipts, imports and their view models
 app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)
@@ -390,6 +406,8 @@ app/src/test/java/com/artur282/fin/
   data/sync/SyncEngineTest.kt   bootstrap/push/conflict/pull/offline/replay fakes
   data/sync/SyncWorkerTest.kt   worker result mapping
   ui/accounts/AccountsViewModelTest.kt  account form, archive and sync hook
+  ui/features/FeatureViewModelsTest.kt  budgets, goals, subscriptions, forecast,
+                                        AI ask/providers, receipts, imports, reports AI
 app/src/androidTest/java/com/artur282/fin/data/db/
   DatabaseEncryptionMigrationTest.kt  plaintext -> SQLCipher migration (device run pending)
 ```
