@@ -11,6 +11,8 @@ declare const __FIN_APP_VERSION__: string;
 const appVersion =
   typeof __FIN_APP_VERSION__ !== "undefined" ? __FIN_APP_VERSION__ : "dev";
 
+export const FIN_APP_VERSION = appVersion;
+
 export const SERVICE_WORKER_PATH = "/sw.js";
 export const SERVICE_WORKER_CACHE_PREFIX = "fin-static-";
 export const SERVICE_WORKER_SCHEMA_VERSION = "1";

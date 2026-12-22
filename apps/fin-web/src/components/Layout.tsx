@@ -4,6 +4,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../lib/auth";
 import { nativeAvailable } from "../lib/native";
 import { SyncBar } from "./SyncBar";
+import { UpdateBanner } from "./UpdateBanner";
 import { Spinner } from "./ui";
 
 interface NavItem {
@@ -261,6 +262,7 @@ export function AppShell() {
           </header>
 
           <SyncBar />
+              <UpdateBanner />
 
           <main
             id="main"

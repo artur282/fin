@@ -584,3 +584,8 @@ export async function nativeRestoreBackup(
 export function downloadBackup(exported: NativeBackupExport): void {
   downloadJsonFile(exported.fileName, exported.document);
 }
+
+export async function nativeUpdateReadyVersion(): Promise<string | null> {
+  const value = await requireBridge()("update_ready_version");
+  return typeof value === "string" && value.length > 0 ? value : null;
+}
