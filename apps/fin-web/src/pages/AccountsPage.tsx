@@ -102,7 +102,7 @@ export function AccountsPage() {
     const currency = normalizeCurrency(form.currency);
     if (!isValidCurrencyCode(currency)) {
       setError({
-        message: "Currency must be a three-letter ISO-4217 code.",
+        message: "Currency must be a 3-10 character uppercase code.",
         requestId: null,
       });
       return;

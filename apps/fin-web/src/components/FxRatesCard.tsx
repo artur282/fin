@@ -76,11 +76,11 @@ export function FxRatesCard() {
     const from = normalizeCurrency(form.from_currency);
     const to = normalizeCurrency(form.to_currency);
     if (!isValidCurrencyCode(from)) {
-      setFormError("From currency must be a three-letter ISO-4217 code.");
+      setFormError("From currency must be a 3-10 character uppercase code.");
       return;
     }
     if (!isValidCurrencyCode(to)) {
-      setFormError("To currency must be a three-letter ISO-4217 code.");
+      setFormError("To currency must be a 3-10 character uppercase code.");
       return;
     }
     if (from === to) {

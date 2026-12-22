@@ -412,7 +412,7 @@ describe("SettingsPage FX rates in server mode", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",
-      "From currency must be a three-letter ISO-4217 code.",
+      "From currency must be a 3-10 character uppercase code.",
     );
     expect(mocks.createFxRate).not.toHaveBeenCalled();
   });
@@ -565,7 +565,7 @@ describe("SettingsPage in local mode", () => {
 
   it("reports a rejected currency and keeps the form", async () => {
     mocks.setBaseCurrency.mockRejectedValue(
-      "invalid write payload: currency must be a three-letter ISO-4217 code",
+      "invalid write payload: currency must be a 3-10 character uppercase code",
     );
     renderPage();
 
@@ -573,7 +573,7 @@ describe("SettingsPage in local mode", () => {
 
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",
-      "invalid write payload: currency must be a three-letter ISO-4217 code",
+      "invalid write payload: currency must be a 3-10 character uppercase code",
     );
     expect(mocks.applyProfile).not.toHaveBeenCalled();
   });

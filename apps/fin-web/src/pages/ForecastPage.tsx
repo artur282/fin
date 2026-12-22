@@ -136,7 +136,7 @@ export function ForecastPage() {
                 value={currency}
                 error={
                   currencyInvalid
-                    ? "Currency must be a three-letter ISO-4217 code"
+                    ? "Currency must be a 3-10 character uppercase code"
                     : undefined
                 }
                 onChange={(event) => setCurrency(event.target.value.toUpperCase())}

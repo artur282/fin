@@ -24,6 +24,8 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/goals", label: "Goals", end: false },
   { to: "/reports", label: "Reports", end: false },
   { to: "/forecast", label: "Forecast", end: false },
+  { to: "/plan", label: "Plan", end: false },
+  { to: "/framework", label: "Framework", end: false },
   { to: "/imports", label: "Imports", end: false },
   { to: "/ask", label: "Ask", end: false },
   { to: "/conflicts", label: "Conflicts", end: false, nativeOnly: true },

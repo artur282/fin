@@ -8,10 +8,6 @@
  */
 
 import type {
-  AccountBalance,
-  AnomalyList,
-  AISummaryInput,
-  AISummaryResponse,
   AIAskInput,
   AIAskResponse,
   AICategorizeInput,
@@ -23,8 +19,13 @@ import type {
   AIProviderPatch,
   AIProviderTest,
   AIStatus,
+  AISummaryInput,
+  AISummaryResponse,
   Account,
+  AccountBalance,
   AccountCreateInput,
+  Allocation,
+  AnomalyList,
   ApiErrorEnvelope,
   AuthResponse,
   Budget,
@@ -39,11 +40,14 @@ import type {
   Device,
   ForecastResponse,
   ForgotPasswordInput,
+  FrameworkApplyResult,
+  FrameworkDocument,
   FxRate,
   FxRateCreateInput,
   FxRatePatch,
   Goal,
   GoalCreateInput,
+  GoalMilestone,
   GoalPatch,
   ImportCommitResponse,
   ImportMappingInferInput,
@@ -52,11 +56,20 @@ import type {
   ImportPreviewInput,
   ImportPreviewResponse,
   ImportSummary,
+  Investment,
+  InvestmentList,
   MessageResponse,
   MonthlyReport,
+  PlanVsReal,
+  PlannedEvent,
+  PlannedEventInput,
+  PlanningSettings,
+  Projection,
   RegisterResult,
+  Reminder,
   ResendVerificationEmailInput,
   ResetPasswordInput,
+  Runway,
   Subscription,
   SubscriptionDetectionSummary,
   SubscriptionFilters,
@@ -66,6 +79,8 @@ import type {
   TransactionCreateInput,
   TransactionFilters,
   TransactionPage,
+  TransferInput,
+  TransferResult,
   User,
   VerifyEmailInput,
 } from "./types";
@@ -684,5 +699,123 @@ export const api = {
 
   ocrReceipt(input: AIOCRInput): Promise<AIOCRResponse> {
     return request<AIOCRResponse>("/v1/ai/ocr", { method: "POST", body: input });
+  },
+
+
+  createTransfer(input: TransferInput): Promise<TransferResult> {
+    return request<TransferResult>("/v1/transfers", { method: "POST", body: input });
+  },
+
+  deleteTransfer(id: string): Promise<void> {
+    return request<void>(`/v1/transfers/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  plannedEvents(filters: Record<string, string> = {}): Promise<PlannedEvent[]> {
+    return request<PlannedEvent[]>(`/v1/planned-events${queryString(filters)}`);
+  },
+
+  createPlannedEvent(input: PlannedEventInput): Promise<PlannedEvent> {
+    return request<PlannedEvent>("/v1/planned-events", { method: "POST", body: input });
+  },
+
+  updatePlannedEvent(id: string, patch: Partial<PlannedEventInput>): Promise<PlannedEvent> {
+    return request<PlannedEvent>(`/v1/planned-events/${encodeURIComponent(id)}`, { method: "PATCH", body: patch });
+  },
+
+  deletePlannedEvent(id: string): Promise<void> {
+    return request<void>(`/v1/planned-events/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  settlePlannedEvent(id: string): Promise<PlannedEvent> {
+    return request<PlannedEvent>(`/v1/planned-events/${encodeURIComponent(id)}/settle`, { method: "POST" });
+  },
+
+  postPlannedEvent(id: string): Promise<PlannedEvent> {
+    return request<PlannedEvent>(`/v1/planned-events/${encodeURIComponent(id)}/post`, { method: "POST" });
+  },
+
+  planningProjection(to: string, scenario = "base"): Promise<Projection> {
+    return request<Projection>(`/v1/planning/projection?to=${encodeURIComponent(to)}&scenario=${encodeURIComponent(scenario)}`);
+  },
+
+  planVsReal(from: string, to: string, currency?: string, scenario = "base"): Promise<PlanVsReal> {
+    const params = new URLSearchParams({ from, to, scenario });
+    if (currency) params.set("currency", currency);
+    return request<PlanVsReal>(`/v1/planning/plan-vs-real?${params.toString()}`);
+  },
+
+  planningSettings(): Promise<PlanningSettings> {
+    return request<PlanningSettings>("/v1/planning/settings");
+  },
+
+  updatePlanningSettings(input: Partial<PlanningSettings>): Promise<PlanningSettings> {
+    return request<PlanningSettings>("/v1/planning/settings", { method: "PATCH", body: input });
+  },
+
+  allocation(month: string, currency?: string): Promise<Allocation> {
+    const params = new URLSearchParams({ month });
+    if (currency) params.set("currency", currency);
+    return request<Allocation>(`/v1/planning/allocation?${params.toString()}`);
+  },
+
+  runway(currency?: string): Promise<Runway> {
+    const params = currency ? `?currency=${encodeURIComponent(currency)}` : "";
+    return request<Runway>(`/v1/planning/runway${params}`);
+  },
+
+  updateCategoryBucket(id: string, bucket: "needs" | "wants" | "savings" | null): Promise<Category> {
+    return request<Category>(`/v1/categories/${encodeURIComponent(id)}`, { method: "PATCH", body: { bucket } });
+  },
+
+  goalMilestones(goalId: string): Promise<GoalMilestone[]> {
+    return request<GoalMilestone[]>(`/v1/goals/${encodeURIComponent(goalId)}/milestones`);
+  },
+
+  createGoalMilestone(goalId: string, input: { name: string; target_minor: number; target_date?: string | null }): Promise<GoalMilestone> {
+    return request<GoalMilestone>(`/v1/goals/${encodeURIComponent(goalId)}/milestones`, { method: "POST", body: input });
+  },
+
+  deleteGoalMilestone(goalId: string, milestoneId: string): Promise<void> {
+    return request<void>(`/v1/goals/${encodeURIComponent(goalId)}/milestones/${encodeURIComponent(milestoneId)}`, { method: "DELETE" });
+  },
+
+  reminders(): Promise<Reminder[]> {
+    return request<Reminder[]>("/v1/reminders");
+  },
+
+  createReminder(input: { title: string; due_date: string; cadence?: Reminder["cadence"]; notes?: string | null }): Promise<Reminder> {
+    return request<Reminder>("/v1/reminders", { method: "POST", body: input });
+  },
+
+  completeReminder(id: string): Promise<Reminder> {
+    return request<Reminder>(`/v1/reminders/${encodeURIComponent(id)}/complete`, { method: "POST" });
+  },
+
+  deleteReminder(id: string): Promise<void> {
+    return request<void>(`/v1/reminders/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  investments(): Promise<InvestmentList> {
+    return request<InvestmentList>("/v1/investments");
+  },
+
+  createInvestment(input: { name: string; symbol?: string | null; asset_class: Investment["asset_class"]; invested_minor: number; current_value_minor: number; currency: string; notes?: string | null }): Promise<Investment> {
+    return request<Investment>("/v1/investments", { method: "POST", body: input });
+  },
+
+  deleteInvestment(id: string): Promise<void> {
+    return request<void>(`/v1/investments/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
+  parseFramework(input: { filename: string; content: string }): Promise<FrameworkDocument> {
+    return request<FrameworkDocument>("/v1/ai/framework/parse", { method: "POST", body: input });
+  },
+
+  latestFramework(): Promise<FrameworkDocument> {
+    return request<FrameworkDocument>("/v1/ai/framework/latest");
+  },
+
+  applyFramework(id: string, input: Record<string, boolean> = {}): Promise<FrameworkApplyResult> {
+    return request<FrameworkApplyResult>(`/v1/ai/framework/${encodeURIComponent(id)}/apply`, { method: "POST", body: input });
   },
 };

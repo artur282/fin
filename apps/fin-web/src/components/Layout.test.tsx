@@ -52,6 +52,8 @@ const browserNavLabels = [
   "Goals",
   "Reports",
   "Forecast",
+  "Plan",
+  "Framework",
   "Imports",
   "Ask",
   "Settings",

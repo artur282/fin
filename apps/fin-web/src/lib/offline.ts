@@ -330,8 +330,8 @@ async function readLocalBudgetStatus(params: URLSearchParams): Promise<unknown> 
   assertParams(params, ["month", "period"]);
   const month = readLocalMonth(params.get("month"));
   const period = params.get("period");
-  if (period !== null && !["month", "quarter", "year"].includes(period)) {
-    throw new OfflineError("period must be month, quarter or year");
+  if (period !== null && !["week", "month", "quarter", "year"].includes(period)) {
+    throw new OfflineError("period must be week, month, quarter or year");
   }
   const ledger = await localLedger();
   return localBudgetStatus(ledger, month, period);
@@ -377,7 +377,7 @@ function readLocalCurrency(raw: string | null, fallback: string): string {
   try {
     return normalizeLocalCurrency(raw ?? fallback);
   } catch {
-    throw new OfflineError("currency must be a three-letter ISO-4217 code");
+    throw new OfflineError("currency must be a 3-10 character uppercase code");
   }
 }
 

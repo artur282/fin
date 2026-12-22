@@ -12,10 +12,12 @@ import { BudgetsPage } from "./pages/BudgetsPage";
 import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForecastPage } from "./pages/ForecastPage";
+import { FrameworkPage } from "./pages/FrameworkPage";
 import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { GoalsPage } from "./pages/GoalsPage";
 import { ImportsPage } from "./pages/ImportsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { PlanPage } from "./pages/PlanPage";
 import { ReceiptsPage } from "./pages/ReceiptsPage";
 import { RegisterPage } from "./pages/RegisterPage";
 import { ReportsPage } from "./pages/ReportsPage";
@@ -76,6 +78,8 @@ export default function App() {
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />
                 <Route path="/budgets" element={<BudgetsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
+                <Route path="/plan" element={<PlanPage />} />
+                <Route path="/framework" element={<FrameworkPage />} />
                 <Route path="/reports" element={<ReportsPage />} />
                 <Route path="/forecast" element={<ForecastPage />} />
                 <Route path="/imports" element={<ImportsPage />} />

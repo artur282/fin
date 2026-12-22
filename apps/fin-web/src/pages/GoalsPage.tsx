@@ -230,6 +230,18 @@ export function GoalsPage() {
                       {linkedAccount ? `Linked to ${linkedAccount}` : "No linked account"}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-700">{requirementText(goal)}</p>
+                    {typeof goal.required_monthly_minor === "number" && goal.required_monthly_minor > 0 ? (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Priority {goal.priority ?? 100} · Required{" "}
+                        {formatMinor(goal.required_monthly_minor, goal.currency)}/month ·{" "}
+                        {goal.months_left ?? 0} months left
+                      </p>
+                    ) : null}
+                    {typeof goal.buffer_minor === "number" && goal.buffer_minor > 0 ? (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Buffer over target: {formatMinor(goal.buffer_minor, goal.currency)}
+                      </p>
+                    ) : null}
                     <div className="mt-3">
                       <Button
                         variant="danger"

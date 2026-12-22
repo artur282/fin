@@ -105,7 +105,7 @@ describe("ForecastPage", () => {
     fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "XX" } });
 
     expect(
-      await screen.findByText("Currency must be a three-letter ISO-4217 code"),
+      await screen.findByText("Currency must be a 3-10 character uppercase code"),
     ).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 25));
     expect(mocks.forecast).not.toHaveBeenCalled();
@@ -113,7 +113,7 @@ describe("ForecastPage", () => {
     fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
     await waitFor(() => expect(mocks.forecast).toHaveBeenCalledWith(6, "USD"));
     expect(
-      screen.queryByText("Currency must be a three-letter ISO-4217 code"),
+      screen.queryByText("Currency must be a 3-10 character uppercase code"),
     ).toBeNull();
   });
 

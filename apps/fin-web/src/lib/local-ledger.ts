@@ -246,11 +246,11 @@ export function isReportMonth(value: string): boolean {
   return year >= MIN_YEAR && year <= MAX_YEAR && month >= 1 && month <= 12;
 }
 
-/** Trims and uppercases a currency, rejecting anything that is not ISO-shaped. */
+/** Trims and uppercases a currency, rejecting anything outside 3-10 uppercase alphanumeric characters. */
 export function normalizeLocalCurrency(value: string): string {
   const normalized = value.trim().toUpperCase();
-  if (!/^[A-Z]{3}$/.test(normalized)) {
-    throw new RangeError("currency must be a three-letter ISO-4217 code");
+  if (!/^[A-Z0-9]{3,10}$/.test(normalized)) {
+    throw new RangeError("currency must be a 3-10 character uppercase code");
   }
   return normalized;
 }
@@ -570,6 +570,12 @@ function periodBounds(period: string, month: string): [string, string] {
   }
   if (period === "year") {
     return [`${year}-01-01`, `${year + 1}-01-01`];
+  }
+  if (period === "week") {
+    const start = `${month}-01`;
+    const end = new Date(`${start}T00:00:00Z`);
+    end.setUTCDate(end.getUTCDate() + 7);
+    return [start, end.toISOString().slice(0, 10)];
   }
   return monthBounds(month);
 }

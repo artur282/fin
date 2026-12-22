@@ -433,9 +433,9 @@ describe("local report inputs", () => {
 
   it("normalizes a currency like the API does", () => {
     expect(normalizeLocalCurrency(" eur ")).toBe("EUR");
-    for (const value of ["EU", "EURO", "E1R"]) {
+    for (const value of ["EU", "TOOLONGCODE1", "EU!"]) {
       expect(() => normalizeLocalCurrency(value)).toThrow(
-        "currency must be a three-letter ISO-4217 code",
+        "currency must be a 3-10 character uppercase code",
       );
     }
   });

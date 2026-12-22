@@ -1362,11 +1362,11 @@ describe("local profile routing", () => {
     await expect(api.monthlyReport("2026-13")).rejects.toThrow(
       "month must use YYYY-MM between 1900-01 and 2100-12",
     );
-    await expect(api.monthlyReport("2026-12", "EURO")).rejects.toThrow(
-      "currency must be a three-letter ISO-4217 code",
+    await expect(api.monthlyReport("2026-12", "TOOLONGCODE1")).rejects.toThrow(
+      "currency must be a 3-10 character uppercase code",
     );
-    await expect(api.budgetStatus("2026-12", "week" as never)).rejects.toThrow(
-      "period must be month, quarter or year",
+    await expect(api.budgetStatus("2026-12", "day" as never)).rejects.toThrow(
+      "period must be week, month, quarter or year",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -38,14 +38,14 @@ export function normalizeCurrency(currency: string): string {
 }
 
 export function isValidCurrencyCode(currency: string): boolean {
-  return /^[A-Z]{3}$/.test(normalizeCurrency(currency));
+  return /^[A-Z0-9]{3,10}$/.test(normalizeCurrency(currency));
 }
 
 /** Number of decimal digits used by a currency per ISO-4217. */
 export function minorUnitDigits(currency: string): number {
   const code = normalizeCurrency(currency);
-  if (!/^[A-Z]{3}$/.test(code)) {
-    throw new Error("currency must be a three-letter ISO-4217 code");
+  if (!/^[A-Z0-9]{3,10}$/.test(code)) {
+    throw new Error("currency must be a 3-10 character uppercase code");
   }
   if (ZERO_DECIMAL_CURRENCIES.has(code)) {
     return 0;

@@ -86,6 +86,7 @@ export interface AccountCreateInput {
 }
 
 export interface Category {
+  bucket?: "needs" | "wants" | "savings" | null;
   id: string;
   parent_id: string | null;
   name: string;
@@ -187,7 +188,7 @@ export interface SubscriptionPatch {
 
 // --- budgets ---------------------------------------------------------------
 
-export type BudgetPeriod = "month" | "quarter" | "year";
+export type BudgetPeriod = "week" | "month" | "quarter" | "year";
 export type BudgetAlert = "ok" | "warning" | "over";
 
 export interface Budget {
@@ -254,6 +255,10 @@ export interface Goal {
   target_date: string;
   account_id: string | null;
   progress_minor: number;
+  priority?: number;
+  required_monthly_minor?: number;
+  months_left?: number;
+  buffer_minor?: number;
   version: number;
   created_at: string;
   updated_at: string;
@@ -265,6 +270,7 @@ export interface GoalCreateInput {
   currency: string;
   target_date: string;
   account_id: string | null;
+  priority?: number;
 }
 
 export interface GoalPatch {
@@ -273,6 +279,7 @@ export interface GoalPatch {
   currency?: string;
   target_date?: string;
   account_id?: string | null;
+  priority?: number;
 }
 
 // --- fx rates -------------------------------------------------------------
@@ -283,6 +290,7 @@ export interface FxRate {
   to_currency: string;
   rate_date: string;
   rate_micros: number;
+  source?: string;
   version: number;
   created_at: string;
   updated_at: string;
@@ -293,6 +301,7 @@ export interface FxRateCreateInput {
   to_currency: string;
   rate_date: string;
   rate_micros: number;
+  source?: string;
 }
 
 export interface FxRatePatch {
@@ -300,6 +309,7 @@ export interface FxRatePatch {
   to_currency?: string;
   rate_date?: string;
   rate_micros?: number;
+  source?: string;
 }
 
 // --- reports and forecast -------------------------------------------------
@@ -688,4 +698,220 @@ export interface BudgetSuggestion {
   average_minor: number;
   suggested_amount_minor: number;
   existing_budget_id: string | null;
+}
+
+
+// --- transfers / planning / framework (#82) --------------------------------
+
+export interface TransferInput {
+  from_account_id: string;
+  to_account_id: string;
+  date: string;
+  amount_minor: number;
+  to_amount_minor?: number | null;
+  description?: string | null;
+  notes?: string | null;
+}
+
+export interface TransferResult {
+  id: string;
+  from_account_id: string;
+  to_account_id: string;
+  date: string;
+  amount_minor: number;
+  to_amount_minor: number;
+  from_currency: string;
+  to_currency: string;
+  rate_micros: number;
+  source_transaction_id: string;
+  target_transaction_id: string;
+}
+
+export type PlannedEventDirection = "income" | "expense";
+export type PlannedEventStatus = "planned" | "pending" | "settled" | "cancelled";
+export type Recurrence = "none" | "weekly" | "monthly" | "quarterly" | "yearly";
+
+export interface PlannedEvent {
+  id: string;
+  name: string;
+  date: string;
+  direction: PlannedEventDirection;
+  amount_minor: number;
+  currency: string;
+  scenario: string;
+  status: PlannedEventStatus;
+  include_in_projection: boolean;
+  recurrence: Recurrence;
+  account_id: string | null;
+  category_id: string | null;
+  counterparty: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PlannedEventInput {
+  name: string;
+  date: string;
+  direction: PlannedEventDirection;
+  amount_minor: number;
+  currency: string;
+  scenario?: string;
+  status?: PlannedEventStatus;
+  include_in_projection?: boolean;
+  recurrence?: Recurrence;
+  account_id?: string | null;
+  category_id?: string | null;
+  counterparty?: string | null;
+  notes?: string | null;
+}
+
+export interface ProjectionCurrency {
+  currency: string;
+  starting_minor: number;
+  planned_income_minor: number;
+  planned_expenses_minor: number;
+  projected_minor: number;
+  events: Array<{ id: string; name: string; date: string; direction: string; amount_minor: number }>;
+}
+
+export interface Projection {
+  to: string;
+  scenario: string;
+  currencies: ProjectionCurrency[];
+}
+
+export interface PlanVsRealRow {
+  month: string;
+  actual_income_minor: number;
+  actual_expenses_minor: number;
+  actual_net_minor: number;
+  planned_income_minor: number;
+  planned_expenses_minor: number;
+  planned_net_minor: number;
+  difference_minor: number;
+}
+
+export interface PlanVsReal {
+  currency: string;
+  rows: PlanVsRealRow[];
+}
+
+export interface PlanningSettings {
+  needs_pct: number;
+  wants_pct: number;
+  savings_pct: number;
+  expected_monthly_income_minor: number | null;
+}
+
+export interface AllocationBucket {
+  bucket: string;
+  pct: number;
+  target_minor: number;
+  spent_minor: number;
+  remaining_minor: number;
+}
+
+export interface Allocation {
+  month: string;
+  currency: string;
+  income_minor: number;
+  needs: AllocationBucket;
+  wants: AllocationBucket;
+  savings: AllocationBucket;
+  goals_required_monthly_minor: number;
+  pocket_minor: number;
+  uncategorized_spent_minor: number;
+}
+
+export interface Runway {
+  currency: string;
+  total_assets_minor: number;
+  monthly_essential_minor: number;
+  months_covered: number | null;
+  target_3_months_minor: number;
+  target_6_months_minor: number;
+}
+
+export interface GoalMilestone {
+  id: string;
+  goal_id: string;
+  name: string;
+  target_minor: number;
+  target_date: string | null;
+  reached: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Reminder {
+  id: string;
+  title: string;
+  due_date: string;
+  cadence: "none" | "weekly" | "monthly" | "quarterly" | "yearly";
+  notes: string | null;
+  completed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Investment {
+  id: string;
+  name: string;
+  symbol: string | null;
+  asset_class: "fund" | "etf" | "stock" | "crypto" | "cash" | "other";
+  invested_minor: number;
+  current_value_minor: number;
+  gain_minor: number;
+  currency: string;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface InvestmentList {
+  items: Investment[];
+  totals: Array<{ currency: string; invested_minor: number; current_value_minor: number; gain_minor: number }>;
+}
+
+export interface FrameworkDraft {
+  accounts: Array<{ name: string; currency: string; balance_minor: number; type: string }>;
+  income: Array<{ name: string; amount_minor: number; currency: string; note?: string | null }>;
+  expenses: Array<{ name: string; amount_minor: number; currency: string; note?: string | null }>;
+  categories: Array<{ name: string; bucket: string | null }>;
+  goal: { name: string; target_minor: number; currency: string; target_date: string | null } | null;
+  milestones: Array<{ name: string; target_minor: number; target_date: string | null }>;
+  planned_events: Array<{ name: string; date: string; direction: string; amount_minor: number; currency: string; scenario: string; include_in_projection: boolean; recurrence: string }>;
+  investments: Array<{ name: string; asset_class: string; invested_minor: number; current_value_minor: number; currency: string; symbol: string | null }>;
+  reminders: Array<{ title: string; due_date: string; cadence: string }>;
+  conversion: { from_currency: string; to_currency: string; rate_micros: number; date: string | null } | null;
+  pocket_scenarios: Array<{ goal_minor: number; currency: string; pocket_minor: number }>;
+  rules: string[];
+  checklist: string[];
+}
+
+export interface FrameworkDocument {
+  id: string;
+  filename: string;
+  status: "parsed" | "applied";
+  draft: FrameworkDraft;
+  warnings: string[];
+  provider: string | null;
+  model: string | null;
+  created_at: string;
+  updated_at: string;
+  applied_at: string | null;
+}
+
+export interface FrameworkApplyResult {
+  document_id: string;
+  status: string;
+  created_accounts: number;
+  created_categories: number;
+  created_goal_id: string | null;
+  created_milestones: number;
+  created_planned_events: number;
+  created_investments: number;
+  created_reminders: number;
+  created_fx_rate_id: string | null;
 }

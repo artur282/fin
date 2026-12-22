@@ -214,7 +214,7 @@ function ServerReceiptsPage() {
     }
     const currency = normalizeCurrency(form.currency);
     if (!isValidCurrencyCode(currency)) {
-      setError(localError("Currency must be a three-letter ISO-4217 code."));
+      setError(localError("Currency must be a 3-10 character uppercase code."));
       return;
     }
     if (currency !== account.currency) {

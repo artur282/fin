@@ -32,6 +32,7 @@ import { currentMonthIso, monthLabel } from "../lib/reports";
 import type { BudgetAlert, BudgetCreateInput, BudgetPeriod } from "../lib/types";
 
 const PERIOD_LABELS: Record<string, string> = {
+  week: "Weekly",
   month: "Monthly",
   quarter: "Quarterly",
   year: "Yearly",
@@ -338,7 +339,8 @@ export function BudgetsPage() {
                   setForm({ ...form, period: event.target.value as BudgetPeriod })
                 }
               >
-                <option value="month">Monthly</option>
+                <option value="week">Weekly</option>
+                  <option value="month">Monthly</option>
                 <option value="quarter">Quarterly</option>
                 <option value="year">Yearly</option>
               </SelectField>

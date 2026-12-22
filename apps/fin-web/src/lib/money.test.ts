@@ -22,10 +22,12 @@ describe("minorUnitDigits", () => {
     expect(minorUnitDigits("KWD")).toBe(3);
   });
 
-  it("rejects non ISO-4217 codes", () => {
-    expect(() => minorUnitDigits("EU")).toThrow(/three-letter/);
-    expect(() => minorUnitDigits("EURO")).toThrow(/three-letter/);
-    expect(() => minorUnitDigits("12A")).toThrow(/three-letter/);
+  it("rejects invalid currency codes and defaults wide codes to 2 decimals", () => {
+    expect(() => minorUnitDigits("EU")).toThrow(/3-10 character/);
+    expect(() => minorUnitDigits("TOOLONGCODE1")).toThrow(/3-10 character/);
+    expect(() => minorUnitDigits("EU!")).toThrow(/3-10 character/);
+    expect(minorUnitDigits("USDC")).toBe(2);
+    expect(minorUnitDigits("USDT")).toBe(2);
   });
 });
 
