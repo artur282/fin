@@ -49,6 +49,10 @@ import com.artur282.fin.ui.features.BudgetsViewModel
 import com.artur282.fin.ui.features.FeatureIds
 import com.artur282.fin.ui.features.ForecastScreen
 import com.artur282.fin.ui.features.ForecastViewModel
+import com.artur282.fin.ui.features.FrameworkScreen
+import com.artur282.fin.ui.features.FrameworkViewModel
+import com.artur282.fin.ui.features.PlanScreen
+import com.artur282.fin.ui.features.PlanViewModel
 import com.artur282.fin.ui.features.GoalsScreen
 import com.artur282.fin.ui.features.GoalsViewModel
 import com.artur282.fin.ui.features.ImportsScreen
@@ -432,6 +436,18 @@ private fun FeatureDetail(container: AppContainer, feature: String, onBack: () -
                 factory = ImportsViewModel.factory(container.api, onExpired),
             )
             ImportsScreen(vm, onBack)
+        }
+        FeatureIds.PLAN -> {
+            val vm: PlanViewModel = viewModel(
+                factory = PlanViewModel.factory(container.api, baseCurrency, onExpired),
+            )
+            PlanScreen(vm, onBack)
+        }
+        FeatureIds.FRAMEWORK -> {
+            val vm: FrameworkViewModel = viewModel(
+                factory = FrameworkViewModel.factory(container.api, onExpired),
+            )
+            FrameworkScreen(vm, onBack)
         }
     }
 }

@@ -47,7 +47,7 @@ import java.io.IOException
 class FinApiClient(
     private val tokenStore: TokenSource,
     engine: HttpClientEngine? = null,
-) : SyncApi, LedgerReader, SessionApi, FeatureApi {
+) : SyncApi, LedgerReader, SessionApi, FeatureApi, PlanningApi {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -259,6 +259,52 @@ class FinApiClient(
 
     override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto =
         authorizedJson(HttpMethod.Post, "/v1/transactions", encode(request)).body()
+
+    override suspend fun allocation(month: String?, currency: String?): AllocationDto {
+        val params = buildList {
+            if (!month.isNullOrBlank()) add("month=$month")
+            if (!currency.isNullOrBlank()) add("currency=$currency")
+        }
+        val query = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        return authorizedJson(HttpMethod.Get, "/v1/planning/allocation$query").body()
+    }
+
+    override suspend fun runway(currency: String?): RunwayDto {
+        val query = if (currency.isNullOrBlank()) "" else "?currency=$currency"
+        return authorizedJson(HttpMethod.Get, "/v1/planning/runway$query").body()
+    }
+
+    override suspend fun planningProjection(to: String?, scenario: String?): ProjectionDto {
+        val params = buildList {
+            if (!to.isNullOrBlank()) add("to=$to")
+            if (!scenario.isNullOrBlank()) add("scenario=$scenario")
+        }
+        val query = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        return authorizedJson(HttpMethod.Get, "/v1/planning/projection$query").body()
+    }
+
+    override suspend fun plannedEvents(): List<PlannedEventDto> =
+        authorizedJson(HttpMethod.Get, "/v1/planned-events").body()
+
+    override suspend fun parseFramework(filename: String, content: String): FrameworkDocumentDto =
+        authorizedJson(
+            HttpMethod.Post,
+            "/v1/ai/framework/parse",
+            encode(FrameworkParseRequestDto(filename, content)),
+        ).body()
+
+    override suspend fun latestFramework(): FrameworkDocumentDto? = try {
+        authorizedJson(HttpMethod.Get, "/v1/ai/framework/latest").body()
+    } catch (e: ApiException) {
+        if (e.status == 404) null else throw e
+    }
+
+    override suspend fun applyFramework(documentId: String): FrameworkApplyResultDto =
+        authorizedJson(
+            HttpMethod.Post,
+            "/v1/ai/framework/$documentId/apply",
+            encode(FrameworkApplyRequestDto()),
+        ).body()
 
     private inline fun <reified T> encode(value: T): String = json.encodeToString(value)
 

@@ -206,10 +206,10 @@ class LocalLedgerConversionTest {
 
     @Test
     fun reportRejectsAMalformedRequestedCurrency() = runTest {
-        listOf("EURO", "us", "EU1").forEach { raw ->
+        listOf("TOOLONGCODE1", "us", "EU!").forEach { raw ->
             val failure = runCatching { repo.report("2026-12", raw) }.exceptionOrNull()
             assertTrue(failure is IllegalArgumentException)
-            assertEquals("currency must be a three-letter ISO-4217 code", failure?.message)
+            assertEquals("currency must be a 3-10 character uppercase code", failure?.message)
         }
     }
 

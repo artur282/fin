@@ -81,7 +81,7 @@ class ReportsViewModelTest {
         val reader = FakeLedgerReader()
         val viewModel = ReportsViewModel(reader, localSession(this))
 
-        viewModel.onCurrencyChange("EURO")
+        viewModel.onCurrencyChange("TOOLONGCODE1")
         viewModel.applyCurrency()
         advanceUntilIdle()
 
@@ -89,10 +89,10 @@ class ReportsViewModelTest {
         assertNull(viewModel.state.value.error)
         assertNotNull(viewModel.state.value.validationError)
         assertEquals(
-            "Currency must be a three-letter ISO-4217 code",
+            "Currency must be a 3-10 character uppercase code",
             viewModel.state.value.validationError,
         )
-        assertEquals("EURO", viewModel.state.value.currencyInput)
+        assertEquals("TOOLONGCODE1", viewModel.state.value.currencyInput)
 
         viewModel.onCurrencyChange("USD")
         assertNull(viewModel.state.value.validationError)

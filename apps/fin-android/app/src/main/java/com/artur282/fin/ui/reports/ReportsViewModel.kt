@@ -213,8 +213,8 @@ class ReportsViewModel(
     }
 
     companion object {
-        const val INVALID_CURRENCY = "Currency must be a three-letter ISO-4217 code"
-        private val CURRENCY = Regex("[A-Z]{3}")
+        const val INVALID_CURRENCY = "Currency must be a 3-10 character uppercase code"
+        private val CURRENCY = Regex("[A-Z0-9]{3,10}")
 
         fun factory(
             ledger: LedgerReader,

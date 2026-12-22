@@ -27,6 +27,7 @@ private val PLANNING = listOf(
     MoreEntry(FeatureIds.GOALS, "Goals · Savings plans", "Targets linked to an account balance"),
     MoreEntry(FeatureIds.SUBSCRIPTIONS, "Subscriptions", "Detected charges, confirm or ignore"),
     MoreEntry(FeatureIds.FORECAST, "Forecast", "Expected income and expenses"),
+    MoreEntry(FeatureIds.PLAN, "Plan", "Allocation, projection, plan vs real, runway, reminders and investments"),
 )
 
 private val AI_ENTRIES = listOf(
@@ -37,6 +38,7 @@ private val AI_ENTRIES = listOf(
 
 private val DATA_ENTRIES = listOf(
     MoreEntry(FeatureIds.IMPORTS, "Imports", "CSV mapping, preview and commit"),
+    MoreEntry(FeatureIds.FRAMEWORK, "Framework", "Parse a financial framework .md and apply it to the ledger"),
 )
 
 @Composable
@@ -55,7 +57,7 @@ fun MoreScreen(local: Boolean, onOpenFeature: (String) -> Unit, modifier: Modifi
                 SenalSectionTitle("Server features")
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "Budgets, goals, subscriptions, forecast, AI, receipts and imports need a " +
+                    "Budgets, goals, subscriptions, forecast, plan, framework, AI, receipts and imports need a " +
                         "connected server. Connect to a server from Settings to use them.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = Muted,

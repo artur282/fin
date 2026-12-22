@@ -621,3 +621,227 @@ data class TransactionCreateRequest(
     val source: String = "android",
     @SerialName("external_id") val externalId: String? = null,
 )
+
+
+// --- financial framework / planning (issue #82) ---
+
+@Serializable
+data class AllocationBucketDto(
+    val bucket: String,
+    val pct: Int,
+    @SerialName("target_minor") val targetMinor: Long,
+    @SerialName("spent_minor") val spentMinor: Long,
+    @SerialName("remaining_minor") val remainingMinor: Long,
+)
+
+@Serializable
+data class AllocationDto(
+    val month: String,
+    val currency: String,
+    @SerialName("income_minor") val incomeMinor: Long,
+    val needs: AllocationBucketDto,
+    val wants: AllocationBucketDto,
+    val savings: AllocationBucketDto,
+    @SerialName("goals_required_monthly_minor") val goalsRequiredMonthlyMinor: Long = 0,
+    @SerialName("pocket_minor") val pocketMinor: Long = 0,
+    @SerialName("uncategorized_spent_minor") val uncategorizedSpentMinor: Long = 0,
+)
+
+@Serializable
+data class RunwayDto(
+    val currency: String,
+    @SerialName("total_assets_minor") val totalAssetsMinor: Long,
+    @SerialName("monthly_essential_minor") val monthlyEssentialMinor: Long,
+    @SerialName("months_covered") val monthsCovered: Double? = null,
+    @SerialName("target_3_months_minor") val target3MonthsMinor: Long,
+    @SerialName("target_6_months_minor") val target6MonthsMinor: Long,
+)
+
+@Serializable
+data class ProjectionEventDto(
+    val id: String,
+    val name: String,
+    val date: String,
+    val direction: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val recurrence: String = "none",
+)
+
+@Serializable
+data class ProjectionCurrencyDto(
+    val currency: String,
+    @SerialName("starting_minor") val startingMinor: Long,
+    @SerialName("planned_income_minor") val plannedIncomeMinor: Long,
+    @SerialName("planned_expenses_minor") val plannedExpensesMinor: Long,
+    @SerialName("projected_minor") val projectedMinor: Long,
+    val events: List<ProjectionEventDto> = emptyList(),
+)
+
+@Serializable
+data class ProjectionDto(
+    val to: String,
+    val scenario: String,
+    val currencies: List<ProjectionCurrencyDto> = emptyList(),
+)
+
+@Serializable
+data class PlannedEventDto(
+    val id: String,
+    val name: String,
+    val date: String,
+    val direction: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val scenario: String = "base",
+    val status: String = "planned",
+    @SerialName("include_in_projection") val includeInProjection: Boolean = true,
+    val recurrence: String = "none",
+    @SerialName("account_id") val accountId: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val counterparty: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class FrameworkEntryDto(
+    val name: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val note: String? = null,
+)
+
+@Serializable
+data class FrameworkCategoryDto(
+    val name: String,
+    val bucket: String? = null,
+)
+
+@Serializable
+data class FrameworkGoalDto(
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    val currency: String,
+    @SerialName("target_date") val targetDate: String? = null,
+)
+
+@Serializable
+data class FrameworkMilestoneDto(
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    @SerialName("target_date") val targetDate: String? = null,
+)
+
+@Serializable
+data class FrameworkEventDto(
+    val name: String,
+    val date: String,
+    val direction: String = "expense",
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val scenario: String = "base",
+    @SerialName("include_in_projection") val includeInProjection: Boolean = true,
+    val recurrence: String = "none",
+)
+
+@Serializable
+data class FrameworkInvestmentDto(
+    val name: String,
+    @SerialName("asset_class") val assetClass: String = "other",
+    @SerialName("invested_minor") val investedMinor: Long = 0,
+    @SerialName("current_value_minor") val currentValueMinor: Long = 0,
+    val currency: String,
+    val symbol: String? = null,
+)
+
+@Serializable
+data class FrameworkReminderDto(
+    val title: String,
+    @SerialName("due_date") val dueDate: String,
+    val cadence: String = "none",
+)
+
+@Serializable
+data class FrameworkConversionDto(
+    @SerialName("from_currency") val fromCurrency: String,
+    @SerialName("to_currency") val toCurrency: String,
+    @SerialName("rate_micros") val rateMicros: Long,
+    val date: String? = null,
+)
+
+@Serializable
+data class FrameworkPocketDto(
+    @SerialName("goal_minor") val goalMinor: Long,
+    val currency: String,
+    @SerialName("pocket_minor") val pocketMinor: Long,
+)
+
+@Serializable
+data class FrameworkAccountDto(
+    val name: String,
+    val currency: String,
+    @SerialName("balance_minor") val balanceMinor: Long = 0,
+    val type: String = "checking",
+)
+
+@Serializable
+data class FrameworkDraftDto(
+    val accounts: List<FrameworkAccountDto> = emptyList(),
+    val income: List<FrameworkEntryDto> = emptyList(),
+    val expenses: List<FrameworkEntryDto> = emptyList(),
+    val categories: List<FrameworkCategoryDto> = emptyList(),
+    val goal: FrameworkGoalDto? = null,
+    val milestones: List<FrameworkMilestoneDto> = emptyList(),
+    @SerialName("planned_events") val plannedEvents: List<FrameworkEventDto> = emptyList(),
+    val investments: List<FrameworkInvestmentDto> = emptyList(),
+    val reminders: List<FrameworkReminderDto> = emptyList(),
+    val conversion: FrameworkConversionDto? = null,
+    @SerialName("pocket_scenarios") val pocketScenarios: List<FrameworkPocketDto> = emptyList(),
+    val rules: List<String> = emptyList(),
+    val checklist: List<String> = emptyList(),
+)
+
+@Serializable
+data class FrameworkParseRequestDto(
+    val filename: String,
+    val content: String,
+)
+
+@Serializable
+data class FrameworkDocumentDto(
+    val id: String,
+    val filename: String,
+    val status: String,
+    val draft: FrameworkDraftDto,
+    val warnings: List<String> = emptyList(),
+    val provider: String? = null,
+    val model: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+    @SerialName("applied_at") val appliedAt: String? = null,
+)
+
+@Serializable
+data class FrameworkApplyRequestDto(
+    @SerialName("apply_accounts") val applyAccounts: Boolean = true,
+    @SerialName("apply_categories") val applyCategories: Boolean = true,
+    @SerialName("apply_goal") val applyGoal: Boolean = true,
+    @SerialName("apply_planned_events") val applyPlannedEvents: Boolean = true,
+    @SerialName("apply_investments") val applyInvestments: Boolean = true,
+    @SerialName("apply_reminders") val applyReminders: Boolean = true,
+    @SerialName("apply_conversion") val applyConversion: Boolean = true,
+)
+
+@Serializable
+data class FrameworkApplyResultDto(
+    @SerialName("document_id") val documentId: String,
+    val status: String,
+    @SerialName("created_accounts") val createdAccounts: Int = 0,
+    @SerialName("created_categories") val createdCategories: Int = 0,
+    @SerialName("created_goal_id") val createdGoalId: String? = null,
+    @SerialName("created_milestones") val createdMilestones: Int = 0,
+    @SerialName("created_planned_events") val createdPlannedEvents: Int = 0,
+    @SerialName("created_investments") val createdInvestments: Int = 0,
+    @SerialName("created_reminders") val createdReminders: Int = 0,
+    @SerialName("created_fx_rate_id") val createdFxRateId: String? = null,
+)

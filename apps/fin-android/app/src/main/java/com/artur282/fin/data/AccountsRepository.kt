@@ -265,8 +265,8 @@ class AccountsRepository(
             throw IllegalArgumentException("Choose a valid account type")
         }
         val currency = input.currency.trim().uppercase(Locale.ROOT)
-        if (currency.length != 3 || !currency.all { it in 'A'..'Z' }) {
-            throw IllegalArgumentException("Currency must be a three-letter code")
+        if (currency.length !in 3..10 || !currency.all { it in 'A'..'Z' || it in '0'..'9' }) {
+            throw IllegalArgumentException("Currency must be a 3-10 character uppercase code")
         }
         val institution = input.institution?.trim()?.takeIf { it.isNotEmpty() }
         if (institution != null && institution.length > INSTITUTION_MAX) {

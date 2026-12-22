@@ -37,7 +37,7 @@ class LocalProfileRepository(
         seed.seedIfEmpty(profile.baseCurrency)
     }
 
-    /** Settings > base currency. Uppercases and validates a three-letter code. */
+    /** Settings > base currency. Uppercases and validates a 3-10 character code. */
     fun changeBaseCurrency(raw: String): LocalProfile {
         val profile = profiles.localProfile()
             ?: throw IllegalStateException("There is no local profile")
@@ -55,7 +55,7 @@ class LocalProfileRepository(
     }
 
     companion object {
-        const val INVALID_CURRENCY = "Base currency must be a three-letter ISO-4217 code"
-        private val CURRENCY = Regex("[A-Z]{3}")
+        const val INVALID_CURRENCY = "Base currency must be a 3-10 character uppercase code"
+        private val CURRENCY = Regex("[A-Z0-9]{3,10}")
     }
 }

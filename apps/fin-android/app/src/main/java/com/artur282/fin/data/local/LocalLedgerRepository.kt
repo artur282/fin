@@ -292,7 +292,7 @@ class LocalLedgerRepository(
     private fun resolveCurrency(currency: String?): String {
         val raw = currency ?: baseCurrency()
         val normalized = raw.trim().uppercase(Locale.ROOT)
-        if (normalized.length != 3 || !normalized.all { it in 'A'..'Z' }) {
+        if (normalized.length !in 3..10 || !normalized.all { it in 'A'..'Z' || it in '0'..'9' }) {
             throw IllegalArgumentException(INVALID_CURRENCY)
         }
         return normalized
@@ -319,7 +319,7 @@ class LocalLedgerRepository(
         const val ALERT_OVER = "over"
         const val ALERT_WARNING = "warning"
         const val ALERT_OK = "ok"
-        const val INVALID_CURRENCY = "currency must be a three-letter ISO-4217 code"
+        const val INVALID_CURRENCY = "currency must be a 3-10 character uppercase code"
         val ACTIVE_SUBSCRIPTION_STATUSES = setOf("detected", "confirmed")
     }
 }

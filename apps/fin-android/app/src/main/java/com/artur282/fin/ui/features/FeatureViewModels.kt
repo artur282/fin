@@ -46,8 +46,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-internal const val FEATURE_CURRENCY_ERROR = "Currency must be a three-letter ISO-4217 code"
-internal val FEATURE_CURRENCY = Regex("[A-Z]{3}")
+internal const val FEATURE_CURRENCY_ERROR = "Currency must be a 3-10 character uppercase code"
+internal val FEATURE_CURRENCY = Regex("[A-Z0-9]{3,10}")
 
 internal fun normalizeCurrency(raw: String): String = raw.trim().uppercase(Locale.ROOT)
 

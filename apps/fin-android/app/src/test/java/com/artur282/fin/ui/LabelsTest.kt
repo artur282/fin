@@ -24,6 +24,6 @@ class LabelsTest {
         assertEquals(null, minorUnitPreview("", "EUR"))
         assertEquals(null, minorUnitPreview("12.50", "EUR"))
         assertEquals(null, minorUnitPreview("abc", "EUR"))
-        assertEquals(null, minorUnitPreview("1250", "EURO"))
+        assertEquals(null, minorUnitPreview("1250", "TOOLONGCODE1"))
     }
 }

@@ -11,7 +11,7 @@ import java.util.Locale
 fun excludedTransactionsLabel(count: Int): String =
     "$count transactions in other currencies excluded"
 
-private val CURRENCY_CODE = Regex("[A-Z]{3}")
+private val CURRENCY_CODE = Regex("[A-Z0-9]{3,10}")
 
 /**
  * Formats a minor-unit input as a readable preview ("-1250" -> "= -€12.50").

@@ -26,6 +26,8 @@ object FeatureIds {
     const val AI_PROVIDERS = "ai_providers"
     const val RECEIPTS = "receipts"
     const val IMPORTS = "imports"
+    const val PLAN = "plan"
+    const val FRAMEWORK = "framework"
 }
 
 data class PickerOption(val value: String?, val label: String)

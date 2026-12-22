@@ -35,7 +35,7 @@ internal object LocalBackupParser {
 
     private class WrongPassphrase : Exception(LocalBackupEncryption.WRONG_PASSPHRASE)
 
-    private val CURRENCY = Regex("[A-Z]{3}")
+    private val CURRENCY = Regex("[A-Z0-9]{3,10}")
     private val ACCOUNT_TYPES = setOf(
         "checking",
         "savings",
@@ -533,7 +533,7 @@ internal object LocalBackupParser {
     private fun currency(row: JsonObject, path: String, name: String): String {
         val value = requireString(row, path, name)
         if (!CURRENCY.matches(value)) {
-            throw Rejected(pathOf(path, name) + " must be a three-letter ISO-4217 code")
+            throw Rejected(pathOf(path, name) + " must be a 3-10 character uppercase code")
         }
         return value
     }

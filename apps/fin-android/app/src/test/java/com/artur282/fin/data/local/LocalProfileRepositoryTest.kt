@@ -82,9 +82,9 @@ class LocalProfileRepositoryTest {
         assertEquals(LocalProfile("profile-1", "JPY"), store.localProfile())
 
         val failure = assertThrows(IllegalArgumentException::class.java) {
-            repo.changeBaseCurrency("euros")
+            repo.changeBaseCurrency("toolongcode1")
         }
-        assertEquals("Base currency must be a three-letter ISO-4217 code", failure.message)
+        assertEquals("Base currency must be a 3-10 character uppercase code", failure.message)
         assertEquals(LocalProfile("profile-1", "JPY"), store.localProfile())
     }
 

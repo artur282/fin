@@ -200,8 +200,8 @@ class FxRatesRepository(
 
     private fun normalizeCurrency(raw: String, label: String): String {
         val value = raw.trim().uppercase(Locale.ROOT)
-        if (value.length != 3 || !value.all { it in 'A'..'Z' }) {
-            throw IllegalArgumentException("$label must be a three-letter code")
+        if (value.length !in 3..10 || !value.all { it in 'A'..'Z' || it in '0'..'9' }) {
+            throw IllegalArgumentException("$label must be a 3-10 character code")
         }
         return value
     }

@@ -258,7 +258,7 @@ class LocalBackupFormatTest {
             "accounts" to JsonObject(document() - "accounts"),
             "accounts[0].id" to document(accounts = listOf(account(id = UPPER_CASE))),
             "accounts[0].type" to document(accounts = listOf(account(type = "wallet"))),
-            "accounts[0].currency" to document(accounts = listOf(account(currency = "EURO"))),
+            "accounts[0].currency" to document(accounts = listOf(account(currency = "TOOLONGCODE1"))),
             "accounts[0].created_at" to document(
                 accounts = listOf(account(createdAt = "2026-01-01")),
             ),

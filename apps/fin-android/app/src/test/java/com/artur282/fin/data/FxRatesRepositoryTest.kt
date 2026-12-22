@@ -99,9 +99,9 @@ class FxRatesRepositoryTest {
     fun invalidRatesAndPairsAreRejectedWithoutWriting() = runTest {
         val cases = listOf(
             FxRateInput("US", "EUR", "2026-05-01", 800_000) to
-                "From currency must be a three-letter code",
-            FxRateInput("USD", "EURO", "2026-05-01", 800_000) to
-                "To currency must be a three-letter code",
+                "From currency must be a 3-10 character code",
+            FxRateInput("USD", "TOOLONGCODE1", "2026-05-01", 800_000) to
+                "To currency must be a 3-10 character code",
             FxRateInput("usd", "USD", "2026-05-01", 800_000) to
                 "From and to currencies must differ",
             FxRateInput("USD", "EUR", "2026-02-30", 800_000) to

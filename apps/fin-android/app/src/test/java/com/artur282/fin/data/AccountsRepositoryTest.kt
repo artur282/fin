@@ -139,11 +139,11 @@ class AccountsRepositoryTest {
             AccountInput(name = "Cash", type = "wallet", currency = "EUR") to
                 "Choose a valid account type",
             AccountInput(name = "Cash", type = "cash", currency = "EU") to
-                "Currency must be a three-letter code",
-            AccountInput(name = "Cash", type = "cash", currency = "EURO") to
-                "Currency must be a three-letter code",
-            AccountInput(name = "Cash", type = "cash", currency = "E1R") to
-                "Currency must be a three-letter code",
+                "Currency must be a 3-10 character uppercase code",
+            AccountInput(name = "Cash", type = "cash", currency = "TOOLONGCODE1") to
+                "Currency must be a 3-10 character uppercase code",
+            AccountInput(name = "Cash", type = "cash", currency = "E1!") to
+                "Currency must be a 3-10 character uppercase code",
             AccountInput(name = "Cash", type = "cash", currency = "EUR", institution = "x".repeat(121)) to
                 "Institution must be 120 characters or fewer",
         )
