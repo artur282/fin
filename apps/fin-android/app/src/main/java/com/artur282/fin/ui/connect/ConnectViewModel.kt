@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artur282.fin.data.local.ConnectOutcome
 import com.artur282.fin.data.local.ConnectRepository
+import com.artur282.fin.BuildConfig
 import com.artur282.fin.domain.BaseUrl
 import com.artur282.fin.domain.LocalNetwork
 import kotlinx.coroutines.CancellationException
@@ -31,6 +32,7 @@ data class ConnectUiState(
 class ConnectViewModel(
     private val repository: ConnectRepository,
     defaultBaseUrl: String,
+    private val cleartextAllowed: Boolean = BuildConfig.DEBUG,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ConnectUiState(baseUrl = defaultBaseUrl))
@@ -59,9 +61,14 @@ class ConnectViewModel(
         val current = _state.value
         if (current.submitting) return
 
-        val baseUrl = BaseUrl.normalize(current.baseUrl)
+        val baseUrl = BaseUrl.normalize(current.baseUrl, cleartextAllowed)
         if (baseUrl == null) {
-            _state.update { it.copy(error = "The API URL must start with http:// or https://") }
+            val message = if (cleartextAllowed) {
+                "The API URL must start with http:// or https://"
+            } else {
+                "The API URL must start with https://"
+            }
+            _state.update { it.copy(error = message) }
             return
         }
         if (current.email.isBlank()) {
@@ -138,8 +145,9 @@ class ConnectViewModel(
         fun factory(
             repository: ConnectRepository,
             defaultBaseUrl: String,
+            cleartextAllowed: Boolean = BuildConfig.DEBUG,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { ConnectViewModel(repository, defaultBaseUrl) }
+            initializer { ConnectViewModel(repository, defaultBaseUrl, cleartextAllowed) }
         }
     }
 }

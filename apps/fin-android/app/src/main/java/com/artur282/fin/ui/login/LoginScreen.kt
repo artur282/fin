@@ -114,7 +114,7 @@ fun LoginScreen(
                 value = state.baseUrl,
                 onValueChange = viewModel::onBaseUrlChange,
                 label = "API base URL",
-                placeholder = "http://10.0.2.2:8000",
+                placeholder = "https://fin.example.com",
                 keyboardType = KeyboardType.Uri,
                 enabled = !state.submitting,
             )
@@ -165,9 +165,9 @@ fun LoginScreen(
 
         Spacer(Modifier.height(16.dp))
         Text(
-            text = "The Android emulator reaches your machine at 10.0.2.2. On a physical " +
-                "device use the host LAN address; Android asks for local network access the " +
-                "first time.",
+            text = "Release builds only allow HTTPS servers. Debug builds can reach the " +
+                "emulator host at http://10.0.2.2:8000; on a physical device use an https:// " +
+                "URL. Android asks for local network access the first time.",
             style = MaterialTheme.typography.bodySmall,
             color = Gray,
         )

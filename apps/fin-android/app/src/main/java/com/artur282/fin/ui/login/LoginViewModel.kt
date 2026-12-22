@@ -9,6 +9,7 @@ import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.auth.TokenStore
+import com.artur282.fin.BuildConfig
 import com.artur282.fin.domain.BaseUrl
 import com.artur282.fin.domain.LocalNetwork
 import com.artur282.fin.ui.describeFailure
@@ -33,6 +34,7 @@ class LoginViewModel(
     private val tokenStore: TokenStore,
     private val session: SessionRepository,
     private val onSignedIn: () -> Unit = {},
+    private val cleartextAllowed: Boolean = BuildConfig.DEBUG,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LoginUiState(baseUrl = tokenStore.baseUrl()))
@@ -61,9 +63,14 @@ class LoginViewModel(
         val current = _state.value
         if (current.submitting) return
 
-        val baseUrl = BaseUrl.normalize(current.baseUrl)
+        val baseUrl = BaseUrl.normalize(current.baseUrl, cleartextAllowed)
         if (baseUrl == null) {
-            _state.update { it.copy(error = "The API URL must start with http:// or https://") }
+            val message = if (cleartextAllowed) {
+                "The API URL must start with http:// or https://"
+            } else {
+                "The API URL must start with https://"
+            }
+            _state.update { it.copy(error = message) }
             return
         }
         if (current.email.isBlank()) {
@@ -108,8 +115,9 @@ class LoginViewModel(
             tokenStore: TokenStore,
             session: SessionRepository,
             onSignedIn: () -> Unit = {},
+            cleartextAllowed: Boolean = BuildConfig.DEBUG,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { LoginViewModel(api, tokenStore, session, onSignedIn) }
+            initializer { LoginViewModel(api, tokenStore, session, onSignedIn, cleartextAllowed) }
         }
     }
 }

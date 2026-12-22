@@ -54,18 +54,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 
 ### API base URL
 
-The default is `http://10.0.2.2:8000`, which is the host machine's loopback as
-seen from the Android emulator. The login screen lets you override it; the value
-is stored with the session and reused for every request. To change the compiled
-default for a physical device on the LAN:
+Debug builds default to `http://10.0.2.2:8000`, the host machine's loopback as
+seen from the Android emulator. Release builds permit HTTPS only, so their
+default is empty and the login screen requires an explicit `https://` URL. The
+login screen lets you override it; the value is stored with the session and
+reused for every request. To change the compiled default:
 
 ```bash
 ./gradlew :app:assembleDebug -Pfin.apiBaseUrl=http://192.168.1.10:8000
+./gradlew :app:assembleRelease -Pfin.apiBaseUrl=https://fin.example.com
 ```
 
-Cleartext HTTP is allowed in `res/xml/network_security_config.xml` because the
-development API is plain HTTP. A production build must use HTTPS and restore the
-platform default policy.
+Cleartext HTTP is allowed only by the debug override
+(`src/debug/res/xml/network_security_config.xml`) because the development API is
+plain HTTP; the main/release config in `res/xml/network_security_config.xml`
+rejects cleartext.
 
 ## What works
 

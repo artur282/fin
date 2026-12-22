@@ -25,6 +25,16 @@ class BaseUrlTest {
     }
 
     @Test
+    fun releasePolicyRejectsCleartextHttp() {
+        assertNull(BaseUrl.normalize("http://10.0.2.2:8000", allowCleartext = false))
+        assertNull(BaseUrl.normalize("HTTP://fin.example.com", allowCleartext = false))
+        assertEquals(
+            "https://fin.example.com",
+            BaseUrl.normalize("https://fin.example.com/", allowCleartext = false),
+        )
+    }
+
+    @Test
     fun rejectsEmptyOrHostlessValues() {
         assertNull(BaseUrl.normalize(""))
         assertNull(BaseUrl.normalize("   "))

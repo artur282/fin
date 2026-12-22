@@ -38,12 +38,6 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        // Overridable for a real device: -Pfin.apiBaseUrl=http://192.168.1.10:8000
-        buildConfigField(
-            "String",
-            "DEFAULT_API_BASE_URL",
-            "\"${providers.gradleProperty("fin.apiBaseUrl").getOrElse("http://10.0.2.2:8000")}\"",
-        )
     }
 
     signingConfigs {
@@ -61,7 +55,23 @@ android {
     }
 
     buildTypes {
+        // Overridable for a real device: -Pfin.apiBaseUrl=https://fin.example.com
+        val configuredApiBaseUrl: String? = providers.gradleProperty("fin.apiBaseUrl").orNull
+        debug {
+            // Debug allows cleartext against the emulator host during development.
+            buildConfigField(
+                "String",
+                "DEFAULT_API_BASE_URL",
+                "\"${configuredApiBaseUrl ?: "http://10.0.2.2:8000"}\"",
+            )
+        }
         release {
+            // Release permits HTTPS only, so it must not prefill a cleartext URL.
+            buildConfigField(
+                "String",
+                "DEFAULT_API_BASE_URL",
+                "\"${configuredApiBaseUrl ?: ""}\"",
+            )
             isMinifyEnabled = false
             signingConfigs.findByName("release")?.let { signingConfig = it }
             proguardFiles(
