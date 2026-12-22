@@ -64,7 +64,7 @@ class User(Base, TimestampMixin):
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
     email: Mapped[str] = mapped_column(String(320), unique=True, nullable=False, index=True)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
-    base_currency: Mapped[str] = mapped_column(String(3), nullable=False, default="EUR")
+    base_currency: Mapped[str] = mapped_column(String(10), nullable=False, default="EUR")
     deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
@@ -137,7 +137,7 @@ class Account(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     type: Mapped[str] = mapped_column(String(20), nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     institution: Mapped[str | None] = mapped_column(String(120), nullable=True)
     opening_balance_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -161,10 +161,14 @@ class Category(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     name: Mapped[str] = mapped_column(String(80), nullable=False)
     kind: Mapped[str] = mapped_column(String(12), nullable=False, default="expense")
     color: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    bucket: Mapped[str | None] = mapped_column(String(12), nullable=True)
 
     __table_args__ = (
         Index("ix_categories_user_deleted", "user_id", "deleted_at"),
         CheckConstraint("kind in ('income', 'expense', 'transfer')", name="kind_valid"),
+        CheckConstraint(
+            "bucket is null or bucket in ('needs', 'wants', 'savings')", name="bucket_valid"
+        ),
         CheckConstraint("version >= 1", name="version_positive"),
     )
 
@@ -207,7 +211,7 @@ class Transaction(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
     date: Mapped[date] = mapped_column(Date, nullable=False)
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     counterparty: Mapped[str | None] = mapped_column(String(160), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     category_id: Mapped[UUID | None] = mapped_column(
@@ -216,9 +220,11 @@ class Transaction(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     source: Mapped[str] = mapped_column(String(20), nullable=False, default="manual")
     external_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    transfer_id: Mapped[UUID | None] = mapped_column(Uuid, nullable=True)
 
     __table_args__ = (
         Index("ix_transactions_user_date", "user_id", text("date DESC")),
+        Index("ix_transactions_user_transfer", "user_id", "transfer_id"),
         Index("ix_transactions_user_account_date", "user_id", "account_id", text("date DESC")),
         Index("ix_transactions_user_category_date", "user_id", "category_id", text("date DESC")),
         Index(
@@ -242,7 +248,7 @@ class Subscription(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
     merchant: Mapped[str] = mapped_column(String(160), nullable=False)
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     cadence: Mapped[str] = mapped_column(String(10), nullable=False, default="monthly")
     next_renewal: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="detected")
@@ -274,12 +280,12 @@ class Budget(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
     period: Mapped[str] = mapped_column(String(10), nullable=False, default="month")
     amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     rollover: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     __table_args__ = (
         Index("ix_budgets_user_period", "user_id", "period"),
-        CheckConstraint("period in ('month', 'quarter', 'year')", name="period_valid"),
+        CheckConstraint("period in ('week', 'month', 'quarter', 'year')", name="period_valid"),
         CheckConstraint("amount_minor > 0", name="amount_positive"),
         CheckConstraint("version >= 1", name="version_positive"),
     )
@@ -294,13 +300,17 @@ class Goal(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     )
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     target_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
     target_date: Mapped[date] = mapped_column(Date, nullable=False)
     account_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
     )
+    priority: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=100, server_default="100"
+    )
 
     __table_args__ = (
+        CheckConstraint("priority >= 0", name="priority_non_negative"),
         CheckConstraint("target_minor > 0", name="target_positive"),
         CheckConstraint("version >= 1", name="version_positive"),
     )
@@ -313,24 +323,28 @@ class FxRate(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     user_id: Mapped[UUID] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
-    from_currency: Mapped[str] = mapped_column(String(3), nullable=False)
-    to_currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    from_currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    to_currency: Mapped[str] = mapped_column(String(10), nullable=False)
     rate_date: Mapped[date] = mapped_column(Date, nullable=False)
     rate_micros: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="manual", server_default="manual"
+    )
 
     __table_args__ = (
         Index(
-            "ux_fx_rates_user_pair_date",
+            "ux_fx_rates_user_pair_date_source",
             "user_id",
             "from_currency",
             "to_currency",
             "rate_date",
+            "source",
             unique=True,
             postgresql_where=text("deleted_at IS NULL"),
         ),
         CheckConstraint("from_currency <> to_currency", name="pair_distinct"),
         CheckConstraint(
-            "from_currency ~ '^[A-Z]{3}$' AND to_currency ~ '^[A-Z]{3}$'",
+            "from_currency ~ '^[A-Z0-9]{3,10}$' AND to_currency ~ '^[A-Z0-9]{3,10}$'",
             name="currency_codes",
         ),
         CheckConstraint("rate_micros > 0", name="rate_positive"),
@@ -464,4 +478,158 @@ class Change(Base):
             unique=True,
             postgresql_where=text("mutation_id IS NOT NULL"),
         ),
+    )
+
+
+class PlannedEvent(Base, TimestampMixin):
+    """Future income/expense used by the deterministic projection and plan-vs-real."""
+
+    __tablename__ = "planned_events"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    date: Mapped[date] = mapped_column(Date, nullable=False)
+    direction: Mapped[str] = mapped_column(String(8), nullable=False)
+    amount_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    scenario: Mapped[str] = mapped_column(String(60), nullable=False, default="base")
+    status: Mapped[str] = mapped_column(String(12), nullable=False, default="planned")
+    include_in_projection: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    recurrence: Mapped[str] = mapped_column(String(10), nullable=False, default="none")
+    account_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("accounts.id", ondelete="SET NULL"), nullable=True
+    )
+    category_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("categories.id", ondelete="SET NULL"), nullable=True
+    )
+    counterparty: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        Index("ix_planned_events_user_date", "user_id", "date"),
+        CheckConstraint("direction in ('income', 'expense')", name="direction_valid"),
+        CheckConstraint("amount_minor > 0", name="amount_positive"),
+        CheckConstraint(
+            "status in ('planned', 'pending', 'settled', 'cancelled')", name="status_valid"
+        ),
+        CheckConstraint(
+            "recurrence in ('none', 'weekly', 'monthly', 'quarterly', 'yearly')",
+            name="recurrence_valid",
+        ),
+    )
+
+
+class PlanningSettings(Base, TimestampMixin):
+    """Per-user allocation percentages for the 50/30/20 (or custom) split."""
+
+    __tablename__ = "planning_settings"
+
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    needs_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    wants_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    savings_pct: Mapped[int] = mapped_column(Integer, nullable=False, default=20)
+    expected_monthly_income_minor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "needs_pct >= 0 and wants_pct >= 0 and savings_pct >= 0", name="pct_non_negative"
+        ),
+        CheckConstraint("needs_pct + wants_pct + savings_pct = 100", name="pct_sum"),
+    )
+
+
+class GoalMilestone(Base, TimestampMixin):
+    __tablename__ = "goal_milestones"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    goal_id: Mapped[UUID] = mapped_column(
+        ForeignKey("goals.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    target_minor: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    target_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+
+    __table_args__ = (
+        Index("ix_goal_milestones_goal", "goal_id", "target_minor"),
+        CheckConstraint("target_minor > 0", name="target_positive"),
+    )
+
+
+class Reminder(Base, TimestampMixin):
+    __tablename__ = "reminders"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    due_date: Mapped[date] = mapped_column(Date, nullable=False)
+    cadence: Mapped[str] = mapped_column(String(10), nullable=False, default="none")
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_reminders_user_due", "user_id", "due_date"),
+        CheckConstraint(
+            "cadence in ('none', 'weekly', 'monthly', 'quarterly', 'yearly')",
+            name="cadence_valid",
+        ),
+    )
+
+
+class Investment(Base, TimestampMixin):
+    __tablename__ = "investments"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    symbol: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    asset_class: Mapped[str] = mapped_column(String(12), nullable=False, default="fund")
+    invested_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    current_value_minor: Mapped[int] = mapped_column(BigInteger, nullable=False, default=0)
+    currency: Mapped[str] = mapped_column(String(10), nullable=False)
+    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    __table_args__ = (
+        CheckConstraint(
+            "asset_class in ('fund', 'etf', 'stock', 'crypto', 'cash', 'other')",
+            name="asset_class_valid",
+        ),
+        CheckConstraint(
+            "invested_minor >= 0 and current_value_minor >= 0", name="amounts_non_negative"
+        ),
+    )
+
+
+class FrameworkDocument(Base, TimestampMixin):
+    """Uploaded .md/.txt financial framework plus the parsed draft."""
+
+    __tablename__ = "framework_documents"
+
+    id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid7)
+    user_id: Mapped[UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    draft: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
+    warnings: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    status: Mapped[str] = mapped_column(String(10), nullable=False, default="parsed")
+    provider: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        Index("ix_framework_documents_user_created", "user_id", "created_at"),
+        CheckConstraint("status in ('parsed', 'applied')", name="status_valid"),
     )

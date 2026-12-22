@@ -24,7 +24,13 @@ EntityName = Literal[
 ]
 SubscriptionCadence = Literal["weekly", "monthly", "quarterly", "yearly"]
 SubscriptionStatus = Literal["detected", "confirmed", "ignored", "cancelled"]
-BudgetPeriod = Literal["month", "quarter", "year"]
+BudgetPeriod = Literal["week", "month", "quarter", "year"]
+CategoryBucket = Literal["needs", "wants", "savings"]
+AssetClass = Literal["fund", "etf", "stock", "crypto", "cash", "other"]
+ReminderCadence = Literal["none", "weekly", "monthly", "quarterly", "yearly"]
+EventDirection = Literal["income", "expense"]
+EventStatus = Literal["planned", "pending", "settled", "cancelled"]
+EventRecurrence = Literal["none", "weekly", "monthly", "quarterly", "yearly"]
 AIProviderName = Literal[
     "mock",
     "openai",
@@ -42,8 +48,8 @@ MutationOp = Literal["create", "update", "delete"]
 
 def normalize_currency(value: str) -> str:
     normalized = value.strip().upper()
-    if len(normalized) != 3 or not normalized.isalpha():
-        raise ValueError("currency must be a three-letter ISO-4217 code")
+    if not __import__("re").fullmatch(r"[A-Z0-9]{3,10}", normalized):
+        raise ValueError("currency must be a 3-10 character uppercase code")
     return normalized
 
 
@@ -201,6 +207,7 @@ class CategoryCreate(APIModel):
     kind: CategoryKind = "expense"
     parent_id: UUID | None = None
     color: str | None = Field(default=None, max_length=20)
+    bucket: CategoryBucket | None = None
 
 
 class CategoryUpdate(APIModel):
@@ -208,6 +215,7 @@ class CategoryUpdate(APIModel):
     kind: CategoryKind | None = None
     parent_id: UUID | None = None
     color: str | None = Field(default=None, max_length=20)
+    bucket: CategoryBucket | None = None
 
 
 class CategoryOut(BaseModel):
@@ -216,6 +224,7 @@ class CategoryOut(BaseModel):
     name: str
     kind: str
     color: str | None
+    bucket: str | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -282,6 +291,7 @@ class TransactionOut(BaseModel):
     notes: str | None
     source: str
     external_id: str | None
+    transfer_id: UUID | None = None
     version: int
     created_at: datetime
     updated_at: datetime
@@ -423,6 +433,7 @@ class GoalCreate(APIModel):
     currency: str
     target_date: DateOnly
     account_id: UUID | None = None
+    priority: int = Field(default=100, ge=0, le=10_000)
 
     _normalize_currency = field_validator("currency")(normalize_currency)
 
@@ -433,6 +444,7 @@ class GoalUpdate(APIModel):
     currency: str | None = None
     target_date: DateOnly | None = None
     account_id: UUID | None = None
+    priority: int | None = Field(default=None, ge=0, le=10_000)
 
     @field_validator("currency")
     @classmethod
@@ -448,6 +460,10 @@ class GoalOut(BaseModel):
     target_date: DateOnly
     account_id: UUID | None
     progress_minor: int = 0
+    priority: int = 100
+    required_monthly_minor: int = 0
+    months_left: int = 0
+    buffer_minor: int = 0
     version: int
     created_at: datetime
     updated_at: datetime
@@ -461,6 +477,7 @@ class FxRateCreate(APIModel):
     to_currency: str
     rate_date: DateOnly
     rate_micros: int = Field(gt=0, le=_MAX_INT64)
+    source: str = Field(default="manual", min_length=1, max_length=40)
 
     _normalize_currencies = field_validator("from_currency", "to_currency")(normalize_currency)
 
@@ -476,6 +493,7 @@ class FxRateUpdate(APIModel):
     to_currency: str | None = None
     rate_date: DateOnly | None = None
     rate_micros: int | None = Field(default=None, gt=0, le=_MAX_INT64)
+    source: str | None = Field(default=None, min_length=1, max_length=40)
 
     @field_validator("from_currency", "to_currency")
     @classmethod
@@ -499,6 +517,7 @@ class FxRateOut(BaseModel):
     to_currency: str
     rate_date: DateOnly
     rate_micros: int
+    source: str = "manual"
     version: int
     created_at: datetime
     updated_at: datetime
@@ -935,3 +954,422 @@ class DataExport(BaseModel):
 class DeleteMeRequest(APIModel):
     password: str = Field(min_length=1, max_length=128)
     confirm: str = Field(min_length=1, max_length=16)
+
+
+# --- transfers ------------------------------------------------------------
+
+
+class TransferCreate(APIModel):
+    from_account_id: UUID
+    to_account_id: UUID
+    date: DateOnly
+    amount_minor: int = Field(gt=0, le=_MAX_INT64)
+    to_amount_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
+    description: str | None = Field(default=None, max_length=200)
+    notes: str | None = None
+
+
+class TransferOut(BaseModel):
+    id: UUID
+    from_account_id: UUID
+    to_account_id: UUID
+    date: DateOnly
+    amount_minor: int
+    to_amount_minor: int
+    from_currency: str
+    to_currency: str
+    rate_micros: int
+    source_transaction_id: UUID
+    target_transaction_id: UUID
+
+
+# --- planned events and planning -------------------------------------------
+
+
+class PlannedEventCreate(APIModel):
+    name: str = Field(min_length=1, max_length=120)
+    date: DateOnly
+    direction: EventDirection
+    amount_minor: int = Field(gt=0, le=_MAX_INT64)
+    currency: str
+    scenario: str = Field(default="base", min_length=1, max_length=60)
+    status: EventStatus = "planned"
+    include_in_projection: bool = True
+    recurrence: EventRecurrence = "none"
+    account_id: UUID | None = None
+    category_id: UUID | None = None
+    counterparty: str | None = Field(default=None, max_length=160)
+    notes: str | None = None
+
+    _normalize_currency = field_validator("currency")(normalize_currency)
+
+
+class PlannedEventUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    date: DateOnly | None = None
+    direction: EventDirection | None = None
+    amount_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
+    currency: str | None = None
+    scenario: str | None = Field(default=None, min_length=1, max_length=60)
+    status: EventStatus | None = None
+    include_in_projection: bool | None = None
+    recurrence: EventRecurrence | None = None
+    account_id: UUID | None = None
+    category_id: UUID | None = None
+    counterparty: str | None = Field(default=None, max_length=160)
+    notes: str | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+
+class PlannedEventOut(BaseModel):
+    id: UUID
+    name: str
+    date: DateOnly
+    direction: str
+    amount_minor: int
+    currency: str
+    scenario: str
+    status: str
+    include_in_projection: bool
+    recurrence: str
+    account_id: UUID | None
+    category_id: UUID | None
+    counterparty: str | None
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class PlannedEventActionOut(BaseModel):
+    event: PlannedEventOut
+    transaction_id: UUID
+
+
+class ProjectionEventOut(BaseModel):
+    id: UUID
+    name: str
+    date: DateOnly
+    direction: str
+    amount_minor: int
+    currency: str
+    recurrence: str
+
+
+class ProjectionCurrencyOut(BaseModel):
+    currency: str
+    starting_minor: int
+    planned_income_minor: int
+    planned_expenses_minor: int
+    projected_minor: int
+    events: list[ProjectionEventOut] = Field(default_factory=list)
+
+
+class ProjectionOut(BaseModel):
+    to: DateOnly
+    scenario: str
+    currencies: list[ProjectionCurrencyOut] = Field(default_factory=list)
+
+
+class PlanVsRealRow(BaseModel):
+    month: str
+    currency: str
+    actual_income_minor: int
+    actual_expenses_minor: int
+    actual_net_minor: int
+    planned_income_minor: int
+    planned_expenses_minor: int
+    planned_net_minor: int
+    difference_minor: int
+
+
+class PlanVsRealOut(BaseModel):
+    currency: str
+    rows: list[PlanVsRealRow] = Field(default_factory=list)
+
+
+class PlanningSettingsUpdate(APIModel):
+    needs_pct: int | None = Field(default=None, ge=0, le=100)
+    wants_pct: int | None = Field(default=None, ge=0, le=100)
+    savings_pct: int | None = Field(default=None, ge=0, le=100)
+    expected_monthly_income_minor: int | None = Field(default=None, ge=0, le=_MAX_INT64)
+
+
+class PlanningSettingsOut(BaseModel):
+    needs_pct: int
+    wants_pct: int
+    savings_pct: int
+    expected_monthly_income_minor: int | None = None
+
+
+class AllocationBucketOut(BaseModel):
+    bucket: str
+    pct: int
+    target_minor: int
+    spent_minor: int
+    remaining_minor: int
+
+
+class AllocationOut(BaseModel):
+    month: str
+    currency: str
+    income_minor: int
+    needs: AllocationBucketOut
+    wants: AllocationBucketOut
+    savings: AllocationBucketOut
+    goals_required_monthly_minor: int
+    pocket_minor: int
+    uncategorized_spent_minor: int
+
+
+class RunwayOut(BaseModel):
+    currency: str
+    total_assets_minor: int
+    monthly_essential_minor: int
+    months_covered: float | None = None
+    target_3_months_minor: int
+    target_6_months_minor: int
+
+
+# --- goal milestones -------------------------------------------------------
+
+
+class GoalMilestoneCreate(APIModel):
+    name: str = Field(min_length=1, max_length=120)
+    target_minor: int = Field(gt=0, le=_MAX_INT64)
+    target_date: DateOnly | None = None
+
+
+class GoalMilestoneUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    target_minor: int | None = Field(default=None, gt=0, le=_MAX_INT64)
+    target_date: DateOnly | None = None
+
+
+class GoalMilestoneOut(BaseModel):
+    id: UUID
+    goal_id: UUID
+    name: str
+    target_minor: int
+    target_date: DateOnly | None
+    reached: bool = False
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- reminders -------------------------------------------------------------
+
+
+class ReminderCreate(APIModel):
+    title: str = Field(min_length=1, max_length=160)
+    due_date: DateOnly
+    cadence: ReminderCadence = "none"
+    notes: str | None = None
+
+
+class ReminderUpdate(APIModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    due_date: DateOnly | None = None
+    cadence: ReminderCadence | None = None
+    notes: str | None = None
+
+
+class ReminderOut(BaseModel):
+    id: UUID
+    title: str
+    due_date: DateOnly
+    cadence: str
+    notes: str | None
+    completed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+# --- investments -----------------------------------------------------------
+
+
+class InvestmentCreate(APIModel):
+    name: str = Field(min_length=1, max_length=120)
+    symbol: str | None = Field(default=None, max_length=32)
+    asset_class: AssetClass = "fund"
+    invested_minor: int = Field(default=0, ge=0, le=_MAX_INT64)
+    current_value_minor: int = Field(default=0, ge=0, le=_MAX_INT64)
+    currency: str
+    notes: str | None = None
+
+    _normalize_currency = field_validator("currency")(normalize_currency)
+
+
+class InvestmentUpdate(APIModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    symbol: str | None = Field(default=None, max_length=32)
+    asset_class: AssetClass | None = None
+    invested_minor: int | None = Field(default=None, ge=0, le=_MAX_INT64)
+    current_value_minor: int | None = Field(default=None, ge=0, le=_MAX_INT64)
+    currency: str | None = None
+    notes: str | None = None
+
+    @field_validator("currency")
+    @classmethod
+    def _normalize_optional_currency(cls, value: str | None) -> str | None:
+        return normalize_currency(value) if value is not None else None
+
+
+class InvestmentOut(BaseModel):
+    id: UUID
+    name: str
+    symbol: str | None
+    asset_class: str
+    invested_minor: int
+    current_value_minor: int
+    gain_minor: int = 0
+    currency: str
+    notes: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class InvestmentTotalOut(BaseModel):
+    currency: str
+    invested_minor: int
+    current_value_minor: int
+    gain_minor: int
+
+
+class InvestmentListOut(BaseModel):
+    items: list[InvestmentOut] = Field(default_factory=list)
+    totals: list[InvestmentTotalOut] = Field(default_factory=list)
+
+
+# --- financial framework ingestion ----------------------------------------
+
+
+class FrameworkEntryDraft(APIModel):
+    name: str
+    amount_minor: int
+    currency: str
+    note: str | None = None
+
+
+class FrameworkCategoryDraft(APIModel):
+    name: str
+    bucket: CategoryBucket | None = None
+
+
+class FrameworkGoalDraft(APIModel):
+    name: str
+    target_minor: int = Field(gt=0, le=_MAX_INT64)
+    currency: str
+    target_date: DateOnly | None = None
+
+
+class FrameworkMilestoneDraft(APIModel):
+    name: str
+    target_minor: int = Field(gt=0, le=_MAX_INT64)
+    target_date: DateOnly | None = None
+
+
+class FrameworkEventDraft(APIModel):
+    name: str
+    date: DateOnly
+    direction: EventDirection = "expense"
+    amount_minor: int = Field(gt=0, le=_MAX_INT64)
+    currency: str
+    scenario: str = "base"
+    include_in_projection: bool = True
+    recurrence: EventRecurrence = "none"
+
+
+class FrameworkInvestmentDraft(APIModel):
+    name: str
+    asset_class: AssetClass = "other"
+    invested_minor: int = Field(default=0, ge=0, le=_MAX_INT64)
+    current_value_minor: int = Field(default=0, ge=0, le=_MAX_INT64)
+    currency: str
+    symbol: str | None = None
+
+
+class FrameworkReminderDraft(APIModel):
+    title: str
+    due_date: DateOnly
+    cadence: ReminderCadence = "none"
+
+
+class FrameworkConversionDraft(APIModel):
+    from_currency: str
+    to_currency: str
+    rate_micros: int = Field(gt=0, le=_MAX_INT64)
+    date: DateOnly | None = None
+
+
+class FrameworkPocketDraft(APIModel):
+    goal_minor: int
+    currency: str
+    pocket_minor: int
+
+
+class FrameworkAccountDraft(APIModel):
+    name: str
+    currency: str
+    balance_minor: int = 0
+    type: str = "checking"
+
+
+class FrameworkDraft(APIModel):
+    accounts: list[FrameworkAccountDraft] = Field(default_factory=list)
+    income: list[FrameworkEntryDraft] = Field(default_factory=list)
+    expenses: list[FrameworkEntryDraft] = Field(default_factory=list)
+    categories: list[FrameworkCategoryDraft] = Field(default_factory=list)
+    goal: FrameworkGoalDraft | None = None
+    milestones: list[FrameworkMilestoneDraft] = Field(default_factory=list)
+    planned_events: list[FrameworkEventDraft] = Field(default_factory=list)
+    investments: list[FrameworkInvestmentDraft] = Field(default_factory=list)
+    reminders: list[FrameworkReminderDraft] = Field(default_factory=list)
+    conversion: FrameworkConversionDraft | None = None
+    pocket_scenarios: list[FrameworkPocketDraft] = Field(default_factory=list)
+    rules: list[str] = Field(default_factory=list)
+    checklist: list[str] = Field(default_factory=list)
+
+
+class FrameworkParseRequest(APIModel):
+    filename: str = Field(min_length=1, max_length=255)
+    content: str = Field(min_length=1, max_length=MAX_IMPORT_CONTENT_CHARS)
+
+
+class FrameworkDocumentOut(BaseModel):
+    id: UUID
+    filename: str
+    status: str
+    draft: FrameworkDraft
+    warnings: list[str] = Field(default_factory=list)
+    provider: str | None = None
+    model: str | None = None
+    created_at: datetime
+    updated_at: datetime
+    applied_at: datetime | None = None
+
+
+class FrameworkApplyRequest(APIModel):
+    apply_accounts: bool = True
+    apply_categories: bool = True
+    apply_goal: bool = True
+    apply_planned_events: bool = True
+    apply_investments: bool = True
+    apply_reminders: bool = True
+    apply_conversion: bool = True
+
+
+class FrameworkApplyOut(BaseModel):
+    document_id: UUID
+    status: str
+    created_accounts: int = 0
+    created_categories: int = 0
+    created_goal_id: UUID | None = None
+    created_milestones: int = 0
+    created_planned_events: int = 0
+    created_investments: int = 0
+    created_reminders: int = 0
+    created_fx_rate_id: UUID | None = None

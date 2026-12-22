@@ -36,7 +36,7 @@ _FORMAT_MIME: dict[str, ImageMime] = {
     "WEBP": "image/webp",
 }
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_CURRENCY_PATTERN = re.compile(r"^[A-Z]{3}$")
+_CURRENCY_PATTERN = re.compile(r"^[A-Z0-9]{3,10}$")
 _INT64_MIN = -9_223_372_036_854_775_808
 _INT64_MAX = 9_223_372_036_854_775_807
 _OCR_MAX_TOKENS = 300
@@ -97,7 +97,7 @@ class ReceiptPayload(BaseModel):
     @classmethod
     def _strict_currency(cls, value: str) -> str:
         if not _CURRENCY_PATTERN.fullmatch(value):
-            raise ValueError("currency must be a three-letter uppercase code")
+            raise ValueError("currency must be a 3-10 character uppercase code")
         return value
 
 

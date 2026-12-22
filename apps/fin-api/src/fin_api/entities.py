@@ -91,6 +91,7 @@ def category_payload(row: Category) -> dict[str, Any]:
         "name": row.name,
         "kind": row.kind,
         "color": row.color,
+        "bucket": row.bucket,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -111,6 +112,7 @@ def transaction_payload(row: Transaction) -> dict[str, Any]:
         "notes": row.notes,
         "source": row.source,
         "external_id": row.external_id,
+        "transfer_id": str(row.transfer_id) if row.transfer_id else None,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -158,6 +160,7 @@ def goal_payload(row: Goal) -> dict[str, Any]:
         "currency": row.currency,
         "target_date": row.target_date.isoformat(),
         "account_id": str(row.account_id) if row.account_id else None,
+        "priority": row.priority,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -172,6 +175,7 @@ def fx_rate_payload(row: FxRate) -> dict[str, Any]:
         "to_currency": row.to_currency,
         "rate_date": row.rate_date.isoformat(),
         "rate_micros": row.rate_micros,
+        "source": row.source,
         "version": row.version,
         "created_at": iso(row.created_at),
         "updated_at": iso(row.updated_at),
@@ -424,12 +428,18 @@ async def prepare_fx_rate(
         if "rate_date" in data
         else (current.rate_date if current is not None else None)
     )
+    effective_source = (
+        data.get("source")
+        if "source" in data
+        else (current.source if current is not None else "manual")
+    )
     if effective_date is not None:
         conditions = [
             FxRate.user_id == user_id,
             FxRate.from_currency == effective_from,
             FxRate.to_currency == effective_to,
             FxRate.rate_date == effective_date,
+            FxRate.source == effective_source,
             FxRate.deleted_at.is_(None),
         ]
         if current is not None:
@@ -438,7 +448,7 @@ async def prepare_fx_rate(
         if duplicate is not None:
             raise AppError(
                 ErrorCode.CONFLICT,
-                "an active fx rate already exists for this pair and date",
+                "an active fx rate already exists for this pair, date and source",
                 details={
                     "reason": "duplicate_fx_rate",
                     "from_currency": effective_from,

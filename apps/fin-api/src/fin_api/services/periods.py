@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 from py_core.errors import AppError, ErrorCode
 
@@ -54,6 +54,8 @@ def month_bounds(month: date) -> tuple[date, date]:
 
 
 def period_bounds(period: str, month: date) -> tuple[date, date]:
+    if period == "week":
+        return month, month + timedelta(days=7)
     if period == "month":
         return month_bounds(month)
     if period == "quarter":
@@ -64,6 +66,6 @@ def period_bounds(period: str, month: date) -> tuple[date, date]:
         return start, add_months(start, 12)
     raise AppError(
         ErrorCode.INVALID_INPUT,
-        "period must be month, quarter or year",
+        "period must be week, month, quarter or year",
         details={"period": period},
     )

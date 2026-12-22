@@ -50,6 +50,7 @@ async def _detect_duplicates(session: AsyncSession, user_id: UUID, today: date) 
             select(Transaction).where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.date >= window_start,
             )
         )
@@ -98,6 +99,7 @@ async def _detect_unusual_amounts(
             select(Transaction).where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.amount_minor < 0,
                 Transaction.date >= history_start,
                 Transaction.date <= today,
@@ -174,6 +176,7 @@ async def _detect_subscription_price_changes(
                 .where(
                     Transaction.user_id == user_id,
                     Transaction.deleted_at.is_(None),
+                    Transaction.transfer_id.is_(None),
                     Transaction.currency == subscription.currency,
                     Transaction.amount_minor < 0,
                 )

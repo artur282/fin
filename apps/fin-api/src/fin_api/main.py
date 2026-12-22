@@ -24,14 +24,19 @@ from fin_api.routes import (
     budgets,
     categories,
     data,
+    framework,
     fx_rates,
     goals,
     health,
     imports,
+    investments,
+    planning,
+    reminders,
     reports,
     subscriptions,
     sync,
     transactions,
+    transfers,
 )
 
 
@@ -96,6 +101,11 @@ def create_app(
     app.include_router(imports.router, prefix="/v1")
     app.include_router(ai.router, prefix="/v1")
     app.include_router(anomalies.router, prefix="/v1")
+    app.include_router(transfers.router, prefix="/v1")
+    app.include_router(planning.router, prefix="/v1")
+    app.include_router(reminders.router, prefix="/v1")
+    app.include_router(investments.router, prefix="/v1")
+    app.include_router(framework.router, prefix="/v1")
     return app
 
 

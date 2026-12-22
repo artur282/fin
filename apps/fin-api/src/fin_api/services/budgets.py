@@ -114,6 +114,7 @@ async def _native_spent(
     statement = select(func.coalesce(func.sum(-Transaction.amount_minor), 0)).where(
         Transaction.user_id == user_id,
         Transaction.deleted_at.is_(None),
+        Transaction.transfer_id.is_(None),
         Transaction.currency == budget.currency,
         Transaction.amount_minor < 0,
         Transaction.date >= start,
@@ -137,6 +138,7 @@ async def _converted_spent(
     statement = select(Transaction.amount_minor, Transaction.currency, Transaction.date).where(
         Transaction.user_id == user_id,
         Transaction.deleted_at.is_(None),
+        Transaction.transfer_id.is_(None),
         Transaction.currency != budget.currency,
         Transaction.amount_minor < 0,
         Transaction.date >= start,
@@ -205,6 +207,7 @@ async def suggest_budgets(
             .where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.amount_minor < 0,
                 Transaction.currency == currency,
                 Transaction.category_id.is_not(None),

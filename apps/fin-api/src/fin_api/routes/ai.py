@@ -300,6 +300,7 @@ async def ocr_receipt(
             .where(
                 Transaction.user_id == user.id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.date == result.receipt.date,
                 Transaction.currency == result.receipt.currency,
                 func.abs(Transaction.amount_minor) == abs(result.receipt.amount_minor),

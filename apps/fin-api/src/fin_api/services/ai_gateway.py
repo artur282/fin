@@ -334,7 +334,11 @@ async def build_context(
     recent = list(
         await session.scalars(
             select(Transaction)
-            .where(Transaction.user_id == user.id, Transaction.deleted_at.is_(None))
+            .where(
+                Transaction.user_id == user.id,
+                Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
+            )
             .order_by(Transaction.date.desc(), Transaction.id.desc())
             .limit(20)
         )
@@ -574,6 +578,7 @@ async def _tool_recent_transactions(
     statement = select(Transaction).where(
         Transaction.user_id == user.id,
         Transaction.deleted_at.is_(None),
+        Transaction.transfer_id.is_(None),
     )
     if args.from_date is not None:
         statement = statement.where(Transaction.date >= args.from_date)
@@ -1076,6 +1081,7 @@ async def _history_suggestion(
     statement = select(Transaction.category_id, func.count()).where(
         Transaction.user_id == user_id,
         Transaction.deleted_at.is_(None),
+        Transaction.transfer_id.is_(None),
         Transaction.counterparty == counterparty,
         Transaction.category_id.is_not(None),
     )
@@ -1373,6 +1379,7 @@ async def categorize_uncategorized(
             .where(
                 Transaction.user_id == user.id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.category_id.is_(None),
             )
         )
@@ -1384,6 +1391,7 @@ async def categorize_uncategorized(
             .where(
                 Transaction.user_id == user.id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.category_id.is_(None),
             )
             .order_by(Transaction.date.desc(), Transaction.id.desc())

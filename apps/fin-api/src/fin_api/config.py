@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from typing import Literal
 
@@ -60,8 +61,8 @@ class Settings(BaseSettings):
     @classmethod
     def _validate_currency(cls, value: str) -> str:
         normalized = value.strip().upper()
-        if len(normalized) != 3 or not normalized.isalpha():
-            raise ValueError("base_currency must be a three-letter ISO-4217 code")
+        if not re.fullmatch(r"[A-Z0-9]{3,10}", normalized):
+            raise ValueError("base_currency must be a 3-10 character uppercase code")
         return normalized
 
     @field_validator("rate_limit_buckets")

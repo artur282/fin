@@ -46,7 +46,7 @@ def resolve_currency(value: str | None, default: str) -> str:
     except ValueError as exc:
         raise AppError(
             ErrorCode.INVALID_INPUT,
-            "currency must be a three-letter ISO-4217 code",
+            "currency must be a 3-10 character uppercase code",
             details={"currency": raw},
         ) from exc
 
@@ -67,6 +67,7 @@ async def _native_window_totals(
             .where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.currency == currency,
                 Transaction.date >= start,
                 Transaction.date < end,
@@ -90,6 +91,7 @@ async def _foreign_rows(
             ).where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.currency != currency,
                 Transaction.date >= start,
                 Transaction.date < end,
@@ -296,6 +298,7 @@ async def _native_category_totals(
         .where(
             Transaction.user_id == user_id,
             Transaction.deleted_at.is_(None),
+            Transaction.transfer_id.is_(None),
             Transaction.currency == currency,
             Transaction.amount_minor < 0,
             Transaction.date >= start,
@@ -317,6 +320,7 @@ async def _native_counterparty_totals(
         .where(
             Transaction.user_id == user_id,
             Transaction.deleted_at.is_(None),
+            Transaction.transfer_id.is_(None),
             Transaction.currency == currency,
             Transaction.amount_minor < 0,
             Transaction.date >= start,

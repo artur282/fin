@@ -194,7 +194,7 @@ async def test_fx_rate_crud_and_validation(client: httpx.AsyncClient) -> None:
 
     invalid_payloads = [
         _fx_payload(from_currency="US"),
-        _fx_payload(to_currency="EURO"),
+        _fx_payload(to_currency="TOOLONGCODE1"),
         _fx_payload(from_currency="EUR", to_currency="eur"),
         _fx_payload(rate_micros=0),
         _fx_payload(rate_micros=-5),

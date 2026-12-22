@@ -88,6 +88,7 @@ async def detect_subscriptions(
             select(Transaction).where(
                 Transaction.user_id == user_id,
                 Transaction.deleted_at.is_(None),
+                Transaction.transfer_id.is_(None),
                 Transaction.amount_minor < 0,
                 Transaction.date >= window_start,
                 Transaction.counterparty.is_not(None),
