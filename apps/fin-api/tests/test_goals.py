@@ -166,6 +166,59 @@ async def test_goal_with_foreign_or_missing_account_is_rejected(
     assert goal["progress_minor"] == 0
 
 
+async def test_goal_currency_must_match_the_linked_account(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers, currency="EUR")
+
+    mismatch = await client.post(
+        "/v1/goals",
+        json={
+            "name": "Dollars",
+            "target_minor": 100000,
+            "currency": "USD",
+            "target_date": "2027-06-01",
+            "account_id": account["id"],
+        },
+        headers=headers,
+    )
+    assert mismatch.status_code == 400
+    assert mismatch.json()["error"]["message"] == (
+        "goal currency must match the linked account currency"
+    )
+
+    goal = await create_goal(client, headers, account_id=account["id"])
+    patched = await client.patch(
+        f"/v1/goals/{goal['id']}", json={"currency": "USD"}, headers=headers
+    )
+    assert patched.status_code == 400
+    assert patched.json()["error"]["message"] == (
+        "goal currency must match the linked account currency"
+    )
+
+
+async def test_goal_target_date_must_not_be_in_the_past(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    past = await client.post(
+        "/v1/goals",
+        json={
+            "name": "Past",
+            "target_minor": 100000,
+            "currency": "EUR",
+            "target_date": "2020-01-01",
+        },
+        headers=headers,
+    )
+    assert past.status_code == 400
+    assert past.json()["error"]["message"] == "target_date must not be in the past"
+
+    goal = await create_goal(client, headers)
+    updated = await client.patch(
+        f"/v1/goals/{goal['id']}", json={"target_date": "2020-01-01"}, headers=headers
+    )
+    assert updated.status_code == 400
+    assert updated.json()["error"]["message"] == "target_date must not be in the past"
+
+
 async def test_goals_are_isolated_per_user(client: httpx.AsyncClient) -> None:
     alice = await auth_headers(client, email="alice@example.com")
     bob = await auth_headers(client, email="bob@example.com")

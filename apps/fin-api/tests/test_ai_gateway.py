@@ -247,7 +247,8 @@ async def test_ask_with_mock_provider_cites_real_data(ai_client: httpx.AsyncClie
     assert len(body["cited_transactions"]) == 1
     assert body["cited_transactions"][0]["amount_minor"] == -1250
     assert body["usage"]["total_tokens"] > 0
-    assert "accounts" in body["context_summary"]
+    assert body["context_summary"].startswith("1 account, month ")
+    assert "1 recent transaction." in body["context_summary"]
 
 
 async def test_categorize_history_rules_then_apply(ai_client: httpx.AsyncClient) -> None:

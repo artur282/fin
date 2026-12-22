@@ -156,6 +156,82 @@ async def test_budget_suggestions_average_recent_base_currency_spending(
     assert item["existing_budget_id"] == budget.json()["id"]
 
 
+async def test_budget_suggestions_existing_id_requires_same_currency_and_month(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client, email="budget-suggest-scope@example.com")
+    eur_account = await create_account(client, headers)
+    usd_account = await create_account(client, headers, name="USD", currency="USD")
+    food = await create_category(client, headers, name="Food")
+    current, _ = _month_starts()
+    await create_transaction(
+        client,
+        headers,
+        eur_account["id"],
+        date=current,
+        amount_minor=-10000,
+        counterparty="Market",
+        category_id=food["id"],
+    )
+    await create_transaction(
+        client,
+        headers,
+        usd_account["id"],
+        date=current,
+        amount_minor=-100000,
+        currency="USD",
+        counterparty="Dollar Shop",
+        category_id=food["id"],
+    )
+    usd_month = await client.post(
+        "/v1/budgets",
+        json={
+            "category_id": food["id"],
+            "period": "month",
+            "amount_minor": 80000,
+            "currency": "USD",
+            "rollover": False,
+        },
+        headers=headers,
+    )
+    assert usd_month.status_code == 201, usd_month.text
+    eur_year = await client.post(
+        "/v1/budgets",
+        json={
+            "category_id": food["id"],
+            "period": "year",
+            "amount_minor": 120000,
+            "currency": "EUR",
+            "rollover": False,
+        },
+        headers=headers,
+    )
+    assert eur_year.status_code == 201, eur_year.text
+
+    eur_response = await client.get("/v1/budgets/suggestions?months=3", headers=headers)
+    assert eur_response.status_code == 200
+    [eur_item] = eur_response.json()
+    assert eur_item["currency"] == "EUR"
+    assert eur_item["existing_budget_id"] is None
+
+    eur_month = await client.post(
+        "/v1/budgets",
+        json={
+            "category_id": food["id"],
+            "period": "month",
+            "amount_minor": 10000,
+            "currency": "EUR",
+            "rollover": False,
+        },
+        headers=headers,
+    )
+    assert eur_month.status_code == 201, eur_month.text
+    eur_response = await client.get("/v1/budgets/suggestions?months=3", headers=headers)
+    assert eur_response.status_code == 200
+    [eur_item] = eur_response.json()
+    assert eur_item["existing_budget_id"] == eur_month.json()["id"]
+
+
 async def test_insight_routes_require_auth(client: httpx.AsyncClient) -> None:
     assert (await client.post("/v1/ai/summary", json={})).status_code == 401
     assert (await client.get("/v1/budgets/suggestions")).status_code == 401

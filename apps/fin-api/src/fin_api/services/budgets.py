@@ -190,7 +190,11 @@ async def suggest_budgets(
             .order_by(Budget.created_at.asc(), Budget.id.asc())
         )
     )
-    existing = {row.category_id: row.id for row in existing_rows if row.category_id is not None}
+    existing = {
+        (row.category_id, row.currency, row.period): row.id
+        for row in existing_rows
+        if row.category_id is not None
+    }
     rows = (
         await session.execute(
             select(
@@ -228,7 +232,7 @@ async def suggest_budgets(
                 months_with_spending=int(months_with_spending or 0),
                 average_minor=average_minor,
                 suggested_amount_minor=suggested_minor,
-                existing_budget_id=existing.get(category_id),
+                existing_budget_id=existing.get((category_id, currency, "month")),
             )
         )
     suggestions.sort(key=lambda item: (-item.average_minor, item.category_name))

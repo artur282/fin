@@ -241,14 +241,26 @@ def deterministic_summary(anomalies: list[AnomalyOut]) -> str:
     counts: dict[str, int] = {}
     for anomaly in anomalies:
         counts[anomaly.type] = counts.get(anomaly.type, 0) + 1
+
+    def plural(count: int, singular: str, plural_form: str) -> str:
+        return f"{count} {singular if count == 1 else plural_form}"
+
     parts = []
     if counts.get("duplicate"):
-        parts.append(f"{counts['duplicate']} possible duplicate groups")
+        parts.append(
+            plural(counts["duplicate"], "possible duplicate group", "possible duplicate groups")
+        )
     if counts.get("unusual_amount"):
-        parts.append(f"{counts['unusual_amount']} unusual expenses")
+        parts.append(plural(counts["unusual_amount"], "unusual expense", "unusual expenses"))
     if counts.get("subscription_price_change"):
-        parts.append(f"{counts['subscription_price_change']} subscription price changes")
-    return f"{len(anomalies)} anomalies detected: {', '.join(parts)}."
+        parts.append(
+            plural(
+                counts["subscription_price_change"],
+                "subscription price change",
+                "subscription price changes",
+            )
+        )
+    return f"{plural(len(anomalies), 'anomaly', 'anomalies')} detected: {', '.join(parts)}."
 
 
 async def explain_anomalies(

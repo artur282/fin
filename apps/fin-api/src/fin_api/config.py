@@ -40,6 +40,7 @@ class Settings(BaseSettings):
     rate_limit_enabled: bool | None = None
     rate_limit_window_seconds: int = Field(default=60, ge=1)
     rate_limit_auth_requests: int = Field(default=20, ge=1)
+    rate_limit_refresh_requests: int = Field(default=120, ge=1)
     rate_limit_buckets: dict[str, int] = Field(default_factory=dict)
     # Auth mail delivery. Console is a development sink; production verification needs SMTP.
     mailer_backend: Literal["console", "smtp"] = "console"
@@ -114,7 +115,11 @@ class Settings(BaseSettings):
         return self.environment != "test"
 
     def rate_limit_for(self, bucket: str) -> int:
-        return self.rate_limit_buckets.get(bucket, self.rate_limit_auth_requests)
+        if bucket in self.rate_limit_buckets:
+            return self.rate_limit_buckets[bucket]
+        if bucket == "refresh":
+            return self.rate_limit_refresh_requests
+        return self.rate_limit_auth_requests
 
 
 @lru_cache(maxsize=1)

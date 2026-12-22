@@ -167,13 +167,14 @@ async def test_status_counts_category_subtree_in_same_currency(
         category_id=child["id"],
     )
     # Income never counts as spending.
+    income_category = await create_category(client, headers, name="Salary", kind="income")
     await create_transaction(
         client,
         headers,
         eur_account["id"],
         date="2026-12-09",
         amount_minor=5000,
-        category_id=child["id"],
+        category_id=income_category["id"],
     )
 
     statuses = await budget_statuses(client, headers, month="2026-12")

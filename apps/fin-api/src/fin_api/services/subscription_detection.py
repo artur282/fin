@@ -12,12 +12,27 @@ from py_core.ids import uuid7
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from fin_api.models import Subscription, Transaction
+from fin_api.models import Category, Subscription, Transaction
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import SubscriptionDetectionSummary
 from fin_api.services.periods import utc_today
 
 _PROTECTED_STATUSES = frozenset({"confirmed", "ignored", "cancelled"})
+# Categories that describe essential recurring spending rather than subscriptions.
+_ESSENTIAL_CATEGORY_HINTS = (
+    "rent",
+    "housing",
+    "mortgage",
+    "grocer",
+    "supermarket",
+    "food",
+    "transport",
+    "transit",
+    "utilit",
+    "bill",
+    "insurance",
+    "health",
+)
 _CADENCE_BANDS: tuple[tuple[int, int, str], ...] = (
     (6, 8, "weekly"),
     (27, 32, "monthly"),
@@ -54,11 +69,20 @@ def _cadence_for(interval: int) -> str | None:
 async def detect_subscriptions(
     session: AsyncSession, user_id: UUID
 ) -> SubscriptionDetectionSummary:
-    """Scan recurring expenses and upsert detected subscriptions through mutations."""
+    """Scan recurring expenses and upsert detected subscriptions through mutations.
+
+    Essential categories (housing, groceries, transport, utilities, health and
+    insurance) are ignored so recurring rent or supermarket bills are not
+    classified as subscriptions; uncategorized spending is still eligible.
+    """
 
     today = utc_today()
     # 36 months keeps three yearly occurrences inside the scan window.
     window_start = _months_ago(today, 36)
+    category_names = {
+        row.id: row.name.casefold()
+        for row in await session.scalars(select(Category).where(Category.user_id == user_id))
+    }
     transactions = list(
         await session.scalars(
             select(Transaction).where(
@@ -76,6 +100,10 @@ async def detect_subscriptions(
     for row in transactions:
         if row.counterparty is None or not row.counterparty.strip():
             continue
+        if row.category_id is not None:
+            category_name = category_names.get(row.category_id, "")
+            if any(hint in category_name for hint in _ESSENTIAL_CATEGORY_HINTS):
+                continue
         groups[(_normalize_merchant(row.counterparty), row.currency)].append(row)
 
     detected = 0

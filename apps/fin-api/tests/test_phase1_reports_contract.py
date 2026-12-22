@@ -360,7 +360,20 @@ async def test_s3_goal_progress_lifecycle(client: httpx.AsyncClient) -> None:
     assert (await client.get(f"/v1/goals/{goal.json()['id']}", headers=headers)).json()[
         "progress_minor"
     ] == 103000
-    await client.delete(f"/v1/accounts/{account['id']}", headers=headers)
+    blocked_delete = await client.delete(f"/v1/accounts/{account['id']}", headers=headers)
+    assert blocked_delete.status_code == 400
+    assert blocked_delete.json()["error"]["message"] == (
+        "cannot delete an account that has transactions; archive it instead"
+    )
+    listed = await client.get("/v1/transactions?limit=50", headers=headers)
+    for row in listed.json()["items"]:
+        if row["account_id"] == account["id"]:
+            assert (
+                await client.delete(f"/v1/transactions/{row['id']}", headers=headers)
+            ).status_code == 204
+    assert (
+        await client.delete(f"/v1/accounts/{account['id']}", headers=headers)
+    ).status_code == 204
     assert (await client.get(f"/v1/goals/{goal.json()['id']}", headers=headers)).json()[
         "progress_minor"
     ] == 0
@@ -746,6 +759,6 @@ async def test_rejected_writes_leave_database_unchanged(
     )
     assert budget.status_code == 400
     assert goal.status_code == 400
-    assert transaction.status_code == 400
+    assert transaction.status_code == 404
     assert preview.status_code == 400
     assert await _fingerprint(db) == before

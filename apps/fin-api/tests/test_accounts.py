@@ -233,6 +233,27 @@ async def test_archived_account_can_be_created_archived(client: httpx.AsyncClien
     assert datetime.fromisoformat(response.json()["archived_at"]) == patched_at
 
 
+async def test_deleting_account_with_live_transactions_is_rejected(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    await create_transaction(client, headers, account["id"], amount_minor=-2500)
+
+    response = await client.delete(f"/v1/accounts/{account['id']}", headers=headers)
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "invalid_input"
+    assert error["message"] == (
+        "cannot delete an account that has transactions; archive it instead"
+    )
+
+    archived = await client.patch(
+        f"/v1/accounts/{account['id']}", json={"archived": True}, headers=headers
+    )
+    assert archived.status_code == 200, archived.text
+
+
 async def test_account_balances_include_opening_balance_and_live_transactions(
     client: httpx.AsyncClient,
 ) -> None:

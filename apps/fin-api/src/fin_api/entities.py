@@ -30,6 +30,7 @@ from fin_api.schemas import (
     TransactionCreate,
     TransactionUpdate,
 )
+from fin_api.services.periods import utc_today
 
 Prepare = Callable[[AsyncSession, UUID, dict[str, Any], Any], Awaitable[dict[str, Any]]]
 
@@ -294,7 +295,7 @@ async def prepare_transaction(
     account = await session.get(Account, account_id)
     if account is None or account.user_id != user_id or account.deleted_at is not None:
         raise AppError(
-            ErrorCode.INVALID_INPUT,
+            ErrorCode.NOT_FOUND,
             "account not found",
             details={"account_id": str(account_id)},
         )
@@ -308,15 +309,39 @@ async def prepare_transaction(
             details={"account_currency": account.currency, "currency": effective_currency},
         )
     data["currency"] = effective_currency
-    category_id = data.get("category_id")
+    category_id = data.get("category_id", current.category_id if current is not None else None)
     if category_id is not None:
         category = await session.get(Category, category_id)
         if category is None or category.user_id != user_id or category.deleted_at is not None:
             raise AppError(
-                ErrorCode.INVALID_INPUT,
+                ErrorCode.NOT_FOUND,
                 "category not found",
                 details={"category_id": str(category_id)},
             )
+        effective_amount = data.get(
+            "amount_minor", current.amount_minor if current is not None else None
+        )
+        if effective_amount is not None:
+            if category.kind == "income" and effective_amount <= 0:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "income categories require a positive amount",
+                    details={
+                        "category_id": str(category_id),
+                        "kind": category.kind,
+                        "amount_minor": effective_amount,
+                    },
+                )
+            if category.kind == "expense" and effective_amount >= 0:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "expense categories require a negative amount",
+                    details={
+                        "category_id": str(category_id),
+                        "kind": category.kind,
+                        "amount_minor": effective_amount,
+                    },
+                )
     return data
 
 
@@ -345,13 +370,31 @@ async def prepare_goal(
     session: AsyncSession, user_id: UUID, data: dict[str, Any], current: Goal | None
 ) -> dict[str, Any]:
     data = _reject_nulls("goal", data)
-    if data.get("account_id") is not None:
-        account = await session.get(Account, data["account_id"])
+    account_id = data.get("account_id", current.account_id if current is not None else None)
+    effective_currency = data.get("currency", current.currency if current is not None else None)
+    if account_id is not None:
+        account = await session.get(Account, account_id)
         if account is None or account.user_id != user_id or account.deleted_at is not None:
             raise AppError(
                 ErrorCode.INVALID_INPUT,
                 "account not found",
-                details={"account_id": str(data["account_id"])},
+                details={"account_id": str(account_id)},
+            )
+        if effective_currency is not None and effective_currency != account.currency:
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "goal currency must match the linked account currency",
+                details={"account_currency": account.currency, "currency": effective_currency},
+            )
+    target_date = data.get("target_date")
+    if target_date is not None and (current is None or target_date != current.target_date):
+        if isinstance(target_date, str):
+            target_date = date.fromisoformat(target_date)
+        if target_date < utc_today():
+            raise AppError(
+                ErrorCode.INVALID_INPUT,
+                "target_date must not be in the past",
+                details={"target_date": target_date.isoformat()},
             )
     return data
 

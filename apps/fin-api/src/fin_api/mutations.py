@@ -8,12 +8,12 @@ from typing import Any
 from uuid import UUID
 
 from py_core.errors import AppError, ErrorCode
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from fin_api.entities import EntitySpec, spec_for, validated_payload
-from fin_api.models import Change
+from fin_api.models import Account, Change, Transaction
 
 # Transaction-level advisory lock keyed by the user: hashtext collisions only add
 # serialization, never share data. Released at commit/rollback.
@@ -185,6 +185,24 @@ async def apply_mutation(
             row.version = row.version + 1
             await _flush(session)
         else:
+            if isinstance(row, Account):
+                live_transactions = await session.scalar(
+                    select(func.count())
+                    .select_from(Transaction)
+                    .where(
+                        Transaction.account_id == row.id,
+                        Transaction.deleted_at.is_(None),
+                    )
+                )
+                if live_transactions:
+                    raise AppError(
+                        ErrorCode.INVALID_INPUT,
+                        "cannot delete an account that has transactions; archive it instead",
+                        details={
+                            "reason": "account_has_transactions",
+                            "account_id": str(row.id),
+                        },
+                    )
             row.deleted_at = datetime.now(UTC)
             row.version = row.version + 1
             await _flush(session)

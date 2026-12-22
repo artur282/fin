@@ -954,10 +954,16 @@ async def ask(
 
     row.last_used_at = datetime.now(UTC)
     row.last_error = None
+
+    def count_label(count: int, singular: str, plural_form: str) -> str:
+        return f"{count} {singular if count == 1 else plural_form}"
+
     context_summary = (
-        f"{len(context['accounts'])} accounts, month {context['month']['month']}, "
-        f"{len(context['budgets'])} budgets, {len(context['subscriptions'])} subscriptions, "
-        f"{len(context['transactions'])} recent transactions."
+        f"{count_label(len(context['accounts']), 'account', 'accounts')}, "
+        f"month {context['month']['month']}, "
+        f"{count_label(len(context['budgets']), 'budget', 'budgets')}, "
+        f"{count_label(len(context['subscriptions']), 'subscription', 'subscriptions')}, "
+        f"{count_label(len(context['transactions']), 'recent transaction', 'recent transactions')}."
     )
     if tools_used:
         context_summary += f" Tools: {', '.join(dict.fromkeys(tools_used))}."

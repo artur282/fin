@@ -286,10 +286,69 @@ async def test_unknown_account_is_rejected(client: httpx.AsyncClient) -> None:
         },
         headers=headers,
     )
-    assert response.status_code == 400
+    assert response.status_code == 404
     body = response.json()["error"]
-    assert body["code"] == "invalid_input"
+    assert body["code"] == "not_found"
     assert body["details"]["account_id"] == account_id
+
+
+async def test_transaction_category_kind_must_match_amount_sign(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    expense = await create_category(client, headers, name="Groceries", kind="expense")
+    income = await create_category(client, headers, name="Salary", kind="income")
+
+    positive_expense = await client.post(
+        "/v1/transactions",
+        json={
+            "account_id": account["id"],
+            "date": "2026-12-01",
+            "amount_minor": 1000,
+            "currency": "EUR",
+            "category_id": expense["id"],
+        },
+        headers=headers,
+    )
+    assert positive_expense.status_code == 400
+    assert positive_expense.json()["error"]["message"] == (
+        "expense categories require a negative amount"
+    )
+
+    negative_income = await client.post(
+        "/v1/transactions",
+        json={
+            "account_id": account["id"],
+            "date": "2026-12-01",
+            "amount_minor": -1000,
+            "currency": "EUR",
+            "category_id": income["id"],
+        },
+        headers=headers,
+    )
+    assert negative_income.status_code == 400
+    assert negative_income.json()["error"]["message"] == (
+        "income categories require a positive amount"
+    )
+
+    created = await create_transaction(
+        client, headers, account["id"], amount_minor=-1000, category_id=expense["id"]
+    )
+    flipped = await client.patch(
+        f"/v1/transactions/{created['id']}",
+        json={"amount_minor": 1000},
+        headers=headers,
+    )
+    assert flipped.status_code == 400
+    assert flipped.json()["error"]["message"] == "expense categories require a negative amount"
+
+    uncategorized = await client.patch(
+        f"/v1/transactions/{created['id']}",
+        json={"category_id": None, "amount_minor": 1000},
+        headers=headers,
+    )
+    assert uncategorized.status_code == 200, uncategorized.text
 
 
 async def test_bulk_categorize(client: httpx.AsyncClient) -> None:
@@ -361,8 +420,8 @@ async def test_transactions_are_isolated_per_user(client: httpx.AsyncClient) -> 
         },
         headers=bob,
     )
-    assert response.status_code == 400
-    assert response.json()["error"]["code"] == "invalid_input"
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "not_found"
 
     response = await client.post(
         "/v1/transactions/bulk-categorize",

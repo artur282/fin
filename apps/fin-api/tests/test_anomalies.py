@@ -31,6 +31,45 @@ async def ai_client(make_app: Callable[..., FastAPI]) -> AsyncIterator[httpx.Asy
         yield client
 
 
+def test_deterministic_summary_singular_and_plural() -> None:
+    from fin_api.schemas import AnomalyOut
+    from fin_api.services.anomalies import deterministic_summary
+
+    def anomaly(anomaly_type: str) -> AnomalyOut:
+        return AnomalyOut(
+            id="x",
+            type=anomaly_type,
+            severity="info",
+            title="t",
+            detail="d",
+        )
+
+    one_each = [
+        anomaly("duplicate"),
+        anomaly("unusual_amount"),
+        anomaly("subscription_price_change"),
+    ]
+    assert deterministic_summary(one_each) == (
+        "3 anomalies detected: 1 possible duplicate group, "
+        "1 unusual expense, 1 subscription price change."
+    )
+    many = [
+        anomaly("duplicate"),
+        anomaly("duplicate"),
+        anomaly("unusual_amount"),
+        anomaly("unusual_amount"),
+        anomaly("subscription_price_change"),
+        anomaly("subscription_price_change"),
+    ]
+    assert deterministic_summary(many) == (
+        "6 anomalies detected: 2 possible duplicate groups, "
+        "2 unusual expenses, 2 subscription price changes."
+    )
+    assert deterministic_summary([anomaly("duplicate")]) == (
+        "1 anomaly detected: 1 possible duplicate group."
+    )
+
+
 async def test_anomalies_require_auth(client: httpx.AsyncClient) -> None:
     assert (await client.get("/v1/anomalies")).status_code == 401
 

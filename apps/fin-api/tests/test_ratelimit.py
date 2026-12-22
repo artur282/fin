@@ -49,7 +49,11 @@ async def test_auth_routes_return_typed_429_when_rate_limited(
     payload: dict[str, Any],
     first_status: int,
 ) -> None:
-    app = make_app(rate_limit_enabled=True, rate_limit_auth_requests=1)
+    app = make_app(
+        rate_limit_enabled=True,
+        rate_limit_auth_requests=1,
+        rate_limit_refresh_requests=1,
+    )
     async with _client(app) as client:
         first = await client.post(path, json=payload)
         assert first.status_code == first_status, first.text
@@ -60,6 +64,16 @@ async def test_auth_routes_return_typed_429_when_rate_limited(
         error = blocked.json()["error"]
         assert error["code"] == "rate_limited"
         assert error["message"] == "rate limit exceeded"
+
+
+async def test_refresh_bucket_has_its_own_higher_default_limit(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    app = make_app(rate_limit_enabled=True, rate_limit_auth_requests=1)
+    async with _client(app) as client:
+        for _ in range(3):
+            response = await client.post("/v1/auth/refresh", json={"refresh_token": "x" * 48})
+            assert response.status_code == 401, response.text
 
 
 async def test_rate_limit_is_disabled_by_default_in_test_environment(

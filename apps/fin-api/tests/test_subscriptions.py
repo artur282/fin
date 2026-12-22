@@ -9,7 +9,7 @@ import httpx
 
 import fin_api.routes.subscriptions as subscriptions_route
 import fin_api.services.subscription_detection as subscription_detection
-from tests.helpers import auth_headers, create_account, create_transaction
+from tests.helpers import auth_headers, create_account, create_category, create_transaction
 
 
 def _days_ago(days: int) -> str:
@@ -234,6 +234,37 @@ async def test_confirmed_subscription_survives_redetection(client: httpx.AsyncCl
     assert items[0]["id"] == subscription["id"]
     assert items[0]["status"] == "confirmed"
     assert items[0]["amount_minor"] == 1299
+
+
+async def test_detection_skips_essential_categories(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    rent = await create_category(client, headers, name="Housing")
+    groceries = await create_category(client, headers, name="Groceries")
+    transport = await create_category(client, headers, name="Transport")
+    streaming = await create_category(client, headers, name="Streaming")
+
+    for merchant, category, amount in (
+        ("Landlord", rent, -95000),
+        ("Mercadona", groceries, -21450),
+        ("Metro", transport, -4500),
+        ("Netflix", streaming, -1299),
+    ):
+        for index in range(4):
+            await create_transaction(
+                client,
+                headers,
+                account["id"],
+                date=_days_ago(3 + 30 * index),
+                amount_minor=amount,
+                counterparty=merchant,
+                category_id=category["id"],
+            )
+
+    summary = await _detect(client, headers)
+    assert summary["detected"] == 1
+    items = await _list(client, headers)
+    assert [item["merchant"] for item in items] == ["Netflix"]
 
 
 async def test_weekly_cadence(client: httpx.AsyncClient) -> None:
