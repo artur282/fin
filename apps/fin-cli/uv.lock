@@ -622,7 +622,7 @@ wheels = [
 
 [[package]]
 name = "py-core"
-version = "0.2.2"
+version = "0.2.3"
 source = { editable = "../../packages/py-core" }
 dependencies = [
     { name = "httpx" },
