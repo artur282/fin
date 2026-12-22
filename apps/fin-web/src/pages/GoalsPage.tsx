@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { ProgressBar } from "../components/ProgressBar";
 import {
@@ -44,6 +44,127 @@ function requirementText(goal: Goal): string {
   return `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
 }
 
+
+function GoalMilestones({ goal }: { goal: Goal }) {
+  const queryClient = useQueryClient();
+  const [name, setName] = useState("");
+  const [target, setTarget] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const key = ["goalMilestones", goal.id] as const;
+  const milestonesQuery = useQuery({ queryKey: key, queryFn: () => api.goalMilestones(goal.id) });
+  const milestones = milestonesQuery.data ?? [];
+  const addMutation = useMutation({
+    mutationFn: (input: { name: string; target_minor: number; target_date?: string | null }) =>
+      api.createGoalMilestone(goal.id, input),
+    onSuccess: () => {
+      setName("");
+      setTarget("");
+      setTargetDate("");
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: key });
+    },
+    onError: (caught) => setError(describeError(caught).message),
+  });
+  const deleteMutation = useMutation({
+    mutationFn: (milestoneId: string) => api.deleteGoalMilestone(goal.id, milestoneId),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: key }),
+  });
+
+  function handleAdd(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setError("Enter a milestone name.");
+      return;
+    }
+    let targetMinor: number;
+    try {
+      targetMinor = parseAmountToMinor(target, goal.currency);
+    } catch (caught) {
+      setError(describeError(caught).message);
+      return;
+    }
+    if (targetMinor <= 0) {
+      setError("Milestone target must be greater than zero.");
+      return;
+    }
+    if (targetDate && targetDate < todayIso()) {
+      setError("Milestone date must not be in the past.");
+      return;
+    }
+    addMutation.mutate({ name: trimmed, target_minor: targetMinor, target_date: targetDate || null });
+  }
+
+  return (
+    <div className="mt-3 border-t-2 border-slate-200 pt-3">
+      <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">
+        Milestones
+      </p>
+      {milestonesQuery.isPending ? (
+        <p className="mt-1 text-xs text-slate-500">Loading milestones…</p>
+      ) : milestones.length === 0 ? (
+        <p className="mt-1 text-xs text-slate-500">No milestones yet.</p>
+      ) : (
+        <ul className="mt-2 space-y-1">
+          {milestones.map((milestone) => (
+            <li
+              key={milestone.id}
+              className="flex items-center justify-between gap-2 text-xs text-slate-700"
+            >
+              <span>
+                {milestone.reached ? "✓ " : ""}
+                {milestone.name} · {formatMinor(milestone.target_minor, goal.currency)}
+                {milestone.target_date ? ` · ${formatDate(milestone.target_date)}` : ""}
+                {milestone.reached ? " · Reached" : ""}
+              </span>
+              <button
+                type="button"
+                className="text-xs underline"
+                onClick={() => deleteMutation.mutate(milestone.id)}
+                disabled={deleteMutation.isPending}
+              >
+                Delete
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="mt-2 grid gap-2 sm:grid-cols-4" onSubmit={handleAdd}>
+        <TextField
+          label={`Milestone name (${goal.name})`}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <TextField
+          label={`Milestone target (${goal.name})`}
+          inputMode="decimal"
+          hint={`Amount in ${goal.currency}.`}
+          value={target}
+          onChange={(event) => setTarget(event.target.value)}
+        />
+        <TextField
+          label={`Milestone date (${goal.name})`}
+          type="date"
+          value={targetDate}
+          onChange={(event) => setTargetDate(event.target.value)}
+        />
+        <div className="flex items-end">
+          <Button type="submit" disabled={addMutation.isPending}>
+            {addMutation.isPending ? "Adding…" : "Add milestone"}
+          </Button>
+        </div>
+        {error ? (
+          <p role="alert" className="text-xs text-[#c7261b] sm:col-span-4">
+            {error}
+          </p>
+        ) : null}
+      </form>
+    </div>
+  );
+}
+
 export function GoalsPage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
@@ -64,6 +185,7 @@ export function GoalsPage() {
     target: "",
     target_date: "",
     account_id: NO_ACCOUNT,
+    priority: "100",
   });
   const [formError, setFormError] = useState<ErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -74,7 +196,7 @@ export function GoalsPage() {
   const createMutation = useMutation({
     mutationFn: (input: GoalCreateInput) => api.createGoal(input),
     onSuccess: (goal) => {
-      setForm({ name: "", target: "", target_date: "", account_id: NO_ACCOUNT });
+      setForm({ name: "", target: "", target_date: "", account_id: NO_ACCOUNT, priority: "100" });
       setFormError(null);
       setNotice(`Goal "${goal.name}" created.`);
       void queryClient.invalidateQueries({ queryKey: queryKeys.goals });
@@ -125,12 +247,19 @@ export function GoalsPage() {
       return;
     }
 
+    const priority = Number(form.priority);
+    if (!Number.isInteger(priority) || priority < 0) {
+      setFormError({ message: "Priority must be a non-negative whole number.", requestId: null });
+      return;
+    }
+
     createMutation.mutate({
       name,
       target_minor: targetMinor,
       currency,
       target_date: form.target_date,
       account_id: form.account_id || null,
+      priority,
     });
   }
 
@@ -242,6 +371,7 @@ export function GoalsPage() {
                         Buffer over target: {formatMinor(goal.buffer_minor, goal.currency)}
                       </p>
                     ) : null}
+                    <GoalMilestones goal={goal} />
                     <div className="mt-3">
                       <Button
                         variant="danger"
@@ -301,6 +431,13 @@ export function GoalsPage() {
               readOnly
               hint="Taken from the linked account, or your base currency."
               value={currency}
+            />
+            <TextField
+              label="Priority"
+              inputMode="numeric"
+              hint="Lower runs first (default 100)."
+              value={form.priority}
+              onChange={(event) => setForm({ ...form, priority: event.target.value })}
             />
             <div className="flex items-end">
               <Button type="submit" disabled={createMutation.isPending}>

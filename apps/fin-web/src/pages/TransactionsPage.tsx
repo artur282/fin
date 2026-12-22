@@ -114,6 +114,17 @@ export function TransactionsPage() {
   const [formError, setFormError] = useState<ErrorInfo | null>(null);
   const [saved, setSaved] = useState(false);
 
+  const [transfer, setTransfer] = useState({
+    from_account_id: "",
+    to_account_id: "",
+    date: todayIsoDate(),
+    amount: "",
+    to_amount: "",
+    description: "",
+  });
+  const [transferError, setTransferError] = useState<ErrorInfo | null>(null);
+  const [transferSaved, setTransferSaved] = useState(false);
+
   const selectedAccount = activeAccounts.find(
     (account) => account.id === form.account_id,
   );
@@ -152,6 +163,89 @@ export function TransactionsPage() {
       setFormError(describeError(caught));
     },
   });
+
+  const transferMutation = useMutation({
+    mutationFn: api.createTransfer,
+    onSuccess: () => {
+      setTransfer((previous) => ({
+        ...previous,
+        amount: "",
+        to_amount: "",
+        description: "",
+      }));
+      setTransferError(null);
+      setTransferSaved(true);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+    },
+    onError: (caught) => {
+      setTransferSaved(false);
+      setTransferError(describeError(caught));
+    },
+  });
+
+  function handleTransferSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setTransferSaved(false);
+    setTransferError(null);
+    const fromAccount = activeAccounts.find(
+      (candidate) => candidate.id === transfer.from_account_id,
+    );
+    const toAccount = activeAccounts.find(
+      (candidate) => candidate.id === transfer.to_account_id,
+    );
+    if (!fromAccount) {
+      setTransferError({ message: "Choose a source account.", requestId: null });
+      return;
+    }
+    if (!toAccount) {
+      setTransferError({ message: "Choose a destination account.", requestId: null });
+      return;
+    }
+    if (fromAccount.id === toAccount.id) {
+      setTransferError({ message: "Choose two different accounts.", requestId: null });
+      return;
+    }
+    if (!transfer.date) {
+      setTransferError({ message: "Choose a date.", requestId: null });
+      return;
+    }
+    let amountMinor: number;
+    try {
+      amountMinor = parseAmountToMinor(transfer.amount, fromAccount.currency);
+    } catch (caught) {
+      setTransferError(describeError(caught));
+      return;
+    }
+    if (amountMinor <= 0) {
+      setTransferError({ message: "Amount must be greater than zero.", requestId: null });
+      return;
+    }
+    let toAmountMinor: number | undefined;
+    if (transfer.to_amount.trim() !== "") {
+      try {
+        toAmountMinor = parseAmountToMinor(transfer.to_amount, toAccount.currency);
+      } catch (caught) {
+        setTransferError(describeError(caught));
+        return;
+      }
+      if (toAmountMinor <= 0) {
+        setTransferError({
+          message: "Target amount must be greater than zero.",
+          requestId: null,
+        });
+        return;
+      }
+    }
+    transferMutation.mutate({
+      from_account_id: fromAccount.id,
+      to_account_id: toAccount.id,
+      date: transfer.date,
+      amount_minor: amountMinor,
+      ...(toAmountMinor !== undefined ? { to_amount_minor: toAmountMinor } : {}),
+      description: transfer.description.trim() || null,
+    });
+  }
 
   function applyFilters(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -447,6 +541,96 @@ export function TransactionsPage() {
           )}
           </Card>
         </div>
+
+        <Card
+          title="Transfer between accounts"
+          description="Moves money between two accounts as linked transactions. Leave the target amount empty to use the stored FX rate on the transfer date."
+        >
+          <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleTransferSubmit}>
+            <SelectField
+              label="From account"
+              required
+              value={transfer.from_account_id}
+              onChange={(event) =>
+                setTransfer({ ...transfer, from_account_id: event.target.value })
+              }
+            >
+              <option value="">Choose source</option>
+              {activeAccounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.currency})
+                </option>
+              ))}
+            </SelectField>
+            <SelectField
+              label="To account"
+              required
+              value={transfer.to_account_id}
+              onChange={(event) =>
+                setTransfer({ ...transfer, to_account_id: event.target.value })
+              }
+            >
+              <option value="">Choose destination</option>
+              {activeAccounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.currency})
+                </option>
+              ))}
+            </SelectField>
+            <TextField
+              label="Transfer date"
+              type="date"
+              required
+              value={transfer.date}
+              onChange={(event) => setTransfer({ ...transfer, date: event.target.value })}
+            />
+            <TextField
+              label="Transfer amount"
+              inputMode="decimal"
+              required
+              placeholder="100.00"
+              hint="Positive amount in the source account currency."
+              value={transfer.amount}
+              onChange={(event) => setTransfer({ ...transfer, amount: event.target.value })}
+            />
+            <TextField
+              label="Target amount (optional)"
+              inputMode="decimal"
+              placeholder="Leave empty for FX rate"
+              hint="Positive amount received in the destination currency."
+              value={transfer.to_amount}
+              onChange={(event) =>
+                setTransfer({ ...transfer, to_amount: event.target.value })
+              }
+            />
+            <TextField
+              label="Transfer description"
+              value={transfer.description}
+              onChange={(event) =>
+                setTransfer({ ...transfer, description: event.target.value })
+              }
+            />
+            <div className="flex items-end">
+              <Button type="submit" disabled={transferMutation.isPending}>
+                {transferMutation.isPending ? "Transferring…" : "Transfer"}
+              </Button>
+            </div>
+            <div className="space-y-2 sm:col-span-2">
+              <ErrorBanner
+                message={transferError?.message ?? null}
+                requestId={transferError?.requestId}
+              />
+              {transferSaved ? (
+                <p
+                  role="status"
+                  className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]"
+                >
+                  Transfer saved.
+                </p>
+              ) : null}
+            </div>
+          </form>
+        </Card>
       </div>
     </>
   );

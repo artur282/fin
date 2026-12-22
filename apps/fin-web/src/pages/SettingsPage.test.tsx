@@ -382,6 +382,7 @@ describe("SettingsPage FX rates in server mode", () => {
         to_currency: "GBP",
         rate_date: "2026-12-02",
         rate_micros: 125_000,
+        source: "manual",
       }),
     );
   });
@@ -537,6 +538,7 @@ describe("SettingsPage in local mode", () => {
         to_currency: "EUR",
         rate_date: "2026-12-03",
         rate_micros: 1_250_000,
+        source: "manual",
       }),
     );
     confirm.mockRestore();

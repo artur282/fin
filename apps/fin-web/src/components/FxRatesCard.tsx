@@ -31,6 +31,7 @@ export function FxRatesCard() {
     to_currency: "",
     rate: "",
     rate_date: todayIsoDate(),
+    source: "manual",
   });
   const [formError, setFormError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -99,11 +100,18 @@ export function FxRatesCard() {
       return;
     }
 
+    const source = form.source.trim() || "manual";
+    if (source.length > 40) {
+      setFormError("Source must be at most 40 characters.");
+      return;
+    }
+
     createMutation.mutate({
       from_currency: from,
       to_currency: to,
       rate_date: form.rate_date,
       rate_micros: rateMicros,
+      source,
     });
   }
 
@@ -151,8 +159,8 @@ export function FxRatesCard() {
                     {formatRateMicros(rate.rate_micros)}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Effective {rate.rate_date} · {rate.rate_micros} micros per 1{" "}
-                    {rate.from_currency}
+                    Effective {rate.rate_date} · source {rate.source ?? "manual"} ·{" "}
+                    {rate.rate_micros} micros per 1 {rate.from_currency}
                   </p>
                 </div>
                 <Button
@@ -169,13 +177,13 @@ export function FxRatesCard() {
         )}
 
         <form onSubmit={handleSubmit} className="space-y-3 border-t-2 border-[#111] pt-4">
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <TextField
               label="From currency"
-              maxLength={3}
+              maxLength={10}
               autoComplete="off"
               spellCheck={false}
-              hint="Three-letter ISO code."
+              hint="3-10 character code."
               value={form.from_currency}
               onChange={(event) =>
                 setForm({ ...form, from_currency: event.target.value.toUpperCase() })
@@ -183,10 +191,10 @@ export function FxRatesCard() {
             />
             <TextField
               label="To currency"
-              maxLength={3}
+              maxLength={10}
               autoComplete="off"
               spellCheck={false}
-              hint="Three-letter ISO code."
+              hint="3-10 character code."
               value={form.to_currency}
               onChange={(event) =>
                 setForm({ ...form, to_currency: event.target.value.toUpperCase() })
@@ -205,6 +213,15 @@ export function FxRatesCard() {
               type="date"
               value={form.rate_date}
               onChange={(event) => setForm({ ...form, rate_date: event.target.value })}
+            />
+            <TextField
+              label="Source"
+              maxLength={40}
+              autoComplete="off"
+              hint="Optional label: manual, BCV, P2P..."
+              placeholder="manual"
+              value={form.source}
+              onChange={(event) => setForm({ ...form, source: event.target.value })}
             />
           </div>
           <ErrorBanner message={formError} />
