@@ -22,6 +22,9 @@ sealed interface DetailTarget {
         override val id: String
             get() = "accounts"
     }
+
+    /** A server-backed feature screen opened from the More hub (issue #81). */
+    data class Feature(override val id: String) : DetailTarget
 }
 
 /** Encodes one target as a saveable string so the stack survives process death. */
@@ -29,6 +32,7 @@ private fun DetailTarget.encode(): String = when (this) {
     is DetailTarget.Account -> "account|$id"
     is DetailTarget.Move -> "move|$id"
     is DetailTarget.AccountList -> "accounts|$filter"
+    is DetailTarget.Feature -> "feature|$id"
 }
 
 private fun decodeDetailTarget(value: String): DetailTarget? {
@@ -41,6 +45,7 @@ private fun decodeDetailTarget(value: String): DetailTarget? {
         "account" -> DetailTarget.Account(argument)
         "move" -> DetailTarget.Move(argument)
         "accounts" -> DetailTarget.AccountList(argument)
+        "feature" -> DetailTarget.Feature(argument)
         else -> null
     }
 }

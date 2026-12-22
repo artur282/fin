@@ -46,11 +46,16 @@ import com.artur282.fin.ui.theme.SenalNumberLarge
 import com.artur282.fin.ui.theme.Signal
 
 @Composable
-fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
+fun ReportsScreen(
+    viewModel: ReportsViewModel,
+    showAi: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val report = state.report
 
     LaunchedEffect(Unit) { viewModel.load() }
+    LaunchedEffect(showAi) { if (showAi) viewModel.loadAnomalies() }
 
     Column(
         modifier = modifier
@@ -267,6 +272,107 @@ fun ReportsScreen(viewModel: ReportsViewModel, modifier: Modifier = Modifier) {
                         excludedTransactionsLabel(report.excludedTransactions),
                         color = Muted,
                     )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+        }
+        if (showAi) {
+            SenalCard {
+                SenalSectionTitle("AI summary")
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Deterministic points plus an optional AI narrative for the month shown.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                SenalButton(
+                    text = if (state.summaryLoading) "Generating" else "Generate summary",
+                    onClick = viewModel::generateSummary,
+                    enabled = !state.summaryLoading && report != null,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                state.summaryError?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                }
+                state.summary?.let { summary ->
+                    Spacer(Modifier.height(12.dp))
+                    SenalLabel(
+                        summary.generatedBy + (summary.provider?.let { " · " + it } ?: "") +
+                            (summary.model?.let { " · " + it } ?: ""),
+                        color = Muted,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = summary.narrative,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Ink,
+                    )
+                    summary.keyPoints.forEach { point ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "· " + point,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            SenalCard {
+                SenalSectionTitle("Anomalies")
+                Spacer(Modifier.height(6.dp))
+                if (state.anomaliesLoading) {
+                    SenalEmptyState("Loading anomalies")
+                } else {
+                    state.anomaliesError?.let { message ->
+                        Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    val anomalies = state.anomalies
+                    if (anomalies == null) {
+                        SenalEmptyState("No anomaly data")
+                    } else if (anomalies.anomalies.isEmpty()) {
+                        SenalEmptyState("No anomalies detected")
+                    } else {
+                        anomalies.anomalies.forEachIndexed { index, anomaly ->
+                            if (index > 0) SenalDivider()
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = anomaly.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (anomaly.severity == "warning") Signal else Ink,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = anomaly.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
+                        }
+                    }
+                    if (anomalies != null) {
+                        Spacer(Modifier.height(10.dp))
+                        SenalLabel(anomalies.summary, color = Muted)
+                        if (anomalies.aiSummary != null) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = anomalies.aiSummary,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ink,
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        SenalButton(
+                            text = if (state.explaining) "Explaining" else "Explain with AI",
+                            onClick = viewModel::explainAnomalies,
+                            enabled = !state.explaining,
+                            variant = SenalButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))

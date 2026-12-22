@@ -40,6 +40,24 @@ import com.artur282.fin.ui.accounts.normalizeFilter
 import com.artur282.fin.ui.components.SenalBottomBar
 import com.artur282.fin.ui.connect.ConnectScreen
 import com.artur282.fin.ui.connect.ConnectViewModel
+import com.artur282.fin.ui.features.AiProvidersScreen
+import com.artur282.fin.ui.features.AiProvidersViewModel
+import com.artur282.fin.ui.features.AskScreen
+import com.artur282.fin.ui.features.AskViewModel
+import com.artur282.fin.ui.features.BudgetsScreen
+import com.artur282.fin.ui.features.BudgetsViewModel
+import com.artur282.fin.ui.features.FeatureIds
+import com.artur282.fin.ui.features.ForecastScreen
+import com.artur282.fin.ui.features.ForecastViewModel
+import com.artur282.fin.ui.features.GoalsScreen
+import com.artur282.fin.ui.features.GoalsViewModel
+import com.artur282.fin.ui.features.ImportsScreen
+import com.artur282.fin.ui.features.ImportsViewModel
+import com.artur282.fin.ui.features.MoreScreen
+import com.artur282.fin.ui.features.ReceiptsScreen
+import com.artur282.fin.ui.features.ReceiptsViewModel
+import com.artur282.fin.ui.features.SubscriptionsScreen
+import com.artur282.fin.ui.features.SubscriptionsViewModel
 import com.artur282.fin.ui.home.HomeScreen
 import com.artur282.fin.ui.home.HomeViewModel
 import com.artur282.fin.ui.login.LoginScreen
@@ -251,6 +269,12 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                     showSyncState = !local,
                 )
 
+                is DetailTarget.Feature -> FeatureDetail(
+                    container = container,
+                    feature = target.id,
+                    onBack = popDetail,
+                )
+
                 null -> when (selectedTab) {
                     FinTab.HOME -> {
                         val homeViewModel: HomeViewModel = viewModel(
@@ -282,10 +306,21 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                     FinTab.REPORTS -> {
                         val reportsViewModel: ReportsViewModel = viewModel(
                             key = if (local) "reports-local" else "reports-server",
-                            factory = ReportsViewModel.factory(ledger, container.session),
+                            factory = ReportsViewModel.factory(
+                                ledger = ledger,
+                                session = container.session,
+                                features = if (local) null else container.api,
+                            ),
                         )
-                        ReportsScreen(reportsViewModel)
+                        ReportsScreen(reportsViewModel, showAi = !local)
                     }
+
+                    FinTab.MORE -> MoreScreen(
+                        local = local,
+                        onOpenFeature = { feature ->
+                            details = details + DetailTarget.Feature(feature)
+                        },
+                    )
 
                     FinTab.SETTINGS -> if (showConnect) {
                         val connectViewModel: ConnectViewModel = viewModel(
@@ -341,6 +376,63 @@ private fun MainShell(container: AppContainer, local: Boolean) {
             onSave = accountsViewModel::save,
             onDismiss = accountsViewModel::dismissForm,
         )
+    }
+}
+
+
+@Composable
+private fun FeatureDetail(container: AppContainer, feature: String, onBack: () -> Unit) {
+    val onExpired = { container.session.onExpired() }
+    val baseCurrency = { container.tokenStore.baseCurrency() }
+    when (feature) {
+        FeatureIds.BUDGETS -> {
+            val vm: BudgetsViewModel = viewModel(
+                factory = BudgetsViewModel.factory(container.api, baseCurrency, onExpired),
+            )
+            BudgetsScreen(vm, onBack)
+        }
+        FeatureIds.GOALS -> {
+            val vm: GoalsViewModel = viewModel(
+                factory = GoalsViewModel.factory(container.api, baseCurrency, onExpired),
+            )
+            GoalsScreen(vm, onBack)
+        }
+        FeatureIds.SUBSCRIPTIONS -> {
+            val vm: SubscriptionsViewModel = viewModel(
+                factory = SubscriptionsViewModel.factory(container.api, onExpired),
+            )
+            SubscriptionsScreen(vm, onBack)
+        }
+        FeatureIds.FORECAST -> {
+            val vm: ForecastViewModel = viewModel(
+                factory = ForecastViewModel.factory(container.api, onExpired),
+            )
+            ForecastScreen(vm, onBack)
+        }
+        FeatureIds.ASK -> {
+            val vm: AskViewModel = viewModel(
+                factory = AskViewModel.factory(container.api, onExpired),
+            )
+            AskScreen(vm, onBack)
+        }
+        FeatureIds.AI_PROVIDERS -> {
+            val vm: AiProvidersViewModel = viewModel(
+                factory = AiProvidersViewModel.factory(container.api, onExpired),
+            )
+            AiProvidersScreen(vm, onBack)
+        }
+        FeatureIds.RECEIPTS -> {
+            val vm: ReceiptsViewModel = viewModel(
+                factory = ReceiptsViewModel.factory(container.api, onExpired),
+            )
+            ReceiptsScreen(vm, onBack)
+        }
+        FeatureIds.IMPORTS -> {
+            val vm: ImportsViewModel = viewModel(
+                factory = ImportsViewModel.factory(container.api, onExpired),
+            )
+            ImportsScreen(vm, onBack)
+        }
     }
 }
 

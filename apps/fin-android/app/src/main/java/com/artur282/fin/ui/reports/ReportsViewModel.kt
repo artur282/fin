@@ -7,7 +7,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionRepository
+import com.artur282.fin.data.api.AISummaryDto
+import com.artur282.fin.data.api.AISummaryRequest
+import com.artur282.fin.data.api.AnomalyListDto
 import com.artur282.fin.data.api.ApiException
+import com.artur282.fin.data.api.FeatureApi
 import com.artur282.fin.data.api.MonthlyReportDto
 import com.artur282.fin.ui.describeFailure
 import java.time.YearMonth
@@ -29,12 +33,20 @@ data class ReportsUiState(
     val validationError: String? = null,
     /** Draft currency input; blank means the profile base currency. */
     val currencyInput: String = "",
+    val summary: AISummaryDto? = null,
+    val summaryLoading: Boolean = false,
+    val summaryError: String? = null,
+    val anomalies: AnomalyListDto? = null,
+    val anomaliesLoading: Boolean = false,
+    val anomaliesError: String? = null,
+    val explaining: Boolean = false,
 )
 
 /** Reports reads through a [LedgerReader]: the API in server mode, Room in local mode. */
 class ReportsViewModel(
     private val ledger: LedgerReader,
     private val session: SessionRepository,
+    private val features: FeatureApi? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReportsUiState())
@@ -103,7 +115,14 @@ class ReportsViewModel(
                     currency = requestedCurrency,
                 )
                 _state.update {
-                    it.copy(loading = false, report = report, error = null, requestId = null)
+                    it.copy(
+                        loading = false,
+                        report = report,
+                        error = null,
+                        requestId = null,
+                        summary = null,
+                        summaryError = null,
+                    )
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -122,13 +141,87 @@ class ReportsViewModel(
         }
     }
 
+
+    fun generateSummary() {
+        val api = features ?: return
+        val report = _state.value.report ?: return
+        if (_state.value.summaryLoading) return
+        viewModelScope.launch {
+            _state.update { it.copy(summaryLoading = true, summaryError = null) }
+            try {
+                val summary = api.aiSummary(
+                    AISummaryRequest(month = report.month, currency = report.currency),
+                )
+                _state.update { it.copy(summaryLoading = false, summary = summary) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    session.onExpired()
+                    return@launch
+                }
+                _state.update { it.copy(summaryLoading = false, summaryError = e.message) }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update { it.copy(summaryLoading = false, summaryError = failure.message) }
+            }
+        }
+    }
+
+    fun loadAnomalies() {
+        fetchAnomalies(explain = false)
+    }
+
+    fun explainAnomalies() {
+        fetchAnomalies(explain = true)
+    }
+
+    private fun fetchAnomalies(explain: Boolean) {
+        val api = features ?: return
+        if (_state.value.anomaliesLoading || _state.value.explaining) return
+        viewModelScope.launch {
+            _state.update {
+                if (explain) it.copy(explaining = true, anomaliesError = null)
+                else it.copy(anomaliesLoading = true, anomaliesError = null)
+            }
+            try {
+                val anomalies = api.anomalies(explain)
+                _state.update {
+                    it.copy(anomaliesLoading = false, explaining = false, anomalies = anomalies)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    session.onExpired()
+                    return@launch
+                }
+                _state.update {
+                    it.copy(anomaliesLoading = false, explaining = false, anomaliesError = e.message)
+                }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update {
+                    it.copy(
+                        anomaliesLoading = false,
+                        explaining = false,
+                        anomaliesError = failure.message,
+                    )
+                }
+            }
+        }
+    }
+
     companion object {
         const val INVALID_CURRENCY = "Currency must be a three-letter ISO-4217 code"
         private val CURRENCY = Regex("[A-Z]{3}")
 
-        fun factory(ledger: LedgerReader, session: SessionRepository): ViewModelProvider.Factory =
-            viewModelFactory {
-                initializer { ReportsViewModel(ledger, session) }
-            }
+        fun factory(
+            ledger: LedgerReader,
+            session: SessionRepository,
+            features: FeatureApi? = null,
+        ): ViewModelProvider.Factory = viewModelFactory {
+            initializer { ReportsViewModel(ledger, session, features) }
+        }
     }
 }

@@ -320,3 +320,304 @@ data class PullResponseDto(
     @SerialName("next_seq") val nextSeq: Long = 0,
     @SerialName("has_more") val hasMore: Boolean = false,
 )
+
+// --- feature screens (issue #81) -------------------------------------------
+
+@Serializable
+data class BudgetSuggestionDto(
+    @SerialName("category_id") val categoryId: String,
+    @SerialName("category_name") val categoryName: String,
+    val currency: String,
+    @SerialName("months_considered") val monthsConsidered: Int = 0,
+    @SerialName("months_with_spending") val monthsWithSpending: Int = 0,
+    @SerialName("average_minor") val averageMinor: Long = 0,
+    @SerialName("suggested_amount_minor") val suggestedAmountMinor: Long,
+    @SerialName("existing_budget_id") val existingBudgetId: String? = null,
+)
+
+@Serializable
+data class BudgetCreateRequest(
+    @SerialName("category_id") val categoryId: String? = null,
+    val period: String = "month",
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val rollover: Boolean = false,
+)
+
+@Serializable
+data class BudgetUpdateRequest(
+    @SerialName("category_id") val categoryId: String? = null,
+    val period: String? = null,
+    @SerialName("amount_minor") val amountMinor: Long? = null,
+    val currency: String? = null,
+    val rollover: Boolean? = null,
+)
+
+@Serializable
+data class GoalCreateRequest(
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    val currency: String,
+    @SerialName("target_date") val targetDate: String,
+    @SerialName("account_id") val accountId: String? = null,
+)
+
+@Serializable
+data class SubscriptionDetectionDto(
+    val detected: Int = 0,
+    val updated: Int = 0,
+    val skipped: Int = 0,
+)
+
+@Serializable
+data class SubscriptionStatusRequest(val status: String)
+
+@Serializable
+data class RenewalDto(
+    @SerialName("subscription_id") val subscriptionId: String,
+    val merchant: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("expected_date") val expectedDate: String,
+)
+
+@Serializable
+data class ForecastMonthDto(
+    val month: String,
+    @SerialName("expected_income_minor") val expectedIncomeMinor: Long,
+    @SerialName("expected_expenses_minor") val expectedExpensesMinor: Long,
+    @SerialName("expected_net_minor") val expectedNetMinor: Long,
+    @SerialName("lower_minor") val lowerMinor: Long = 0,
+    @SerialName("upper_minor") val upperMinor: Long = 0,
+    val renewals: List<RenewalDto> = emptyList(),
+)
+
+@Serializable
+data class ForecastDto(
+    val currency: String,
+    val method: String = "",
+    @SerialName("based_on_months") val basedOnMonths: Int = 0,
+    val months: List<ForecastMonthDto> = emptyList(),
+    @SerialName("converted_transactions") val convertedTransactions: Int = 0,
+    @SerialName("excluded_transactions") val excludedTransactions: Int = 0,
+    @SerialName("applied_rates") val appliedRates: List<AppliedFxRateDto> = emptyList(),
+    val note: String = "",
+)
+
+@Serializable
+data class AIStatusDto(
+    val available: Boolean = false,
+    val providers: Int = 0,
+    @SerialName("master_key") val masterKey: Boolean = false,
+)
+
+@Serializable
+data class AIProviderDto(
+    val id: String,
+    val provider: String,
+    val model: String,
+    @SerialName("base_url") val baseUrl: String? = null,
+    val enabled: Boolean = true,
+    @SerialName("last_used_at") val lastUsedAt: String? = null,
+    @SerialName("last_error") val lastError: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class AIProviderCreateRequest(
+    val provider: String,
+    val model: String,
+    @SerialName("api_key") val apiKey: String? = null,
+    @SerialName("base_url") val baseUrl: String? = null,
+    val enabled: Boolean = true,
+)
+
+@Serializable
+data class AIProviderTestDto(
+    val provider: String = "",
+    val ok: Boolean = false,
+    val message: String = "",
+)
+
+@Serializable
+data class AIUsageDto(
+    @SerialName("input_tokens") val inputTokens: Int = 0,
+    @SerialName("output_tokens") val outputTokens: Int = 0,
+    @SerialName("total_tokens") val totalTokens: Int = 0,
+    @SerialName("estimated_cost_micros") val estimatedCostMicros: Long = 0,
+)
+
+@Serializable
+data class AIQuestionRequest(val question: String)
+
+@Serializable
+data class AICitationDto(
+    @SerialName("transaction_ids") val transactionIds: List<String> = emptyList(),
+    @SerialName("aggregate_ids") val aggregateIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class AIAnswerDto(
+    val answer: String = "",
+    @SerialName("insufficient_data") val insufficientData: Boolean = false,
+    val citations: AICitationDto = AICitationDto(),
+    @SerialName("cited_transactions") val citedTransactions: List<TransactionDto> = emptyList(),
+    val provider: String = "",
+    val model: String = "",
+    val usage: AIUsageDto = AIUsageDto(),
+    @SerialName("context_summary") val contextSummary: String = "",
+    @SerialName("tools_used") val toolsUsed: List<String> = emptyList(),
+)
+
+@Serializable
+data class AISummaryRequest(
+    val month: String? = null,
+    val currency: String? = null,
+)
+
+@Serializable
+data class AISummaryDto(
+    val month: String = "",
+    val currency: String = "",
+    val narrative: String = "",
+    @SerialName("key_points") val keyPoints: List<String> = emptyList(),
+    @SerialName("generated_by") val generatedBy: String = "deterministic",
+    val provider: String? = null,
+    val model: String? = null,
+    val usage: AIUsageDto? = null,
+)
+
+@Serializable
+data class AnomalyDto(
+    val id: String = "",
+    val type: String = "",
+    val severity: String = "info",
+    val title: String = "",
+    val detail: String = "",
+    @SerialName("transaction_ids") val transactionIds: List<String> = emptyList(),
+    @SerialName("subscription_id") val subscriptionId: String? = null,
+    @SerialName("amount_minor") val amountMinor: Long? = null,
+    val currency: String? = null,
+    val date: String? = null,
+)
+
+@Serializable
+data class AnomalyListDto(
+    val anomalies: List<AnomalyDto> = emptyList(),
+    val summary: String = "",
+    @SerialName("ai_summary") val aiSummary: String? = null,
+    @SerialName("generated_at") val generatedAt: String? = null,
+)
+
+@Serializable
+data class AIOCRRequest(
+    @SerialName("image_base64") val imageBase64: String,
+)
+
+@Serializable
+data class AIOCRDto(
+    val merchant: String = "",
+    val date: String = "",
+    @SerialName("amount_minor") val amountMinor: Long = 0,
+    val currency: String = "EUR",
+    val provider: String = "",
+    val model: String = "",
+    val usage: AIUsageDto = AIUsageDto(),
+    @SerialName("suggested_category_id") val suggestedCategoryId: String? = null,
+    @SerialName("suggested_category_name") val suggestedCategoryName: String? = null,
+    @SerialName("suggested_category_confidence") val suggestedCategoryConfidence: Int = 0,
+    @SerialName("suggested_category_source") val suggestedCategorySource: String = "none",
+    @SerialName("duplicate_transactions") val duplicateTransactions: List<TransactionDto> = emptyList(),
+)
+
+@Serializable
+data class ImportMappingDto(
+    val delimiter: String = ",",
+    @SerialName("date_column") val dateColumn: String = "",
+    @SerialName("amount_column") val amountColumn: String = "",
+    @SerialName("description_column") val descriptionColumn: String? = null,
+    @SerialName("counterparty_column") val counterpartyColumn: String? = null,
+    @SerialName("currency_column") val currencyColumn: String? = null,
+    @SerialName("external_id_column") val externalIdColumn: String? = null,
+    @SerialName("date_format") val dateFormat: String = "%Y-%m-%d",
+    @SerialName("normalize_counterparty") val normalizeCounterparty: Boolean = false,
+)
+
+@Serializable
+data class ImportMappingInferRequest(
+    val filename: String,
+    val content: String,
+)
+
+@Serializable
+data class ImportMappingInferDto(
+    val mapping: ImportMappingDto = ImportMappingDto(),
+    val source: String = "rules",
+    val confidence: Int = 0,
+    val columns: List<String> = emptyList(),
+)
+
+@Serializable
+data class ImportPreviewRequest(
+    @SerialName("account_id") val accountId: String,
+    val filename: String,
+    val content: String,
+    val mapping: ImportMappingDto,
+)
+
+@Serializable
+data class ImportRowDto(
+    @SerialName("row_index") val rowIndex: Int = 0,
+    val date: String? = null,
+    @SerialName("amount_minor") val amountMinor: Long? = null,
+    val currency: String? = null,
+    val counterparty: String? = null,
+    val description: String? = null,
+    @SerialName("external_id") val externalId: String? = null,
+    val duplicate: Boolean = false,
+    val error: String? = null,
+)
+
+@Serializable
+data class ImportPreviewDto(
+    @SerialName("import_id") val importId: String,
+    val rows: List<ImportRowDto> = emptyList(),
+    @SerialName("rows_ok") val rowsOk: Int = 0,
+    @SerialName("rows_error") val rowsError: Int = 0,
+    val duplicates: Int = 0,
+)
+
+@Serializable
+data class ImportCommitDto(
+    @SerialName("import_id") val importId: String,
+    val created: Int = 0,
+    val skipped: Int = 0,
+    val errors: Int = 0,
+    val status: String = "",
+)
+
+@Serializable
+data class ImportDto(
+    val id: String,
+    @SerialName("account_id") val accountId: String,
+    val filename: String,
+    val status: String = "",
+    @SerialName("rows_ok") val rowsOk: Int = 0,
+    @SerialName("rows_error") val rowsError: Int = 0,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("committed_at") val committedAt: String? = null,
+)
+
+@Serializable
+data class TransactionCreateRequest(
+    @SerialName("account_id") val accountId: String,
+    val date: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val counterparty: String? = null,
+    val description: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val notes: String? = null,
+    val source: String = "android",
+    @SerialName("external_id") val externalId: String? = null,
+)

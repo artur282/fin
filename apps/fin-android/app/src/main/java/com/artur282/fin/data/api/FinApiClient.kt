@@ -13,18 +13,25 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.request
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.io.IOException
 
 /**
@@ -40,7 +47,7 @@ import java.io.IOException
 class FinApiClient(
     private val tokenStore: TokenSource,
     engine: HttpClientEngine? = null,
-) : SyncApi, LedgerReader, SessionApi {
+) : SyncApi, LedgerReader, SessionApi, FeatureApi {
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -126,7 +133,137 @@ class FinApiClient(
         return authorizedGet("/v1/reports/monthly$query").body()
     }
 
+
+    // --- feature screens (issue #81) ---------------------------------------
+
+    override suspend fun categories(): List<CategoryDto> =
+        authorizedGet("/v1/categories").body()
+
+    override suspend fun accounts(): List<AccountDto> =
+        authorizedGet("/v1/accounts").body()
+
+    override suspend fun budgets(): List<BudgetDto> =
+        authorizedGet("/v1/budgets").body()
+
+    override suspend fun budgetStatus(month: String?, period: String?): List<BudgetStatusDto> {
+        val params = buildList {
+            if (!month.isNullOrBlank()) add("month=$month")
+            if (!period.isNullOrBlank()) add("period=$period")
+        }
+        val query = if (params.isEmpty()) "" else "?" + params.joinToString("&")
+        return authorizedGet("/v1/budgets/status$query").body()
+    }
+
+    override suspend fun budgetSuggestions(months: Int): List<BudgetSuggestionDto> =
+        authorizedGet("/v1/budgets/suggestions?months=$months").body()
+
+    override suspend fun createBudget(request: BudgetCreateRequest): BudgetDto =
+        authorizedJson(HttpMethod.Post, "/v1/budgets", encode(request)).body()
+
+    override suspend fun updateBudget(id: String, request: BudgetUpdateRequest): BudgetDto =
+        authorizedJson(HttpMethod.Patch, "/v1/budgets/$id", encode(request)).body()
+
+    override suspend fun deleteBudget(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/budgets/$id")
+    }
+
+    override suspend fun goals(): List<GoalDto> =
+        authorizedGet("/v1/goals").body()
+
+    override suspend fun createGoal(request: GoalCreateRequest): GoalDto =
+        authorizedJson(HttpMethod.Post, "/v1/goals", encode(request)).body()
+
+    override suspend fun updateGoal(
+        id: String,
+        name: String,
+        targetMinor: Long,
+        currency: String,
+        targetDate: String,
+        accountId: String?,
+    ): GoalDto {
+        val payload = buildJsonObject {
+            put("name", name)
+            put("target_minor", targetMinor)
+            put("currency", currency)
+            put("target_date", targetDate)
+            if (accountId != null) put("account_id", accountId) else put("account_id", JsonNull)
+        }
+        return authorizedJson(HttpMethod.Patch, "/v1/goals/$id", payload.toString()).body()
+    }
+
+    override suspend fun deleteGoal(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/goals/$id")
+    }
+
+    override suspend fun subscriptions(): List<SubscriptionDto> =
+        authorizedGet("/v1/subscriptions").body()
+
+    override suspend fun detectSubscriptions(): SubscriptionDetectionDto =
+        authorizedJson(HttpMethod.Post, "/v1/subscriptions/detect").body()
+
+    override suspend fun updateSubscriptionStatus(id: String, status: String): SubscriptionDto =
+        authorizedJson(
+            HttpMethod.Patch,
+            "/v1/subscriptions/$id",
+            encode(SubscriptionStatusRequest(status)),
+        ).body()
+
+    override suspend fun deleteSubscription(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/subscriptions/$id")
+    }
+
+    override suspend fun forecast(months: Int, currency: String?): ForecastDto {
+        val query = buildList {
+            add("months=$months")
+            if (!currency.isNullOrBlank()) add("currency=$currency")
+        }.joinToString("&")
+        return authorizedGet("/v1/forecast?$query").body()
+    }
+
+    override suspend fun aiStatus(): AIStatusDto =
+        authorizedGet("/v1/ai/status").body()
+
+    override suspend fun aiProviders(): List<AIProviderDto> =
+        authorizedGet("/v1/ai/providers").body()
+
+    override suspend fun createAiProvider(request: AIProviderCreateRequest): AIProviderDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/providers", encode(request)).body()
+
+    override suspend fun testAiProvider(id: String): AIProviderTestDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/providers/$id/test").body()
+
+    override suspend fun deleteAiProvider(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/ai/providers/$id")
+    }
+
+    override suspend fun aiAsk(request: AIQuestionRequest): AIAnswerDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/ask", encode(request)).body()
+
+    override suspend fun aiSummary(request: AISummaryRequest): AISummaryDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/summary", encode(request)).body()
+
+    override suspend fun anomalies(explain: Boolean): AnomalyListDto =
+        authorizedGet("/v1/anomalies?explain=$explain").body()
+
+    override suspend fun aiOcr(request: AIOCRRequest): AIOCRDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/ocr", encode(request)).body()
+
+    override suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto =
+        authorizedJson(HttpMethod.Post, "/v1/imports/infer-mapping", encode(request)).body()
+
+    override suspend fun previewImport(request: ImportPreviewRequest): ImportPreviewDto =
+        authorizedJson(HttpMethod.Post, "/v1/imports/preview", encode(request)).body()
+
+    override suspend fun commitImport(importId: String): ImportCommitDto =
+        authorizedJson(HttpMethod.Post, "/v1/imports/$importId/commit").body()
+
+    override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto =
+        authorizedJson(HttpMethod.Post, "/v1/transactions", encode(request)).body()
+
+    private inline fun <reified T> encode(value: T): String = json.encodeToString(value)
+
     // --- sync -------------------------------------------------------------
+
 
     override suspend fun bootstrap(): BootstrapDto =
         authorizedGet("/v1/sync/bootstrap").body()
@@ -206,6 +343,38 @@ class FinApiClient(
                 if (token != null) bearerAuth(token)
                 contentType(ContentType.Application.Json)
                 setBody(request)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException.offline()
+        } catch (e: Exception) {
+            throw ApiException.offline()
+        }
+    }
+
+
+    private suspend fun authorizedJson(
+        method: HttpMethod,
+        path: String,
+        body: String? = null,
+    ): HttpResponse = authorized { token -> sendJson(method, path, token, body) }
+
+    private suspend fun sendJson(
+        method: HttpMethod,
+        path: String,
+        token: String?,
+        body: String?,
+    ): HttpResponse {
+        val url = tokenStore.baseUrl().trimEnd('/') + path
+        return try {
+            client.request(url) {
+                this.method = method
+                if (token != null) bearerAuth(token)
+                if (body != null) {
+                    contentType(ContentType.Application.Json)
+                    setBody(TextContent(body, ContentType.Application.Json))
+                }
             }
         } catch (e: CancellationException) {
             throw e
