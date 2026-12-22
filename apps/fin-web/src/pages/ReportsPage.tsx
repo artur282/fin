@@ -107,10 +107,12 @@ export function ReportsPage() {
   const [month, setMonth] = useState(currentMonthIso());
   const [currency, setCurrency] = useState(baseCurrency);
   const normalizedCurrency = normalizeCurrency(currency);
-  const activeCurrency = isValidCurrencyCode(normalizedCurrency)
-    ? normalizedCurrency
-    : baseCurrency;
-  const reportQuery = useMonthlyReport(month, activeCurrency);
+  const currencyInvalid =
+    normalizedCurrency.length > 0 && !isValidCurrencyCode(normalizedCurrency);
+  const activeCurrency = currencyInvalid
+    ? baseCurrency
+    : normalizedCurrency || baseCurrency;
+  const reportQuery = useMonthlyReport(month, activeCurrency, !currencyInvalid);
   const anomaliesQuery = useAnomalies();
   const summaryMutation = useMutation({
     mutationFn: (input: { month: string; currency: string }) => api.aiSummary(input),
@@ -141,6 +143,11 @@ export function ReportsPage() {
                 autoComplete="off"
                 spellCheck={false}
                 value={currency}
+                error={
+                  currencyInvalid
+                    ? "Currency must be a three-letter ISO-4217 code"
+                    : undefined
+                }
                 onChange={(event) => setCurrency(event.target.value.toUpperCase())}
               />
             </div>
@@ -163,7 +170,7 @@ export function ReportsPage() {
             <Button
               type="button"
               onClick={() => summaryMutation.mutate({ month, currency: activeCurrency })}
-              disabled={summaryMutation.isPending}
+              disabled={summaryMutation.isPending || currencyInvalid}
             >
               {summaryMutation.isPending ? "Summarizing…" : "Generate summary"}
             </Button>

@@ -112,8 +112,9 @@ export function DashboardPage() {
               className="border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#5f5f5f]"
             >
               {otherCurrencyCount} transaction{otherCurrencyCount === 1 ? "" : "s"} in other
-              currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow. FX
-              conversion is not available yet, so nothing is converted or invented.
+              currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow
+              because no FX rate applies on the transaction date. Add FX rates in Settings to
+              convert them.
             </p>
           ) : null}
 

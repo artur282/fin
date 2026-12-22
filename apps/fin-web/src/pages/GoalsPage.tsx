@@ -22,6 +22,13 @@ import type { Goal, GoalCreateInput } from "../lib/types";
 
 const NO_ACCOUNT = "";
 
+function todayIso(): string {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
 function requirementText(goal: Goal): string {
   if (goal.progress_minor >= goal.target_minor) {
     return "Completed.";
@@ -99,6 +106,10 @@ export function GoalsPage() {
     }
     if (!form.target_date) {
       setFormError({ message: "Choose a target date.", requestId: null });
+      return;
+    }
+    if (form.target_date < todayIso()) {
+      setFormError({ message: "Target date must not be in the past.", requestId: null });
       return;
     }
 
@@ -201,10 +212,19 @@ export function GoalsPage() {
                     </div>
                     <p className="mt-2 text-sm text-slate-700">
                       <span className="font-semibold tabular-nums">
-                        {formatMinor(goal.progress_minor, goal.currency)}
+                        {formatMinor(
+                          Math.min(goal.progress_minor, goal.target_minor),
+                          goal.currency,
+                        )}
                       </span>{" "}
                       of {formatMinor(goal.target_minor, goal.currency)}
                     </p>
+                    {goal.progress_minor > goal.target_minor ? (
+                      <p className="mt-0.5 text-xs text-slate-500">
+                        Linked account balance:{" "}
+                        {formatMinor(goal.progress_minor, goal.currency)}
+                      </p>
+                    ) : null}
                     <p className="mt-0.5 text-xs text-slate-500">
                       Target date {formatDate(goal.target_date)} ·{" "}
                       {linkedAccount ? `Linked to ${linkedAccount}` : "No linked account"}

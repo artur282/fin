@@ -203,6 +203,34 @@ describe("ReportsPage", () => {
     expect(screen.getByText("No budgets cover this month")).toBeTruthy();
   });
 
+  it("shows an inline error for an invalid currency instead of querying a fallback", async () => {
+    renderPage();
+    await waitFor(() =>
+      expect(mocks.monthlyReport).toHaveBeenCalledWith(currentMonthIso(), "EUR"),
+    );
+    mocks.monthlyReport.mockClear();
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "XX" } });
+
+    expect(
+      await screen.findByText("Currency must be a three-letter ISO-4217 code"),
+    ).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "Generate summary" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(mocks.monthlyReport).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    await waitFor(() =>
+      expect(mocks.monthlyReport).toHaveBeenCalledWith(currentMonthIso(), "USD"),
+    );
+    expect(
+      screen.queryByText("Currency must be a three-letter ISO-4217 code"),
+    ).toBeNull();
+  });
+
   it("requests and renders the monthly summary", async () => {
     renderPage();
     await screen.findByText("€3,000.00");

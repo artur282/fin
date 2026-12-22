@@ -80,17 +80,19 @@ export function useFxRates() {
   return useQuery({ queryKey: queryKeys.fxRates, queryFn: api.fxRates });
 }
 
-export function useMonthlyReport(month: string, currency?: string) {
+export function useMonthlyReport(month: string, currency?: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.monthlyReport(month, currency),
     queryFn: () => api.monthlyReport(month, currency),
+    enabled,
   });
 }
 
-export function useForecast(months: number, currency?: string) {
+export function useForecast(months: number, currency?: string, enabled = true) {
   return useQuery({
     queryKey: queryKeys.forecastMonths(months, currency),
     queryFn: () => api.forecast(months, currency),
+    enabled,
   });
 }
 

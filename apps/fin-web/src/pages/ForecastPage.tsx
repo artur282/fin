@@ -92,10 +92,12 @@ export function ForecastPage() {
   const [months, setMonths] = useState<number>(6);
   const [currency, setCurrency] = useState(baseCurrency);
   const normalizedCurrency = normalizeCurrency(currency);
-  const activeCurrency = isValidCurrencyCode(normalizedCurrency)
-    ? normalizedCurrency
-    : baseCurrency;
-  const forecastQuery = useForecast(months, activeCurrency);
+  const currencyInvalid =
+    normalizedCurrency.length > 0 && !isValidCurrencyCode(normalizedCurrency);
+  const activeCurrency = currencyInvalid
+    ? baseCurrency
+    : normalizedCurrency || baseCurrency;
+  const forecastQuery = useForecast(months, activeCurrency, !currencyInvalid);
   const forecast = forecastQuery.data;
   const errorInfo = forecastQuery.error ? describeError(forecastQuery.error) : null;
 
@@ -132,6 +134,11 @@ export function ForecastPage() {
                 autoComplete="off"
                 spellCheck={false}
                 value={currency}
+                error={
+                  currencyInvalid
+                    ? "Currency must be a three-letter ISO-4217 code"
+                    : undefined
+                }
                 onChange={(event) => setCurrency(event.target.value.toUpperCase())}
               />
             </div>
@@ -145,7 +152,9 @@ export function ForecastPage() {
         </div>
       ) : null}
 
-      {forecastQuery.isPending ? <Spinner label="Loading forecast" /> : null}
+      {forecastQuery.isPending && !currencyInvalid ? (
+        <Spinner label="Loading forecast" />
+      ) : null}
 
       {forecast ? (
         <div className="space-y-4">

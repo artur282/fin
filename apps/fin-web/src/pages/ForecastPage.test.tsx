@@ -97,6 +97,26 @@ describe("ForecastPage", () => {
     await waitFor(() => expect(mocks.forecast).toHaveBeenCalledWith(6, "USD"));
   });
 
+  it("shows an inline error for an invalid currency instead of querying a fallback", async () => {
+    renderPage();
+    await waitFor(() => expect(mocks.forecast).toHaveBeenCalledWith(6, "EUR"));
+    mocks.forecast.mockClear();
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "XX" } });
+
+    expect(
+      await screen.findByText("Currency must be a three-letter ISO-4217 code"),
+    ).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 25));
+    expect(mocks.forecast).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText("Currency"), { target: { value: "USD" } });
+    await waitFor(() => expect(mocks.forecast).toHaveBeenCalledWith(6, "USD"));
+    expect(
+      screen.queryByText("Currency must be a three-letter ISO-4217 code"),
+    ).toBeNull();
+  });
+
   it("shows conversion metadata and applied rates honestly", async () => {
     mocks.forecast.mockResolvedValue({
       ...insufficient,
