@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artur282.fin.data.api.ApiException
+import com.artur282.fin.data.api.FrameworkApplyRequestDto
 import com.artur282.fin.data.api.FrameworkApplyResultDto
 import com.artur282.fin.data.api.FrameworkDocumentDto
 import com.artur282.fin.data.api.PlanningApi
@@ -26,6 +27,13 @@ data class FrameworkUiState(
     val applyResult: FrameworkApplyResultDto? = null,
     val error: String? = null,
     val notice: String? = null,
+    val applyAccounts: Boolean = true,
+    val applyCategories: Boolean = true,
+    val applyGoal: Boolean = true,
+    val applyPlannedEvents: Boolean = true,
+    val applyInvestments: Boolean = true,
+    val applyReminders: Boolean = true,
+    val applyConversion: Boolean = true,
 )
 
 class FrameworkViewModel(
@@ -57,6 +65,19 @@ class FrameworkViewModel(
 
     fun onContentChange(value: String) = _state.update {
         it.copy(content = value, error = null, notice = null)
+    }
+
+    fun toggleApply(key: String) = _state.update {
+        when (key) {
+            "accounts" -> it.copy(applyAccounts = !it.applyAccounts)
+            "categories" -> it.copy(applyCategories = !it.applyCategories)
+            "goal" -> it.copy(applyGoal = !it.applyGoal)
+            "events" -> it.copy(applyPlannedEvents = !it.applyPlannedEvents)
+            "investments" -> it.copy(applyInvestments = !it.applyInvestments)
+            "reminders" -> it.copy(applyReminders = !it.applyReminders)
+            "conversion" -> it.copy(applyConversion = !it.applyConversion)
+            else -> it
+        }
     }
 
     fun parse() {
@@ -100,8 +121,20 @@ class FrameworkViewModel(
         }
         viewModelScope.launch {
             _state.update { it.copy(applying = true, error = null, notice = null) }
+            val options = _state.value
             try {
-                val result = api.applyFramework(document.id)
+                val result = api.applyFramework(
+                    document.id,
+                    FrameworkApplyRequestDto(
+                        applyAccounts = options.applyAccounts,
+                        applyCategories = options.applyCategories,
+                        applyGoal = options.applyGoal,
+                        applyPlannedEvents = options.applyPlannedEvents,
+                        applyInvestments = options.applyInvestments,
+                        applyReminders = options.applyReminders,
+                        applyConversion = options.applyConversion,
+                    ),
+                )
                 _state.update {
                     it.copy(
                         applying = false,

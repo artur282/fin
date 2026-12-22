@@ -845,3 +845,112 @@ data class FrameworkApplyResultDto(
     @SerialName("created_reminders") val createdReminders: Int = 0,
     @SerialName("created_fx_rate_id") val createdFxRateId: String? = null,
 )
+
+
+@Serializable
+data class PlannedEventCreateRequestDto(
+    val name: String,
+    val date: String,
+    val direction: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val scenario: String = "base",
+    val status: String = "planned",
+    @SerialName("include_in_projection") val includeInProjection: Boolean = true,
+    val recurrence: String = "none",
+    @SerialName("account_id") val accountId: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    val counterparty: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class PlanningSettingsDto(
+    @SerialName("needs_pct") val needsPct: Int = 50,
+    @SerialName("wants_pct") val wantsPct: Int = 30,
+    @SerialName("savings_pct") val savingsPct: Int = 20,
+    @SerialName("expected_monthly_income_minor") val expectedMonthlyIncomeMinor: Long? = null,
+)
+
+@Serializable
+data class PlanningSettingsUpdateDto(
+    @SerialName("needs_pct") val needsPct: Int,
+    @SerialName("wants_pct") val wantsPct: Int,
+    @SerialName("savings_pct") val savingsPct: Int,
+    @SerialName("expected_monthly_income_minor") val expectedMonthlyIncomeMinor: Long? = null,
+)
+
+@Serializable
+data class PlanVsRealRowDto(
+    val month: String,
+    val currency: String,
+    @SerialName("actual_income_minor") val actualIncomeMinor: Long,
+    @SerialName("actual_expenses_minor") val actualExpensesMinor: Long,
+    @SerialName("actual_net_minor") val actualNetMinor: Long,
+    @SerialName("planned_income_minor") val plannedIncomeMinor: Long,
+    @SerialName("planned_expenses_minor") val plannedExpensesMinor: Long,
+    @SerialName("planned_net_minor") val plannedNetMinor: Long,
+    @SerialName("difference_minor") val differenceMinor: Long,
+)
+
+@Serializable
+data class PlanVsRealDto(
+    val currency: String,
+    val rows: List<PlanVsRealRowDto> = emptyList(),
+)
+
+@Serializable
+data class ReminderDto(
+    val id: String,
+    val title: String,
+    @SerialName("due_date") val dueDate: String,
+    val cadence: String = "none",
+    val notes: String? = null,
+    @SerialName("completed_at") val completedAt: String? = null,
+)
+
+@Serializable
+data class ReminderCreateRequestDto(
+    val title: String,
+    @SerialName("due_date") val dueDate: String,
+    val cadence: String = "none",
+    val notes: String? = null,
+)
+
+@Serializable
+data class InvestmentDto(
+    val id: String,
+    val name: String,
+    val symbol: String? = null,
+    @SerialName("asset_class") val assetClass: String = "other",
+    @SerialName("invested_minor") val investedMinor: Long = 0,
+    @SerialName("current_value_minor") val currentValueMinor: Long = 0,
+    @SerialName("gain_minor") val gainMinor: Long = 0,
+    val currency: String,
+    val notes: String? = null,
+)
+
+@Serializable
+data class InvestmentTotalDto(
+    val currency: String,
+    @SerialName("invested_minor") val investedMinor: Long = 0,
+    @SerialName("current_value_minor") val currentValueMinor: Long = 0,
+    @SerialName("gain_minor") val gainMinor: Long = 0,
+)
+
+@Serializable
+data class InvestmentListDto(
+    val items: List<InvestmentDto> = emptyList(),
+    val totals: List<InvestmentTotalDto> = emptyList(),
+)
+
+@Serializable
+data class InvestmentCreateRequestDto(
+    val name: String,
+    val symbol: String? = null,
+    @SerialName("asset_class") val assetClass: String = "fund",
+    @SerialName("invested_minor") val investedMinor: Long,
+    @SerialName("current_value_minor") val currentValueMinor: Long,
+    val currency: String,
+    val notes: String? = null,
+)

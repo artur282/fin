@@ -141,6 +141,24 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
                     }
                 }
                 Spacer(Modifier.height(10.dp))
+                listOf(
+                    Triple("Accounts", state.applyAccounts, "accounts"),
+                    Triple("Categories", state.applyCategories, "categories"),
+                    Triple("Goal and milestones", state.applyGoal, "goal"),
+                    Triple("Planned events", state.applyPlannedEvents, "events"),
+                    Triple("Investments", state.applyInvestments, "investments"),
+                    Triple("Reminders", state.applyReminders, "reminders"),
+                    Triple("FX conversion rate", state.applyConversion, "conversion"),
+                ).forEach { (label, enabled, key) ->
+                    SenalButton(
+                        text = label + ": " + if (enabled) "ON" else "OFF",
+                        onClick = { viewModel.toggleApply(key) },
+                        enabled = !state.loading && !state.applying && document.status != "applied",
+                        variant = SenalButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(4.dp))
+                }
                 SenalButton(
                     text = if (state.applying) "Applying" else "Apply to ledger",
                     onClick = viewModel::apply,

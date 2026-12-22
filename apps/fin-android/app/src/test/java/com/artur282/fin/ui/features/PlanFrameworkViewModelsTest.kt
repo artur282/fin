@@ -2,6 +2,7 @@ package com.artur282.fin.ui.features
 
 import com.artur282.fin.data.api.AllocationBucketDto
 import com.artur282.fin.data.api.AllocationDto
+import com.artur282.fin.data.api.FrameworkApplyRequestDto
 import com.artur282.fin.data.api.FrameworkApplyResultDto
 import com.artur282.fin.data.api.FrameworkDraftDto
 import com.artur282.fin.data.api.FrameworkDocumentDto
@@ -25,6 +26,7 @@ import org.junit.Test
 private class FakePlanningApi : PlanningApi {
     var parsedFilename: String? = null
     var appliedId: String? = null
+    var appliedRequest: FrameworkApplyRequestDto? = null
 
     override suspend fun allocation(month: String?, currency: String?): AllocationDto =
         AllocationDto(
@@ -75,8 +77,12 @@ private class FakePlanningApi : PlanningApi {
 
     override suspend fun latestFramework(): FrameworkDocumentDto? = null
 
-    override suspend fun applyFramework(documentId: String): FrameworkApplyResultDto {
+    override suspend fun applyFramework(
+        documentId: String,
+        request: FrameworkApplyRequestDto,
+    ): FrameworkApplyResultDto {
         appliedId = documentId
+        appliedRequest = request
         return FrameworkApplyResultDto(
             documentId = documentId,
             status = "applied",
@@ -129,6 +135,7 @@ class PlanFrameworkViewModelsTest {
 
         vm.onFilenameChange("marco.md")
         vm.onContentChange("# Marco financiero")
+        vm.toggleApply("reminders")
         vm.parse()
         advanceUntilIdle()
 
@@ -140,6 +147,8 @@ class PlanFrameworkViewModelsTest {
         advanceUntilIdle()
 
         assertEquals("doc-1", api.appliedId)
+        assertEquals(false, api.appliedRequest?.applyReminders)
+        assertEquals(true, api.appliedRequest?.applyAccounts)
         assertEquals("applied", vm.state.value.document?.status)
         assertEquals(4, vm.state.value.applyResult?.createdPlannedEvents)
         assertTrue(vm.state.value.notice?.contains("applied") == true)

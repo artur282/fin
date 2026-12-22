@@ -104,7 +104,7 @@ rejects cleartext.
   local mode foreign rows convert with the latest rate on or before each
   transaction date, direct pair then reciprocal, using integer-only half-away
   rounding like the API.
-- **Plan and Framework (server features, #82)** — Plan shows the allocation/pocket summary, runway, projection and planned events; Framework accepts a .md/.txt file or pasted text, previews the parsed draft and warnings, and applies accounts, categories, goal/milestones, planned events, investments, reminders and the FX conversion rate. Currency fields accept 3-10 uppercase alphanumeric codes (USDC, USDT, BTC).
+- **Plan and Framework (server features, #82/#83)** — Plan manages allocation settings, plan vs real, planned events (create/settle/post/delete), reminders (complete/delete) and investments (add/delete + totals) plus the allocation/pocket summary, runway and projection; Framework accepts a .md/.txt file or pasted text, previews the parsed draft and warnings, and applies the sections you choose (accounts, categories, goal/milestones, planned events, investments, reminders and the FX conversion rate). Currency fields accept 3-10 uppercase alphanumeric codes (USDC, USDT, BTC).
 - **More (server features)** — Budgets shows the current month's status with
   alert colours, create/edit/delete and suggestions; Goals shows capped progress
   with the linked balance; Subscriptions detects and confirms/ignores/deletes;

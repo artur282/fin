@@ -299,12 +299,62 @@ class FinApiClient(
         if (e.status == 404) null else throw e
     }
 
-    override suspend fun applyFramework(documentId: String): FrameworkApplyResultDto =
-        authorizedJson(
-            HttpMethod.Post,
-            "/v1/ai/framework/$documentId/apply",
-            encode(FrameworkApplyRequestDto()),
-        ).body()
+    override suspend fun applyFramework(documentId: String, request: FrameworkApplyRequestDto): FrameworkApplyResultDto =
+        authorizedJson(HttpMethod.Post, "/v1/ai/framework/$documentId/apply", encode(request)).body()
+
+    override suspend fun planningSettings(): PlanningSettingsDto? =
+        authorizedJson(HttpMethod.Get, "/v1/planning/settings").body()
+
+    override suspend fun updatePlanningSettings(request: PlanningSettingsUpdateDto): PlanningSettingsDto? =
+        authorizedJson(HttpMethod.Patch, "/v1/planning/settings", encode(request)).body()
+
+    override suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto): PlannedEventDto? =
+        authorizedJson(HttpMethod.Post, "/v1/planned-events", encode(request)).body()
+
+    override suspend fun deletePlannedEvent(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/planned-events/$id")
+    }
+
+    override suspend fun settlePlannedEvent(id: String) {
+        authorizedJson(HttpMethod.Post, "/v1/planned-events/$id/settle")
+    }
+
+    override suspend fun postPlannedEvent(id: String) {
+        authorizedJson(HttpMethod.Post, "/v1/planned-events/$id/post")
+    }
+
+    override suspend fun reminders(): List<ReminderDto> =
+        authorizedJson(HttpMethod.Get, "/v1/reminders").body()
+
+    override suspend fun createReminder(request: ReminderCreateRequestDto): ReminderDto? =
+        authorizedJson(HttpMethod.Post, "/v1/reminders", encode(request)).body()
+
+    override suspend fun completeReminder(id: String) {
+        authorizedJson(HttpMethod.Post, "/v1/reminders/$id/complete")
+    }
+
+    override suspend fun deleteReminder(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/reminders/$id")
+    }
+
+    override suspend fun investments(): InvestmentListDto? =
+        authorizedJson(HttpMethod.Get, "/v1/investments").body()
+
+    override suspend fun createInvestment(request: InvestmentCreateRequestDto): InvestmentDto? =
+        authorizedJson(HttpMethod.Post, "/v1/investments", encode(request)).body()
+
+    override suspend fun deleteInvestment(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/investments/$id")
+    }
+
+    override suspend fun planVsReal(from: String, to: String, currency: String?): PlanVsRealDto? {
+        val params = buildList {
+            add("from=$from")
+            add("to=$to")
+            if (!currency.isNullOrBlank()) add("currency=$currency")
+        }
+        return authorizedJson(HttpMethod.Get, "/v1/planning/plan-vs-real?" + params.joinToString("&")).body()
+    }
 
     private inline fun <reified T> encode(value: T): String = json.encodeToString(value)
 
