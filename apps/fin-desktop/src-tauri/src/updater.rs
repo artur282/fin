@@ -10,7 +10,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use std::time::Duration;
 
 use reqwest::blocking::Client;
@@ -54,6 +54,7 @@ pub(crate) struct Release {
 }
 
 static STARTED: Once = Once::new();
+static READY_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
 /// Starts the update check once and returns immediately.
 ///
@@ -297,6 +298,9 @@ fn check_and_install(url: &str, appimage: &Path) -> Result<(), String> {
         release.html_url
     );
     install_release(&client, &release, appimage)?;
+    if let Ok(mut slot) = READY_VERSION.lock() {
+        *slot = Some(version.to_string());
+    }
     eprintln!("[updater] {version} installed; restart Fin to use it");
     Ok(())
 }
@@ -414,6 +418,10 @@ fn make_executable(path: &Path) -> Result<(), String> {
         let _ = path;
     }
     Ok(())
+}
+
+pub fn ready_version() -> Option<String> {
+    READY_VERSION.lock().ok().and_then(|slot| slot.clone())
 }
 
 #[cfg(test)]

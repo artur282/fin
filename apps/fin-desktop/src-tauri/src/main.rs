@@ -10,6 +10,11 @@ use tauri::Manager;
 use crate::commands::LocalState;
 use fin_desktop_local::LocalStore;
 
+#[tauri::command]
+fn update_ready_version() -> Option<String> {
+    updater::ready_version()
+}
+
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
@@ -35,6 +40,7 @@ fn main() {
             commands::local_restore_session,
             commands::local_refresh_session,
             commands::local_clear_credentials,
+            update_ready_version,
         ])
         .setup(|app| {
             app.manage(open_local_state(app.handle()));
