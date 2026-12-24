@@ -21,7 +21,7 @@ around application-level field encryption.
 
 - **Desktop always opens SQLCipher.** `LocalStore` opens `fin.db` through
   `rusqlite` `0.44` with the `bundled-sqlcipher` feature (compiled against the system
-  OpenSSL). A new database is keyed before any schema or PRAGMA runs, so the file never
+  OpenSSL; on Windows set `OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR`). A new database is keyed before any schema or PRAGMA runs, so the file never
   starts with the plaintext `SQLite format 3` header. WAL, foreign keys, sync,
   migrations, the outbox and backup export/restore keep running through the encrypted
   connection.
@@ -98,8 +98,8 @@ around application-level field encryption.
   copy of the data directory. `FIN_DESKTOP_DB_KEY` is visible in the process
   environment while set. Both are documented deployment/operations choices.
 - SQLCipher adds native dependencies: `rusqlite` `bundled-sqlcipher` compiled against
-  system OpenSSL on desktop and `libsqlcipher.so` bundled in the APK, which adds APK
-  size.
+  system OpenSSL on desktop (Windows builds set `OPENSSL_LIB_DIR`/`OPENSSL_INCLUDE_DIR`)
+  and `libsqlcipher.so` bundled in the APK, which adds APK size.
 - The Android instrumented plaintext-to-encrypted migration test compiles but has not
   run on a device or emulator; physical-device verification and the signed release
   remain pending (issue #16). JVM tests cover key generation, hex format, persistence,

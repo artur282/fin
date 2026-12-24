@@ -1,0 +1,33 @@
+# fin-desktop-windows-installer
+
+Objective: build and publish a non-portable Windows installer (Tauri NSIS setup exe) for the desktop shell and make the GitHub-release auto-updater work for that installed Windows build too, alongside the existing Linux AppImage path. Branch: `main`. Issue: #85. Delivery: ask-on-risk. Test runner: `cargo test` in `apps/fin-desktop/src-tauri`, `make check` for repo gates.
+
+## Specs
+
+S1. Windows installer (non-portable). The Tauri bundle config builds a standard Windows NSIS installer (`Fin_<version>_x64-setup.exe`) with a current-user install mode and no downgrade offers; it is not a portable executable. The local Windows build (`npx tauri build --bundles nsis`) produces the installer.
+
+S2. Release publication. The `v*` release workflow builds the Windows installer on `windows-latest`, generates its SHA-256 checksum, uploads it as an artifact, and the publish job merges that checksum into the Ed25519-signed `SHA256SUMS` and uploads the setup exe to the GitHub release.
+
+S3. Windows auto-update. On a Windows installed build, the updater checks the latest GitHub release of `artur282/fin` (same `FIN_DESKTOP_UPDATE_REPO` / `FIN_DESKTOP_UPDATE_URL` overrides and `FIN_DESKTOP_AUTO_UPDATE=0` opt-out), compares the semver tag with the running version, requires a release asset named `*-setup.exe`, downloads and verifies `SHA256SUMS` with the embedded Ed25519 key and the installer with SHA-256, then launches the installer with the Tauri update flags (`/P /UPDATE /R`) and exits the current process. Failures log to stderr and leave the installed app untouched; dev/uninstalled runs skip. The existing Linux AppImage path stays unchanged.
+
+S4. Tests and docs. Rust unit tests cover Windows installer asset matching (rejects the portable `.exe` and non-exe assets), the installer argument list, and keep the existing Linux tests green. Desktop README and root docs describe the Windows installer and updater behavior and the unsigned Authenticode/SmartScreen caveat.
+
+## Tasks
+
+| ID | Spec | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1, S3 | inline | done | tauri.conf (NSIS currentUser, no downgrades) + updater.rs (Windows installer asset, /P /UPDATE /R, local-build skip) + 4 new unit tests |
+| T2 | S2 | inline | done | release.yml `desktop-windows` job (OpenSSL detection, nsis, SHA256SUMS), merged signed checksums, `dist/windows/*.exe` release asset |
+| T3 | S4 | inline | done | apps/fin-desktop/README, README, ROADMAP, docs/release-signing, docs/reviewer-guide, ADR 0010/local-first OpenSSL notes |
+| T4 | S1, S2, S3, S4 | inline | done | `npm run build:win` produced `Fin_0.2.7_x64-setup.exe` (4,725,030 bytes, sha256 ab136978...a755f8); silent `/S` installed `%LOCALAPPDATA%\Fin\fin-desktop.exe` + `uninstall.exe` + HKCU Uninstall\Fin + Start Menu `Fin.lnk`, `/S` uninstall removed all; `cargo test` 138 lib + 76 bin pass (2 network ignored); `cargo clippy --all-targets -D warnings` clean; workflow YAML parses |
+
+## Log
+
+L1 (user, verbatim): "Termina el proyecto 
+Crea el instalador de la aplicación para Windows (instalador no portable) y verifica que la actualización automática en base a los releases de repo este implementado"
+
+L2: Issue #85 opened. The existing updater only handles Linux AppImage (`APPIMAGE` guard); Windows needs its own installer asset selection and launch flow following Tauri's NSIS `/P /UPDATE /R` convention.
+
+L3: Windows build needs MSVC-compatible OpenSSL headers/libs because `rusqlite bundled-sqlcipher` compiles SQLCipher against OpenSSL (missing `OPENSSL_DIR` error otherwise). Installed scoop `openssl` locally and pass `OPENSSL_LIB_DIR`/`OPENSSL_INCLUDE_DIR`; the release workflow locates the runner's preinstalled OpenSSL under `C:\Program Files\OpenSSL` (checks `lib` and `lib\VC\x64\MD`). Vendored OpenSSL (`bundled-sqlcipher-vendored-openssl`) was rejected because the local Git Perl 5.44 lacks `Locale::Maketext::Simple`. Also fixed Windows-only mock server flakes: accepted sockets inherit nonblocking mode on Windows, so the three test mock servers now set accepted streams back to blocking before reading.
+
+L4: Local verification on Windows (2026-12-24): NSIS build produced `Fin_0.2.7_x64-setup.exe`; silent install created `%LOCALAPPDATA%\Fin\fin-desktop.exe`, `uninstall.exe`, `HKCU\...\Uninstall\Fin` and `Fin.lnk`; silent uninstall removed directory, registry key and shortcut. `cargo test` green (138 lib, 76 bin, 2 ignored network tests); clippy clean; release.yml valid YAML. Next: commit feature on main, bump 0.2.8, tag v0.2.8, verify published Windows asset signature/checksum and auto-update.

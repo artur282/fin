@@ -50,7 +50,13 @@ fn accept(listener: &TcpListener) -> TcpStream {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         match listener.accept() {
-            Ok((stream, _)) => return stream,
+            Ok((stream, _)) => {
+                // Windows accepted sockets inherit the listener's nonblocking mode.
+                stream
+                    .set_nonblocking(false)
+                    .expect("the connection must switch to blocking");
+                return stream;
+            }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                 assert!(Instant::now() < deadline, "the client never connected");
                 thread::sleep(Duration::from_millis(5));

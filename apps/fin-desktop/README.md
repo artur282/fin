@@ -14,6 +14,7 @@ existing build from `apps/fin-web` (Señal design system included there).
     npm install
     npm run dev              # tauri dev: starts Vite in ../fin-web, then the window
     npm run build            # tauri build (bundles)
+    npm run build:win        # tauri build --bundles nsis (Windows installer)
     npm run build:no-bundle  # tauri build --no-bundle (binary only, no system packages)
 
 `beforeDevCommand` / `beforeBuildCommand` delegate to `../fin-web`, so the web
@@ -48,19 +49,39 @@ helper processes (untested here, serve as a local smoke recipe):
       --library-path "$SDK/lib/x86_64-linux-gnu:$SDK/lib" \
       ./src-tauri/target/release/fin-desktop
 
+## Windows installer
+
+The desktop shell ships a standard (non-portable) Windows NSIS installer:
+`npm run build:win` (or `npx tauri build --bundles nsis`) produces
+`src-tauri/target/release/bundle/nsis/Fin_<version>_x64-setup.exe`. It installs
+for the current user without an admin prompt and registers an uninstaller; the
+raw `fin-desktop.exe` in `target/release` is only for local runs. The build
+needs MSVC Build Tools, WebView2 (present on Windows 10/11) and OpenSSL
+development files: point `OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` at the
+folder with `libcrypto.lib`/`libssl.lib` and the headers (for example the
+scoop/Light OpenSSL `lib` and `include` directories). The release workflow
+builds the installer on `windows-latest`, adds it to the signed `SHA256SUMS`
+and uploads it to the GitHub release. The installer is not Authenticode-signed,
+so Windows SmartScreen may warn on first launch.
+
 ## Automatic updates (GitHub releases)
 
-On startup, an AppImage build checks the latest published GitHub release of
+On startup, an installed build checks the latest published GitHub release of
 `artur282/fin` (`FIN_DESKTOP_UPDATE_REPO` can override; `FIN_DESKTOP_UPDATE_URL`
 accepts a full latest-release API URL). It compares the release tag `vX.Y.Z`
-with the running binary's Cargo version, downloads the `.AppImage` asset,
+with the running binary's Cargo version, downloads the platform asset,
 `SHA256SUMS` and `SHA256SUMS.sig`, verifies the Ed25519 signature over the exact
-checksum bytes with an embedded public key, then verifies SHA-256, writes a temp
-file next to the running AppImage, chmods 0755 and renames it over atomically.
-The new version starts on the next launch. Failures leave the current AppImage
-untouched and log to stderr.
+checksum bytes with an embedded public key, then verifies SHA-256. Failures
+leave the installed app untouched and log to stderr.
 
-- Requires running from an AppImage (`APPIMAGE`); dev/binary builds skip.
+- **Linux AppImage:** replaces the running AppImage atomically (temp file next
+  to it, chmod 0755, rename); the new version starts on the next launch.
+  Requires `APPIMAGE`; dev/binary builds skip.
+- **Windows installer:** requires the release asset named `*-setup.exe` (the
+  raw portable `.exe` is never used), downloads it to a temp file, verifies its
+  SHA-256 and launches it with Tauri's update flags `/P /UPDATE /R`, then exits
+  so the per-user installer can replace the installed files and relaunch Fin.
+  Dev/Cargo `target/{debug,release}` builds skip.
 - `FIN_DESKTOP_AUTO_UPDATE=0` disables the check.
 - Updates are signature- and checksum-verified. The release workflow signs
   `SHA256SUMS` with the Ed25519 key from the `DESKTOP_SIGNING_KEY_BASE64` secret
@@ -70,11 +91,13 @@ untouched and log to stderr.
   longer replace a release.
 - The private key lives outside the repository (see `docs/release-signing.md`)
   and must be backed up.
-- The release workflow builds, signs and verifies the AppImage on `v*` tags.
-- The happy download -> verify -> rename path is not exercised end to end in CI.
+- The release workflow builds, signs and verifies the AppImage and the Windows
+  installer on `v*` tags.
+- The happy download -> verify -> install path is not exercised end to end in CI.
 
-A bundled AppImage is produced by `npm run build`; `--no-bundle` is for local
-binary builds.
+A bundled AppImage is produced by `npm run build` on Linux and the NSIS
+installer by `npm run build:win` on Windows; `--no-bundle` is for local binary
+builds.
 
 ## Self-hosted web origin
 
@@ -131,12 +154,14 @@ The sync slice adds:
 - `conflicts`: push conflicts move out of the outbox into a table with the server
   version, payload and reason for the future UI.
 
-Covered by 139 lib tests (`cargo test --lib`).
+Covered by 138 lib tests (`cargo test --lib`).
 
 ## Local database encryption (issue #53)
 
 The native ledger is always opened with SQLCipher (`rusqlite`
-`bundled-sqlcipher` compiled against the system OpenSSL); `fin.db` never starts
+`bundled-sqlcipher`, compiled against the system OpenSSL; on Windows point
+`OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` at OpenSSL's `lib` and `include`);
+`fin.db` never starts
 with the plaintext `SQLite format 3` header, and a new database is keyed before
 any schema or PRAGMA runs. WAL, foreign keys, sync, migrations, the outbox and
 backup export/restore keep reading and writing through the encrypted connection;

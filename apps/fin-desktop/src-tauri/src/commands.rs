@@ -3240,7 +3240,13 @@ mod tests {
                 let deadline = Instant::now() + Duration::from_secs(10);
                 let mut stream = loop {
                     match listener.accept() {
-                        Ok((stream, _)) => break stream,
+                        Ok((stream, _)) => {
+                            // Windows accepted sockets inherit nonblocking mode.
+                            stream
+                                .set_nonblocking(false)
+                                .expect("the connection must switch to blocking");
+                            break stream;
+                        }
                         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                             assert!(Instant::now() < deadline, "the client never connected");
                             thread::sleep(Duration::from_millis(5));

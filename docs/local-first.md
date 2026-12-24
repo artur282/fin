@@ -84,7 +84,7 @@ ledger as plaintext (ADR 0010).
 
 ### Desktop
 
-`fin.db` is opened with `rusqlite` `bundled-sqlcipher` (system OpenSSL), keyed before any
+`fin.db` is opened with `rusqlite` `bundled-sqlcipher` (system OpenSSL; on Windows set `OPENSSL_LIB_DIR`/`OPENSSL_INCLUDE_DIR`), keyed before any
 schema or PRAGMA runs. Key custody order:
 
 1. `FIN_DESKTOP_DB_KEY` — explicit override of 64 hex characters. It wins and does not

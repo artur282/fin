@@ -1,11 +1,12 @@
 //! Automatic update check for the Fin desktop shell.
 //!
 //! The check runs at most once per launch, in a background thread, against the
-//! public GitHub latest-release API. The running AppImage is replaced only when
-//! the release ships an `.AppImage` asset whose SHA-256 matches the
-//! `SHA256SUMS` asset AND the sums carry a valid Ed25519 signature
-//! (`SHA256SUMS.sig`). Every failure is logged to stderr and leaves the
-//! installed AppImage untouched.
+//! public GitHub latest-release API. On Linux the running AppImage is replaced
+//! in place; on Windows the NSIS installer (`*-setup.exe`) is downloaded and
+//! launched with the Tauri update flags. In both cases the asset is accepted
+//! only when its SHA-256 matches the `SHA256SUMS` asset AND the sums carry a
+//! valid Ed25519 signature (`SHA256SUMS.sig`). Every failure is logged to
+//! stderr and leaves the installed app untouched.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -29,6 +30,11 @@ const CHECKSUMS_PUBLIC_KEY: [u8; 32] = [
     0xce, 0xd3, 0x58, 0x5f, 0x0e, 0x47, 0x79, 0x7e, 0xf5, 0xf7, 0x24, 0xe4, 0x65, 0xbb, 0x67, 0x8c,
 ];
 const APPIMAGE_EXTENSION: &str = ".appimage";
+/// Tauri's NSIS bundle names the installer `<Product>_<version>_<arch>-setup.exe`.
+const WINDOWS_INSTALLER_SUFFIX: &str = "-setup.exe";
+/// Tauri's NSIS update flags: passive progress UI, update mode (skips reinstall
+/// prompts) and relaunch after the install finishes.
+const WINDOWS_INSTALLER_ARGS: [&str; 3] = ["/P", "/UPDATE", "/R"];
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// One downloadable file attached to a GitHub release.
@@ -56,6 +62,14 @@ pub(crate) struct Release {
 static STARTED: Once = Once::new();
 static READY_VERSION: Mutex<Option<String>> = Mutex::new(None);
 
+/// How the running installation is replaced.
+enum UpdateTarget {
+    /// Linux AppImage replaced in place on disk.
+    AppImage(PathBuf),
+    /// Windows NSIS installer launched and the app exits so it can install.
+    WindowsInstaller,
+}
+
 /// Starts the update check once and returns immediately.
 ///
 /// The network work happens on a detached thread, so the caller never blocks
@@ -67,8 +81,7 @@ pub fn spawn_background_update_check() {
             return;
         }
 
-        let Some(appimage) = env_value("APPIMAGE").map(PathBuf::from) else {
-            eprintln!("[updater] not running as AppImage; update skipped");
+        let Some(target) = update_target() else {
             return;
         };
 
@@ -79,16 +92,54 @@ pub fn spawn_background_update_check() {
 
         let thread = std::thread::Builder::new()
             .name("fin-desktop-updater".to_string())
-            .spawn(move || {
-                if let Err(error) = check_and_install(&url, &appimage) {
-                    eprintln!("[updater] update check failed: {error}");
-                }
+            .spawn(move || match check_and_install(&url, &target) {
+                Ok(true) => std::process::exit(0),
+                Ok(false) => {}
+                Err(error) => eprintln!("[updater] update check failed: {error}"),
             });
 
         if let Err(error) = thread {
             eprintln!("[updater] cannot start the update thread: {error}");
         }
     });
+}
+
+/// Picks the update target for the running platform, or logs why it is skipped.
+fn update_target() -> Option<UpdateTarget> {
+    if cfg!(windows) {
+        let exe = match std::env::current_exe() {
+            Ok(exe) => exe,
+            Err(error) => {
+                eprintln!(
+                    "[updater] cannot resolve the running executable: {error}; update skipped"
+                );
+                return None;
+            }
+        };
+        if cfg!(debug_assertions) || is_local_build_exe(&exe) {
+            eprintln!("[updater] local build {}; update skipped", exe.display());
+            return None;
+        }
+        Some(UpdateTarget::WindowsInstaller)
+    } else {
+        let Some(appimage) = env_value("APPIMAGE").map(PathBuf::from) else {
+            eprintln!("[updater] not running as AppImage; update skipped");
+            return None;
+        };
+        Some(UpdateTarget::AppImage(appimage))
+    }
+}
+
+/// Reports whether the executable lives inside a Cargo `target/{debug,release}`
+/// build directory, so a development run never installs an update over itself.
+pub(crate) fn is_local_build_exe(path: &Path) -> bool {
+    let parts: Vec<String> = path
+        .components()
+        .map(|part| part.as_os_str().to_string_lossy().to_ascii_lowercase())
+        .collect();
+    parts
+        .windows(2)
+        .any(|pair| pair[0] == "target" && matches!(pair[1].as_str(), "debug" | "release"))
 }
 
 /// Reports whether the opt-out switch allows an update check.
@@ -155,6 +206,26 @@ pub(crate) fn appimage_asset(release: &Release) -> Option<&ReleaseAsset> {
         .assets
         .iter()
         .find(|asset| is_appimage_name(&asset.name))
+}
+
+/// Reports whether an asset name is a Tauri NSIS installer (`*-setup.exe`),
+/// not the raw portable application executable.
+pub(crate) fn is_windows_installer_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower.ends_with(WINDOWS_INSTALLER_SUFFIX) && lower.len() > WINDOWS_INSTALLER_SUFFIX.len()
+}
+
+/// Finds the Windows NSIS installer asset.
+pub(crate) fn windows_installer_asset(release: &Release) -> Option<&ReleaseAsset> {
+    release
+        .assets
+        .iter()
+        .find(|asset| is_windows_installer_name(&asset.name))
+}
+
+/// Arguments passed to the NSIS installer when applying an update.
+pub(crate) fn windows_installer_args() -> &'static [&'static str] {
+    &WINDOWS_INSTALLER_ARGS
 }
 
 /// Finds the SHA256SUMS asset.
@@ -283,26 +354,42 @@ fn build_client() -> Result<Client, String> {
         .map_err(|error| format!("cannot build the HTTP client: {error}"))
 }
 
-fn check_and_install(url: &str, appimage: &Path) -> Result<(), String> {
+/// Checks the latest release and installs it when newer.
+///
+/// Returns `Ok(true)` when the Windows installer was launched and the process
+/// must exit so the installer can replace the app files.
+fn check_and_install(url: &str, target: &UpdateTarget) -> Result<bool, String> {
     let client = build_client()?;
     eprintln!("[updater] checking {url}");
     let body = fetch_text(&client, url)?;
     let release = parse_release(&body)?;
     if !is_newer(CURRENT_VERSION, &release.tag_name) {
         eprintln!("[updater] no release newer than {CURRENT_VERSION}; nothing to do");
-        return Ok(());
+        return Ok(false);
     }
     let version = parse_version(&release.tag_name)?;
     eprintln!(
         "[updater] {version} is newer than {CURRENT_VERSION} ({}); updating",
         release.html_url
     );
-    install_release(&client, &release, appimage)?;
-    if let Ok(mut slot) = READY_VERSION.lock() {
-        *slot = Some(version.to_string());
+    match target {
+        UpdateTarget::AppImage(appimage) => {
+            install_release(&client, &release, appimage)?;
+            if let Ok(mut slot) = READY_VERSION.lock() {
+                *slot = Some(version.to_string());
+            }
+            eprintln!("[updater] {version} installed; restart Fin to use it");
+            Ok(false)
+        }
+        UpdateTarget::WindowsInstaller => {
+            let installer = install_release_windows(&client, &release, &version)?;
+            eprintln!(
+                "[updater] {version} installer launched from {}; exiting to install",
+                installer.display()
+            );
+            Ok(true)
+        }
     }
-    eprintln!("[updater] {version} installed; restart Fin to use it");
-    Ok(())
 }
 
 fn fetch_text(client: &Client, url: &str) -> Result<String, String> {
@@ -330,15 +417,13 @@ fn describe_request_error(url: &str, error: &reqwest::Error) -> String {
     message
 }
 
-fn install_release(client: &Client, release: &Release, appimage: &Path) -> Result<(), String> {
-    let file_name = appimage
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| format!("cannot read the file name of {}", appimage.display()))?
-        .to_string();
-
-    let asset = appimage_asset(release)
-        .ok_or_else(|| format!("release {} has no .AppImage asset", release.tag_name))?;
+/// Downloads and verifies the signed `SHA256SUMS` asset and returns the expected
+/// SHA-256 for `file_name`.
+fn verified_checksum(
+    client: &Client,
+    release: &Release,
+    file_name: &str,
+) -> Result<String, String> {
     let checksums = checksums_asset(release).ok_or_else(|| {
         format!(
             "release {} has no {CHECKSUMS_ASSET_NAME} asset",
@@ -355,8 +440,20 @@ fn install_release(client: &Client, release: &Release, appimage: &Path) -> Resul
     let sums = fetch_text(client, &checksums.browser_download_url)?;
     let signature = fetch_text(client, &signature.browser_download_url)?;
     verify_sums_signature(&sums, &signature)?;
-    let expected = parse_sha256sums(&sums, &file_name)
-        .ok_or_else(|| format!("{CHECKSUMS_ASSET_NAME} has no checksum for {file_name}"))?;
+    parse_sha256sums(&sums, file_name)
+        .ok_or_else(|| format!("{CHECKSUMS_ASSET_NAME} has no checksum for {file_name}"))
+}
+
+fn install_release(client: &Client, release: &Release, appimage: &Path) -> Result<(), String> {
+    let file_name = appimage
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or_else(|| format!("cannot read the file name of {}", appimage.display()))?
+        .to_string();
+
+    let asset = appimage_asset(release)
+        .ok_or_else(|| format!("release {} has no .AppImage asset", release.tag_name))?;
+    let expected = verified_checksum(client, release, &file_name)?;
 
     let directory = appimage
         .parent()
@@ -386,6 +483,54 @@ fn install_release(client: &Client, release: &Release, appimage: &Path) -> Resul
     }
 
     installed
+}
+
+/// Downloads, verifies and launches the Windows NSIS installer.
+///
+/// The verified installer is kept in the temp directory because it is still
+/// running after this process exits to let it replace the installed files.
+fn install_release_windows(
+    client: &Client,
+    release: &Release,
+    version: &Version,
+) -> Result<PathBuf, String> {
+    let asset = windows_installer_asset(release).ok_or_else(|| {
+        format!(
+            "release {} has no {WINDOWS_INSTALLER_SUFFIX} asset",
+            release.tag_name
+        )
+    })?;
+    let expected = verified_checksum(client, release, &asset.name)?;
+    let destination = std::env::temp_dir().join(format!(
+        "fin-desktop-{version}-{}-setup.exe",
+        std::process::id()
+    ));
+
+    eprintln!("[updater] downloading {}", asset.name);
+    let prepared = (|| -> Result<(), String> {
+        download_to(client, &asset.browser_download_url, &destination)?;
+        verify_sha256_file(&destination, &expected)
+    })();
+
+    if let Err(error) = prepared {
+        let _ = fs::remove_file(&destination);
+        return Err(error);
+    }
+
+    if let Err(error) = launch_windows_installer(&destination) {
+        let _ = fs::remove_file(&destination);
+        return Err(error);
+    }
+
+    Ok(destination)
+}
+
+fn launch_windows_installer(installer: &Path) -> Result<(), String> {
+    std::process::Command::new(installer)
+        .args(windows_installer_args())
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| format!("cannot start {}: {error}", installer.display()))
 }
 
 fn download_to(client: &Client, url: &str, destination: &Path) -> Result<(), String> {
@@ -597,6 +742,61 @@ mod tests {
     }
 
     #[test]
+    fn windows_installer_names_require_the_setup_suffix() {
+        assert!(is_windows_installer_name("Fin_0.2.8_x64-setup.exe"));
+        assert!(is_windows_installer_name("Fin_0.2.8_arm64-setup.exe"));
+        assert!(is_windows_installer_name("FIN_0.2.8_X64-SETUP.EXE"));
+        assert!(!is_windows_installer_name("Fin.exe"));
+        assert!(!is_windows_installer_name("Fin_0.2.8_x64.exe"));
+        assert!(!is_windows_installer_name("Fin_0.2.8_x64.msi"));
+        assert!(!is_windows_installer_name("Fin_0.2.8_x64-setup.exe.sig"));
+        assert!(!is_windows_installer_name("-setup.exe"));
+    }
+
+    #[test]
+    fn windows_installer_asset_skips_the_portable_executable() {
+        let body = r#"{
+            "tag_name": "v0.2.8",
+            "assets": [
+                {"name": "Fin.exe", "browser_download_url": "https://example.test/Fin.exe"},
+                {"name": "Fin_0.2.8_x64.msi", "browser_download_url": "https://example.test/Fin_0.2.8_x64.msi"},
+                {"name": "Fin_0.2.8_x64-setup.exe", "browser_download_url": "https://example.test/Fin_0.2.8_x64-setup.exe"}
+            ]
+        }"#;
+        let release = parse_release(body).expect("fixture must parse");
+        let installer = windows_installer_asset(&release).expect("setup exe must be selected");
+        assert_eq!(installer.name, "Fin_0.2.8_x64-setup.exe");
+        assert_eq!(
+            installer.browser_download_url,
+            "https://example.test/Fin_0.2.8_x64-setup.exe"
+        );
+
+        let portable_only = r#"{"tag_name": "v0.2.8", "assets": [{"name": "Fin.exe"}]}"#;
+        let release = parse_release(portable_only).expect("fixture must parse");
+        assert!(windows_installer_asset(&release).is_none());
+    }
+
+    #[test]
+    fn windows_updates_launch_the_installer_with_tauri_update_flags() {
+        assert_eq!(windows_installer_args(), ["/P", "/UPDATE", "/R"]);
+    }
+
+    #[test]
+    fn local_cargo_builds_are_not_treated_as_installed_apps() {
+        assert!(is_local_build_exe(Path::new(
+            r"C:\repo\apps\fin-desktop\src-tauri\target\release\fin-desktop.exe"
+        )));
+        assert!(is_local_build_exe(Path::new(
+            "/repo/apps/fin-desktop/src-tauri/target/debug/fin-desktop"
+        )));
+        assert!(!is_local_build_exe(Path::new(
+            r"C:\Users\me\AppData\Local\Fin\Fin.exe"
+        )));
+        assert!(!is_local_build_exe(Path::new("/usr/bin/fin-desktop")));
+        assert!(!is_local_build_exe(Path::new("/repo/target/fin-desktop")));
+    }
+
+    #[test]
     fn checksum_verification_accepts_the_matching_file_and_rejects_mismatch() {
         static COUNTER: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!(
@@ -648,6 +848,31 @@ mod tests {
         })();
         let _ = fs::remove_file(&path);
         checked.expect("the published AppImage must match its checksum");
+    }
+
+    #[test]
+    #[ignore = "network: downloads the published Windows installer asset"]
+    fn the_published_release_passes_windows_installer_verification() {
+        let client = build_client().expect("the HTTP client must build");
+        let url = resolve_release_url(None, None);
+        let body = fetch_text(&client, &url).expect("the latest release must be readable");
+        let release = parse_release(&body).expect("the release must parse");
+        let installer =
+            windows_installer_asset(&release).expect("the release must ship a Windows installer");
+        let expected = verified_checksum(&client, &release, &installer.name)
+            .expect("the Windows installer must be listed in the signed SHA256SUMS");
+
+        let path = std::env::temp_dir().join(format!(
+            "fin-updater-windows-e2e-{}-{}",
+            std::process::id(),
+            installer.name
+        ));
+        let checked = (|| {
+            download_to(&client, &installer.browser_download_url, &path)?;
+            verify_sha256_file(&path, &expected)
+        })();
+        let _ = fs::remove_file(&path);
+        checked.expect("the published Windows installer must match its signed checksum");
     }
 
     #[test]
