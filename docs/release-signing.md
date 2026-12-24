@@ -3,9 +3,12 @@
 Fin releases carry two signatures:
 
 - **Desktop**: the release workflow signs `SHA256SUMS` with an Ed25519 key and
-  publishes `SHA256SUMS.sig` (hex). The updater embeds the public key
+  publishes `SHA256SUMS.sig` (hex). The merged checksum file covers the Linux
+  AppImage, the Windows NSIS installer (`Fin_<version>_x64-setup.exe`), the
+  Android APK and the py-core artifacts. The updater embeds the public key
   (`apps/fin-desktop/src-tauri/src/updater.rs`) and refuses any release whose
-  signature does not verify the exact checksum bytes.
+  signature does not verify the exact checksum bytes. The Windows installer is
+  not Authenticode-signed.
 - **Android**: the release workflow builds `:app:assembleRelease` signed with a
   stable PKCS12 keystore and verifies it with `apksigner` before publishing. An
   over-install only works while every APK uses that key.
@@ -59,7 +62,9 @@ Update all shipped versions together:
 
 1. `packages/py-core/pyproject.toml`
 2. `apps/fin-desktop/src-tauri/Cargo.toml` (the updater compares it with the tag)
-3. `apps/fin-android/app/build.gradle.kts` (`versionCode` and `versionName`)
+3. `apps/fin-desktop/src-tauri/tauri.conf.json`
+4. `apps/fin-web/package.json` and `apps/fin-desktop/package.json` (plus their lockfiles' root version)
+5. `apps/fin-android/app/build.gradle.kts` (`versionCode` and `versionName`)
 
 Then commit `chore(release): bump ... to X.Y.Z`, tag `vX.Y.Z` on a green commit
 and push the tag. Never reuse a tag.
