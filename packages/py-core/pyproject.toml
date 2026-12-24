@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "py-core"
-version = "0.2.8"
+version = "0.2.9"
 description = "Shared platform core for the Portfolio 2027 apps: configuration, AI provider registry, MCP and CLI kit."
 readme = "README.md"
 requires-python = ">=3.12"
