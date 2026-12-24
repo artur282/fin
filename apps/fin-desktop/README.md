@@ -56,13 +56,13 @@ The desktop shell ships a standard (non-portable) Windows NSIS installer:
 `src-tauri/target/release/bundle/nsis/Fin_<version>_x64-setup.exe`. It installs
 for the current user without an admin prompt and registers an uninstaller; the
 raw `fin-desktop.exe` in `target/release` is only for local runs. The build
-needs MSVC Build Tools, WebView2 (present on Windows 10/11) and OpenSSL
-development files: point `OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` at the
-folder with `libcrypto.lib`/`libssl.lib` and the headers (for example the
-scoop/Light OpenSSL `lib` and `include` directories). The release workflow
-builds the installer on `windows-latest`, adds it to the signed `SHA256SUMS`
-and uploads it to the GitHub release. The installer is not Authenticode-signed,
-so Windows SmartScreen may warn on first launch.
+needs MSVC Build Tools, WebView2 (present on Windows 10/11) and Strawberry Perl
+(or any full Perl with `Locale::Maketext::Simple`; set `OPENSSL_SRC_PERL` to
+its executable if `perl` is not it) because SQLCipher statically links a
+vendored OpenSSL, so the installed app needs no OpenSSL runtime DLLs. The
+release workflow builds the installer on `windows-latest`, adds it to the
+signed `SHA256SUMS` and uploads it to the GitHub release. The installer is not
+Authenticode-signed, so Windows SmartScreen may warn on first launch.
 
 ## Automatic updates (GitHub releases)
 
@@ -159,9 +159,8 @@ Covered by 138 lib tests (`cargo test --lib`).
 ## Local database encryption (issue #53)
 
 The native ledger is always opened with SQLCipher (`rusqlite`
-`bundled-sqlcipher`, compiled against the system OpenSSL; on Windows point
-`OPENSSL_LIB_DIR` and `OPENSSL_INCLUDE_DIR` at OpenSSL's `lib` and `include`);
-`fin.db` never starts
+`bundled-sqlcipher`, compiled against the system OpenSSL on Unix and a
+statically linked vendored OpenSSL on Windows); `fin.db` never starts
 with the plaintext `SQLite format 3` header, and a new database is keyed before
 any schema or PRAGMA runs. WAL, foreign keys, sync, migrations, the outbox and
 backup export/restore keep reading and writing through the encrypted connection;

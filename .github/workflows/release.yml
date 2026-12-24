@@ -97,19 +97,12 @@ jobs:
       - name: Build NSIS installer
         shell: pwsh
         run: |
-          $found = $null
-          foreach ($root in @("C:\Program Files\OpenSSL", "C:\Program Files\OpenSSL-Win64")) {
-            foreach ($lib in @((Join-Path $root "lib"), (Join-Path $root "lib\VC\x64\MD"))) {
-              if ((Test-Path (Join-Path $lib "libcrypto.lib")) -and (Test-Path (Join-Path $root "include\openssl\opensslv.h"))) {
-                $found = @{ Root = $root; Lib = $lib }
-                break
-              }
-            }
-            if ($found) { break }
-          }
-          if (-not $found) { throw "OpenSSL development files (libcrypto.lib and headers) were not found" }
-          $env:OPENSSL_LIB_DIR = $found.Lib
-          $env:OPENSSL_INCLUDE_DIR = (Join-Path $found.Root "include")
+          $perl = @("C:\Strawberry\perl\bin\perl.exe", "C:\Program Files\StrawberryPerl\perl\bin\perl.exe") |
+            Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $perl) { throw "Strawberry Perl is required to build vendored OpenSSL" }
+          & $perl -MLocale::Maketext::Simple -e "1"
+          if ($LASTEXITCODE -ne 0) { throw "Strawberry Perl is missing Locale::Maketext::Simple" }
+          $env:OPENSSL_SRC_PERL = $perl
           npx tauri build --bundles nsis
       - name: Checksums
         shell: bash

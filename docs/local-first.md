@@ -84,7 +84,7 @@ ledger as plaintext (ADR 0010).
 
 ### Desktop
 
-`fin.db` is opened with `rusqlite` `bundled-sqlcipher` (system OpenSSL; on Windows set `OPENSSL_LIB_DIR`/`OPENSSL_INCLUDE_DIR`), keyed before any
+`fin.db` is opened with `rusqlite` `bundled-sqlcipher` (system OpenSSL on Unix, statically linked vendored OpenSSL on Windows), keyed before any
 schema or PRAGMA runs. Key custody order:
 
 1. `FIN_DESKTOP_DB_KEY` — explicit override of 64 hex characters. It wins and does not
@@ -145,7 +145,7 @@ by hand does need its key file (or the matching keyring entry/`FIN_DESKTOP_DB_KE
   data directory. `FIN_DESKTOP_DB_KEY` is visible in the process environment while set.
 - Android has no user passphrase or biometric gate; anyone with an unlocked device and
   the app's Keystore access can read the ledger.
-- SQLCipher adds native dependencies (`bundled-sqlcipher` with system OpenSSL on desktop,
+- SQLCipher adds native dependencies (`bundled-sqlcipher` with system OpenSSL on Unix desktop and vendored static OpenSSL on Windows,
   `libsqlcipher.so` in the APK, increasing APK size).
 - The Android instrumented plaintext-to-encrypted migration test compiles but has not run
   on a device or emulator; physical-device verification remains pending (issue #16).

@@ -1,6 +1,6 @@
 [package]
 name = "fin-desktop"
-version = "0.2.8"
+version = "0.2.9"
 description = "Fin desktop shell: a Tauri 2 window around the fin-web build"
 edition = "2021"
 rust-version = "1.89.0"
@@ -25,8 +25,16 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 ring = "0.17"
 base64 = "0.22"
 keyring = "4"
-rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher"] }
 uuid = { version = "1", features = ["v7"] }
+
+# SQLCipher uses the system OpenSSL on Unix (CI and the AppImage build provide
+# it); Windows has no system OpenSSL, so the Windows build statically links a
+# vendored OpenSSL and the installer needs no runtime DLLs.
+[target.'cfg(not(windows))'.dependencies]
+rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher"] }
+
+[target.'cfg(windows)'.dependencies]
+rusqlite = { version = "0.44", default-features = false, features = ["bundled-sqlcipher-vendored-openssl"] }
 
 # No tray-icon / appindicator / rsvg features: this shell has no tray and
 # the Flatpak GNOME SDK sysroot used for WebKitGTK does not ship libappindicator.
