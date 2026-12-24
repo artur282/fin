@@ -783,17 +783,36 @@ mod tests {
 
     #[test]
     fn local_cargo_builds_are_not_treated_as_installed_apps() {
-        assert!(is_local_build_exe(Path::new(
-            r"C:\repo\apps\fin-desktop\src-tauri\target\release\fin-desktop.exe"
-        )));
-        assert!(is_local_build_exe(Path::new(
-            "/repo/apps/fin-desktop/src-tauri/target/debug/fin-desktop"
-        )));
-        assert!(!is_local_build_exe(Path::new(
-            r"C:\Users\me\AppData\Local\Fin\Fin.exe"
-        )));
-        assert!(!is_local_build_exe(Path::new("/usr/bin/fin-desktop")));
-        assert!(!is_local_build_exe(Path::new("/repo/target/fin-desktop")));
+        let release = Path::new("repo")
+            .join("apps")
+            .join("fin-desktop")
+            .join("src-tauri")
+            .join("target")
+            .join("release")
+            .join("fin-desktop.exe");
+        let debug = Path::new("repo")
+            .join("apps")
+            .join("fin-desktop")
+            .join("src-tauri")
+            .join("target")
+            .join("debug")
+            .join("fin-desktop");
+        assert!(is_local_build_exe(&release));
+        assert!(is_local_build_exe(&debug));
+        assert!(!is_local_build_exe(
+            &Path::new("Users")
+                .join("me")
+                .join("AppData")
+                .join("Local")
+                .join("Fin")
+                .join("Fin.exe")
+        ));
+        assert!(!is_local_build_exe(
+            &Path::new("usr").join("bin").join("fin-desktop")
+        ));
+        assert!(!is_local_build_exe(
+            &Path::new("repo").join("target").join("fin-desktop")
+        ));
     }
 
     #[test]
