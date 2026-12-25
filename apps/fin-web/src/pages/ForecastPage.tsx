@@ -10,6 +10,7 @@ import {
   TextField,
 } from "../components/ui";
 import { describeError } from "../lib/api";
+import { t } from "../lib/i18n";
 import { useAuth } from "../lib/auth";
 import { formatDate } from "../lib/format";
 import { describeAppliedRate } from "../lib/fx";
@@ -170,8 +171,8 @@ export function ForecastPage() {
               added to the expected totals.
             </p>
             <div className="mt-2 space-y-1 text-xs text-slate-500">
-              <p>Converted transactions: {forecast.converted_transactions}</p>
-              <p>Excluded transactions: {forecast.excluded_transactions}</p>
+              <p>{t(`Converted transactions: ${forecast.converted_transactions}`)}</p>
+              <p>{t(`Excluded transactions: ${forecast.excluded_transactions}`)}</p>
             </div>
             {forecast.applied_rates.length > 0 ? (
               <div className="mt-2 border-t-2 border-[#111] pt-2">

@@ -15,6 +15,7 @@ import {
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { t } from "../lib/i18n";
 import {
   DEFAULT_TRANSACTION_PAGE_SIZE,
   TRANSACTION_PAGE_SIZES,
@@ -578,8 +579,9 @@ export function TransactionsPage() {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs text-slate-500">
-              Showing {transactions.length} loaded transaction
-              {transactions.length === 1 ? "" : "s"}.
+              {t(
+                `Showing ${transactions.length} loaded transaction${transactions.length === 1 ? "" : "s"}.`,
+              )}
             </p>
             {listQuery.hasNextPage ? (
               <Button

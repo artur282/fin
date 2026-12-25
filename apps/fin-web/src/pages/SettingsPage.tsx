@@ -465,7 +465,7 @@ function ServerPreferencesCard() {
   return (
     <Card
       title="Preferences"
-      description="Language is used for AI answers; default currency is used for reports and new accounts. It is never fixed: each account or expense can use another currency."
+      description="Language is used for the whole interface and AI answers; default currency is used for reports and new accounts. It is never fixed: each account or expense can use another currency."
       actions={
         <Link to="/onboarding" className={SETUP_TOUR_LINK_CLASS}>
           Run setup tour
@@ -478,7 +478,7 @@ function ServerPreferencesCard() {
             label="Preferred language"
             value={language}
             onChange={(event) => setLanguage(normalizeLanguage(event.target.value))}
-            hint="Other Fin screens are still in English for now."
+            hint="Used for the whole interface and AI answers."
           >
             {LANGUAGES.map((option) => (
               <option key={option.value} value={option.value}>
@@ -595,7 +595,7 @@ function LocalSettings() {
               >
                 <SelectField
                   label="Preferred language"
-                  hint="Used for AI answers. Other Fin screens are still in English for now."
+                  hint="Used for the whole interface and AI answers."
                   value={language}
                   onChange={(event) =>
                     setLanguage(normalizeLanguage(event.target.value))

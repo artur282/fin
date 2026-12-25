@@ -249,7 +249,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
     welcome: {
       languageLabel: "Language",
       languageHint:
-        "Used for AI answers and this tour. Other Fin screens are still in English for now.",
+        "Used for AI answers and the whole interface. You can change it later in Settings.",
       getStarted: "Get started",
     },
     currency: {
@@ -367,7 +367,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
     welcome: {
       languageLabel: "Idioma",
       languageHint:
-        "Se usa para las respuestas de la IA y este recorrido. El resto de las pantallas de Fin sigue en inglés por ahora.",
+        "Se usa para las respuestas de la IA y toda la interfaz. Podés cambiarlo después en Ajustes.",
       getStarted: "Empezar",
     },
     currency: {

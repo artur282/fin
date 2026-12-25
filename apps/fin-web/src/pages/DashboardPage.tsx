@@ -12,6 +12,7 @@ import {
 } from "../components/ui";
 import { describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { t } from "../lib/i18n";
 import { accountBalances } from "../lib/balances";
 import {
   MAX_TRANSACTION_PAGES,
@@ -103,9 +104,9 @@ export function DashboardPage() {
               role="note"
               className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
             >
-              Showing the first {MAX_TRANSACTION_PAGES * TRANSACTION_PAGE_LIMIT} transactions
-              (pagination cap). Balances and cashflow may be incomplete; the Transactions page
-              exposes the full list with filters.
+              {t(
+                `Showing the first ${MAX_TRANSACTION_PAGES * TRANSACTION_PAGE_LIMIT} transactions (pagination cap). Balances and cashflow may be incomplete; the Transactions page exposes the full list with filters.`,
+              )}
             </p>
           ) : null}
 
@@ -114,10 +115,9 @@ export function DashboardPage() {
               role="note"
               className="border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#5f5f5f]"
             >
-              {otherCurrencyCount} transaction{otherCurrencyCount === 1 ? "" : "s"} in other
-              currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow; this
-              dashboard shows base-currency ({currency}) totals only. Reports and budgets
-              convert them with the FX rates from Settings.
+              {t(
+                `${otherCurrencyCount} transaction${otherCurrencyCount === 1 ? "" : "s"} in other currencies ${otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow; this dashboard shows base-currency (${currency}) totals only. Reports and budgets convert them with the FX rates from Settings.`,
+              )}
             </p>
           ) : null}
 
@@ -126,8 +126,8 @@ export function DashboardPage() {
               title="Net cashflow"
               description={
                 buckets.length > 0
-                  ? `Last 6 months (${monthRangeLabel(buckets)})`
-                  : "Last 6 months"
+                  ? t(`Last 6 months (${monthRangeLabel(buckets)})`)
+                  : t("Last 6 months")
               }
             >
               {cashflowCount === 0 ? (
@@ -150,7 +150,9 @@ export function DashboardPage() {
                     {formatMinor(netMinor, currency)}
                   </p>
                   <p className="mt-1 text-sm text-slate-600">
-                    From {cashflowCount} transaction{cashflowCount === 1 ? "" : "s"} in {currency}.
+                    {t(
+                      `From ${cashflowCount} transaction${cashflowCount === 1 ? "" : "s"} in ${currency}.`,
+                    )}
                   </p>
                 </>
               )}
@@ -158,7 +160,7 @@ export function DashboardPage() {
 
             <Card
               title="Monthly net cashflow"
-              description={`Last 6 months in ${currency}`}
+              description={t(`Last 6 months in ${currency}`)}
               className="lg:col-span-2"
             >
               <Suspense fallback={<Spinner label="Loading chart" />}>

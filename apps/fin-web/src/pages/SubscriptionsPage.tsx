@@ -11,6 +11,7 @@ import {
 } from "../components/ui";
 import { api, describeError } from "../lib/api";
 import { formatDate } from "../lib/format";
+import { t } from "../lib/i18n";
 import { formatMinor } from "../lib/money";
 import { queryKeys, useSubscriptions } from "../lib/queries";
 import { annualEquivalentMinor, monthlyEquivalentMinor } from "../lib/subscriptions";
@@ -124,8 +125,9 @@ export function SubscriptionsPage() {
           role="status"
           className="mb-4 border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]"
         >
-          Detected {detectMutation.data.detected} new, updated{" "}
-          {detectMutation.data.updated}, skipped {detectMutation.data.skipped}.
+          {t(
+            `Detected ${detectMutation.data.detected} new, updated ${detectMutation.data.updated}, skipped ${detectMutation.data.skipped}.`,
+          )}
         </p>
       ) : null}
 

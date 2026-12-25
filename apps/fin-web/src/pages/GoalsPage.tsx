@@ -14,6 +14,7 @@ import {
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { t } from "../lib/i18n";
 import { formatDate } from "../lib/format";
 import { DEFAULT_CURRENCY, formatMinor, parseAmountToMinor } from "../lib/money";
 import { monthsUntil, progressPercent, requiredMonthlyMinor } from "../lib/progress";
@@ -31,28 +32,32 @@ function todayIso(): string {
 
 function requirementText(goal: Goal): string {
   if (goal.progress_minor >= goal.target_minor) {
-    return "Completed.";
+    return t("Completed.");
   }
   const monthsLeft = typeof goal.months_left === "number" ? goal.months_left : null;
   const required =
     typeof goal.required_monthly_minor === "number" ? goal.required_monthly_minor : null;
   if (monthsLeft !== null) {
     if (monthsLeft <= 0) {
-      return "Target date passed.";
+      return t("Target date passed.");
     }
     if (required !== null) {
-      return `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
+      return t(
+        `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`,
+      );
     }
   }
   if (monthsUntil(goal.target_date) === 0) {
-    return "Target date passed.";
+    return t("Target date passed.");
   }
   const fallback = requiredMonthlyMinor(
     goal.progress_minor,
     goal.target_minor,
     goal.target_date,
   );
-  return `Save ${formatMinor(fallback, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
+  return t(
+    `Save ${formatMinor(fallback, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`,
+  );
 }
 
 
@@ -366,21 +371,23 @@ export function GoalsPage() {
                       </p>
                     ) : null}
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Target date {formatDate(goal.target_date)} ·{" "}
-                      {linkedAccount ? `Linked to ${linkedAccount}` : "No linked account"}
+                      {t(
+                        `Target date ${formatDate(goal.target_date)} · ${linkedAccount ? `Linked to ${linkedAccount}` : "No linked account"}`,
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-700">{requirementText(goal)}</p>
                     {typeof goal.required_monthly_minor === "number" && goal.required_monthly_minor > 0 ? (
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Priority {goal.priority ?? 100} · Required{" "}
-                        {formatMinor(goal.required_monthly_minor, goal.currency)}/month ·{" "}
-                        {goal.months_left ?? 0}{" "}
-                        {(goal.months_left ?? 0) === 1 ? "month" : "months"} left
+                        {t(
+                          `Priority ${goal.priority ?? 100} · Required ${formatMinor(goal.required_monthly_minor, goal.currency)}/month · ${goal.months_left ?? 0} ${(goal.months_left ?? 0) === 1 ? "month" : "months"} left`,
+                        )}
                       </p>
                     ) : null}
                     {typeof goal.buffer_minor === "number" && goal.buffer_minor > 0 ? (
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Buffer over target: {formatMinor(goal.buffer_minor, goal.currency)}
+                        {t(
+                          `Buffer over target: ${formatMinor(goal.buffer_minor, goal.currency)}`,
+                        )}
                       </p>
                     ) : null}
                     <GoalMilestones goal={goal} />

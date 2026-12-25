@@ -15,6 +15,7 @@ import {
 import { api, describeError } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { describeAppliedRate } from "../lib/fx";
+import { t } from "../lib/i18n";
 import { DEFAULT_CURRENCY, formatMinor, isValidCurrencyCode, normalizeCurrency } from "../lib/money";
 import { useAnomalies, useMonthlyReport } from "../lib/queries";
 import { currentMonthIso, monthLabel } from "../lib/reports";
@@ -441,8 +442,8 @@ export function ReportsPage() {
           <Card title="Currency note">
             <p className="text-sm text-slate-700">{report.note}</p>
             <div className="mt-2 space-y-1 text-xs text-slate-600">
-              <p>Converted transactions: {report.converted_transactions}</p>
-              <p>Excluded transactions: {report.excluded_transactions}</p>
+              <p>{t(`Converted transactions: ${report.converted_transactions}`)}</p>
+              <p>{t(`Excluded transactions: ${report.excluded_transactions}`)}</p>
             </div>
             {report.applied_rates.length > 0 ? (
               <div className="mt-3 border-t-2 border-[#111] pt-2">
