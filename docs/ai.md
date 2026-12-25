@@ -60,7 +60,9 @@ forecast months, active subscriptions, aggregates, the user's
 `preferred_language` (`en` or `es`, set during onboarding or in Settings) and
 the last 20 transactions with `amount_formatted` major-unit strings (for
 example `-15,400.00 VES`). The system prompt tells the model to answer in that
-preferred language when present, otherwise in the question's language. The
+preferred language when present, otherwise in the question's language. The same
+preference localizes the web, desktop and Android interface in Spanish when set
+to `es` (#93); English is the default. The
 model must cite `transaction_ids` and/or `aggregate_ids`; the API validates them
 and returns `insufficient_data` when the answer has no valid citation and no
 proposed action.

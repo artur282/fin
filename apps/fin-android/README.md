@@ -22,7 +22,10 @@ offline ledger; see [Limits](#limits). First run shows an onboarding tour for
 language, default currency, AI provider/API key (server only) and first account;
 Settings edits the same preferences and can replay the tour. The default
 currency is only a default: Moves lets each expense pick a currency among the
-accounts that hold it.
+accounts that hold it. Preferred language `es` localizes the Compose interface
+(buttons, titles, dialogs, fields, hints, errors and onboarding) through a
+central English→Spanish dictionary and pattern renderer; English remains the
+default.
 
 ## Requirements
 
