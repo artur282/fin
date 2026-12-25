@@ -150,6 +150,11 @@ class AuthResponse(BaseModel):
     tokens: TokenPair
 
 
+class RegistrationStatusOut(BaseModel):
+    registration_open: bool
+    single_user: bool
+
+
 # --- accounts -------------------------------------------------------------
 
 

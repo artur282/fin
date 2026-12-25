@@ -360,3 +360,34 @@ async def test_logout_clears_the_refresh_cookie(client: httpx.AsyncClient) -> No
     client.cookies.set("fin_refresh", login["tokens"]["refresh_token"], path="/v1/auth")
     rejected = await client.post("/v1/auth/refresh", json={})
     assert rejected.status_code == 401
+
+
+async def test_registration_status_tracks_single_user_bootstrap(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    app = make_app(single_user=True)
+    async with _client(app) as client:
+        before = await client.get("/v1/auth/registration-status")
+        assert before.status_code == 200, before.text
+        assert before.json() == {"registration_open": True, "single_user": True}
+        assert before.headers.get("cache-control") == "no-store"
+
+        await register(client, email="owner@example.com")
+
+        after = await client.get("/v1/auth/registration-status")
+        assert after.status_code == 200, after.text
+        assert after.json() == {"registration_open": False, "single_user": True}
+
+
+async def test_registration_status_stays_open_in_multi_user_mode(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    app = make_app(single_user=False)
+    async with _client(app) as client:
+        await register(client, email="one@example.com")
+        both = await client.get("/v1/auth/registration-status")
+        assert both.status_code == 200, both.text
+        assert both.json() == {"registration_open": True, "single_user": False}
+        await register(client, email="two@example.com")
+        still_open = await client.get("/v1/auth/registration-status")
+        assert still_open.json() == {"registration_open": True, "single_user": False}

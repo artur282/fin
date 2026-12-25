@@ -68,6 +68,7 @@ import type {
   PlanningSettings,
   Projection,
   RegisterResult,
+  RegistrationStatus,
   Reminder,
   ResendVerificationEmailInput,
   ResetPasswordInput,
@@ -382,6 +383,12 @@ export const api = {
     });
     setAccessToken(result.tokens.access_token);
     return result;
+  },
+
+  registrationStatus(): Promise<RegistrationStatus> {
+    return request<RegistrationStatus>("/v1/auth/registration-status", {
+      retryAuth: false,
+    });
   },
 
   async register(input: {

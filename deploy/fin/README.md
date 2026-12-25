@@ -97,7 +97,10 @@ Run these steps from the `deploy/fin` directory of a clean checkout.
    ```
 
    Registering a second user returns `403 registration is closed` until
-   `FIN_SINGLE_USER=0` is set explicitly.
+   `FIN_SINGLE_USER=0` is set explicitly. `GET /v1/auth/registration-status`
+   reports `registration_open`; the web uses it to hide the registration link
+   on `/login` and show an "already set up" screen on `/register` once the
+   owner account exists.
 
 ## Upgrade
 

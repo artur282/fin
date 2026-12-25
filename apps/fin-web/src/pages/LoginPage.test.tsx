@@ -13,12 +13,29 @@ vi.mock("../lib/auth", () => ({
 
 import { LoginPage } from "./LoginPage";
 
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function stubRegistrationStatus(open: boolean) {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      jsonResponse({ registration_open: open, single_user: true }),
+    ),
+  );
+}
+
 describe("LoginPage", () => {
   afterEach(() => {
     cleanup();
   });
 
-  it("renders labelled fields and an explicit submit button", () => {
+  it("renders labelled fields and the owner-account link while registration is open", async () => {
+    stubRegistrationStatus(true);
     render(
       <MemoryRouter>
         <LoginPage />
@@ -34,10 +51,33 @@ describe("LoginPage", () => {
     expect(password.hasAttribute("required")).toBe(true);
 
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Register" })).toBeTruthy();
+    expect(
+      (await screen.findByRole("link", { name: "Create owner account" })).getAttribute(
+        "href",
+      ),
+    ).toBe("/register");
+  });
+
+  it("hides the registration link once the personal instance has its owner", async () => {
+    stubRegistrationStatus(false);
+    render(
+      <MemoryRouter>
+        <LoginPage />
+      </MemoryRouter>,
+    );
+
+    expect(
+      await screen.findByText(
+        /registration is closed because the owner account already exists/,
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("link", { name: "Create owner account" }),
+    ).toBeNull();
   });
 
   it("links to password recovery and shows a session notice", () => {
+    stubRegistrationStatus(false);
     render(
       <MemoryRouter
         initialEntries={[

@@ -22,6 +22,11 @@ export interface AuthResponse {
   tokens: TokenPair;
 }
 
+export interface RegistrationStatus {
+  registration_open: boolean;
+  single_user: boolean;
+}
+
 export interface RegisterResult {
   user: User;
   authenticated: boolean;

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 
 import { api, describeError, type ErrorInfo } from "../lib/api";
@@ -13,6 +13,22 @@ export function LoginPage() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<ErrorInfo | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [registrationOpen, setRegistrationOpen] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .registrationStatus()
+      .then((status) => {
+        if (active) setRegistrationOpen(status.registration_open);
+      })
+      .catch(() => {
+        if (active) setRegistrationOpen(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const state = location.state as { from?: string; notice?: string } | null;
   const from = state?.from ?? "/";
@@ -123,18 +139,22 @@ export function LoginPage() {
             </form>
           </div>
 
-          <p className="mt-4 text-center text-[11px] text-[#5f5f5f]">
-            No account yet?{" "}
-            <Link
-              className="font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]"
-              to="/register"
-            >
-              Register
-            </Link>
-          </p>
-          <p className="mt-2 text-center text-[10px] leading-relaxed text-[#5f5f5f]">
-            Single-user instances keep registration closed once the first account exists.
-          </p>
+          {registrationOpen === true ? (
+            <p className="mt-4 text-center text-[11px] text-[#5f5f5f]">
+              First time on this personal instance?{" "}
+              <Link
+                className="font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]"
+                to="/register"
+              >
+                Create owner account
+              </Link>
+            </p>
+          ) : registrationOpen === false ? (
+            <p className="mt-4 text-center text-[10px] leading-relaxed text-[#5f5f5f]">
+              Personal instance · registration is closed because the owner account already
+              exists.
+            </p>
+          ) : null}
         </div>
       </main>
     </div>

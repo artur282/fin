@@ -37,6 +37,7 @@ from fin_api.schemas import (
     PasswordResetRequest,
     RefreshRequest,
     RegisterRequest,
+    RegistrationStatusOut,
     TokenPair,
     UserOut,
 )
@@ -186,6 +187,28 @@ async def _consume_auth_token(
     return user
 
 
+async def _registration_open(session: AsyncSession, settings: Settings) -> bool:
+    """Single-user instances accept exactly one bootstrap account."""
+
+    if not settings.single_user:
+        return True
+    existing_users = await session.scalar(select(func.count()).select_from(User))
+    return not existing_users
+
+
+@router.get("/auth/registration-status", response_model=RegistrationStatusOut)
+async def registration_status(
+    response: Response,
+    session: AsyncSession = Depends(get_session),
+    settings: Settings = Depends(get_app_settings),
+) -> RegistrationStatusOut:
+    response.headers["Cache-Control"] = "no-store"
+    return RegistrationStatusOut(
+        registration_open=await _registration_open(session, settings),
+        single_user=settings.single_user,
+    )
+
+
 @router.post(
     "/auth/register",
     response_model=AuthResponse | UserOut,
@@ -199,10 +222,8 @@ async def register(
     settings: Settings = Depends(get_app_settings),
     mailer: Mailer = Depends(get_mailer),
 ) -> AuthResponse | UserOut:
-    if settings.single_user:
-        existing_users = await session.scalar(select(func.count()).select_from(User))
-        if existing_users:
-            raise AppError(ErrorCode.FORBIDDEN, "registration is closed")
+    if not await _registration_open(session, settings):
+        raise AppError(ErrorCode.FORBIDDEN, "registration is closed")
 
     email = _normalize_email(payload.email)
     if await session.scalar(select(User.id).where(User.email == email)) is not None:

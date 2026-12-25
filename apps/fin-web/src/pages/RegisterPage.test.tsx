@@ -61,6 +61,30 @@ function fillForm() {
   });
 }
 
+function stubApi(registerResponse: () => Response, registrationOpen = true) {
+  const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url === "/v1/auth/registration-status") {
+      return jsonResponse({
+        registration_open: registrationOpen,
+        single_user: true,
+      });
+    }
+    if (url === "/v1/auth/register") {
+      return registerResponse();
+    }
+    throw new Error(`unexpected request: ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+}
+
+function registerCall(fetchMock: ReturnType<typeof vi.fn>) {
+  return fetchMock.mock.calls.find(
+    ([input]) => String(input) === "/v1/auth/register",
+  );
+}
+
 describe("RegisterPage", () => {
   beforeEach(() => {
     mocks.signIn.mockClear();
@@ -74,15 +98,15 @@ describe("RegisterPage", () => {
   });
 
   it("shows a check-your-email notice when the API returns an account without tokens", async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(user, 201));
-    vi.stubGlobal("fetch", fetchMock);
+    const fetchMock = stubApi(() => jsonResponse(user, 201));
     renderPage();
 
+    await screen.findByRole("button", { name: "Create account" });
     fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
-    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
-    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    await waitFor(() => expect(registerCall(fetchMock)).toBeTruthy());
+    const [url, init] = registerCall(fetchMock) as unknown as [string, RequestInit];
     expect(url).toBe("/v1/auth/register");
     expect(JSON.parse(String(init.body))).toEqual({
       email: "new@example.com",
@@ -99,15 +123,32 @@ describe("RegisterPage", () => {
   });
 
   it("signs in and enters the app when registration returns tokens", async () => {
-    const fetchMock = vi.fn(async () => jsonResponse({ user, tokens }, 201));
-    vi.stubGlobal("fetch", fetchMock);
+    stubApi(() => jsonResponse({ user, tokens }, 201));
     renderPage();
 
+    await screen.findByRole("button", { name: "Create account" });
     fillForm();
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
     await waitFor(() => expect(mocks.signIn).toHaveBeenCalledWith(user));
     expect(await screen.findByText("Dashboard")).toBeTruthy();
     expect(getAccessToken()).toBe("access-1");
+  });
+
+  it("shows an already-set-up screen pointing to sign in when registration is closed", async () => {
+    const fetchMock = stubApi(() => jsonResponse(user, 201), false);
+    renderPage();
+
+    expect(
+      await screen.findByRole("heading", {
+        name: "This instance is already set up",
+      }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Create account" })).toBeNull();
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Go to sign in" }).getAttribute("href"),
+    ).toBe("/login");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
