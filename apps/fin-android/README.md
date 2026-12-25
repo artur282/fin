@@ -12,11 +12,17 @@ is uploaded before the first bootstrap. It can also export its ledger to a
 versioned JSON file and restore it on the same device or on the desktop; see
 [Backup and restore](#backup-and-restore). Accounts can be created, edited,
 archived and unarchived on the device. In server mode a **More** tab opens
-Budgets, Goals (savings plans), Subscriptions, Forecast, AI Ask, AI providers,
-Receipts (OCR) and Imports, and Reports adds the AI monthly summary and
-anomalies cards; local mode hides those server features and explains they need
-a connected server. Categories, subscriptions, budgets and goals stay read-only
-mirrors in the offline ledger; see [Limits](#limits).
+Budgets, Goals (savings plans), Subscriptions, Forecast, AI Ask (chat thread
+with history, image/PDF attachments and draft Confirm/Dismiss), AI providers,
+Receipts (OCR with expense/income direction), Imports and Categories (create,
+rename, bucket, delete), and Reports adds the AI monthly summary and anomalies
+cards; local mode hides those server features and explains they need a
+connected server. Subscriptions, budgets and goals stay read-only mirrors in the
+offline ledger; see [Limits](#limits). First run shows an onboarding tour for
+language, default currency, AI provider/API key (server only) and first account;
+Settings edits the same preferences and can replay the tour. The default
+currency is only a default: Moves lets each expense pick a currency among the
+accounts that hold it.
 
 ## Requirements
 
@@ -150,8 +156,12 @@ rejects cleartext.
   removes the mutation; `Retry` rebases `base_version` to the server version,
   keeps the local payload and re-enqueues. Nothing is merged automatically, and an
   unresolved update/delete keeps both the local row and its outbox entry.
-- **Settings** — local profile card (profile id, base currency, connect to a
-  server) or server card (email, API URL, sync status, manual sync and sign-out).
+- **Settings** — local profile card (profile id, preferred language, default
+  currency, change default currency, change preferred language, run setup tour,
+  connect to a server) or server card (email, API URL, Preferences with
+  preferred language + default currency saved through `PATCH /v1/me`, run setup
+  tour, sync status, manual sync and sign-out). Default currency is not fixed:
+  each account or expense can use another currency.
   Both profiles get an **FX rates** card listing the Room mirror with add/delete:
   the form parses an exact decimal (up to 6 places) into integer micros and
   validates the date, currency pair and duplicate pair/date. Writes queue outbox
@@ -311,9 +321,9 @@ sync semantics are unchanged; Room opens the file through
   local sign-out keeps it. There is no multi-account switching.
 - **Offline mirror scope.** Transactions, accounts and FX rates are edited in
   the offline ledger; budgets, goals, subscriptions, forecast, AI, receipts and
-  imports require a connected server and are managed from the More screens
-  (categories, subscriptions, budgets and goals remain read-only mirrors in
-  Room). Accounts cannot be deleted on Android (archive instead), and
+  imports and category management require a connected server and are managed
+  from the More screens (subscriptions, budgets and goals remain read-only
+  mirrors in Room; local mode still has no linked transfers or category CRUD). Accounts cannot be deleted on Android (archive instead), and
   changing an account currency is refused while live transactions exist.
   A local profile starts with one seeded `Cash` account and seven categories.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
