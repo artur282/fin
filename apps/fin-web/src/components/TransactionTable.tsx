@@ -6,13 +6,19 @@ export function TransactionTable({
   transactions,
   accounts,
   categories,
+  onEdit,
+  onDelete,
 }: {
   transactions: readonly Transaction[];
   accounts: readonly Account[];
   categories: readonly Category[];
+  onEdit?: (transaction: Transaction) => void;
+  onDelete?: (transaction: Transaction) => void;
 }) {
   const accountNames = new Map(accounts.map((account) => [account.id, account.name]));
   const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
+  const showActions = onEdit !== undefined || onDelete !== undefined;
+  const hasTransferRows = transactions.some((transaction) => transaction.transfer_id);
 
   return (
     <div className="overflow-x-auto">
@@ -35,6 +41,11 @@ export function TransactionTable({
             <th scope="col" className="py-2 pl-4 text-right">
               Amount
             </th>
+            {showActions ? (
+              <th scope="col" className="py-2 pl-4 text-right">
+                Actions
+              </th>
+            ) : null}
           </tr>
         </thead>
         <tbody className="divide-y divide-[#e3e3e3]">
@@ -47,6 +58,7 @@ export function TransactionTable({
             const categoryName = transaction.category_id
               ? (categoryNames.get(transaction.category_id) ?? "Unknown category")
               : "—";
+            const locked = Boolean(transaction.transfer_id);
             return (
               <tr key={transaction.id} className="align-top">
                 <td className="whitespace-nowrap py-2 pr-4 text-[11px] text-[#5f5f5f]">
@@ -59,6 +71,11 @@ export function TransactionTable({
                   {secondary ? (
                     <span className="block max-w-[18rem] truncate text-xs text-[#5f5f5f]">
                       {secondary}
+                    </span>
+                  ) : null}
+                  {locked ? (
+                    <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-[#5f5f5f]">
+                      Transfer
                     </span>
                   ) : null}
                 </td>
@@ -74,11 +91,46 @@ export function TransactionTable({
                 >
                   {formatMinor(transaction.amount_minor, transaction.currency)}
                 </td>
+                {showActions ? (
+                  <td className="whitespace-nowrap py-2 pl-4 text-right">
+                    {locked ? (
+                      <span className="text-[10px] uppercase tracking-[0.06em] text-[#5f5f5f]">
+                        Linked
+                      </span>
+                    ) : (
+                      <div className="flex justify-end gap-2">
+                        {onEdit ? (
+                          <button
+                            type="button"
+                            className="border-2 border-[#111] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] hover:bg-[#111] hover:text-white"
+                            onClick={() => onEdit(transaction)}
+                          >
+                            Edit
+                          </button>
+                        ) : null}
+                        {onDelete ? (
+                          <button
+                            type="button"
+                            className="border-2 border-[#c7261b] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#c7261b] hover:bg-[#c7261b] hover:text-white"
+                            onClick={() => onDelete(transaction)}
+                          >
+                            Delete
+                          </button>
+                        ) : null}
+                      </div>
+                    )}
+                  </td>
+                ) : null}
               </tr>
             );
           })}
         </tbody>
       </table>
+      {hasTransferRows && showActions ? (
+        <p className="mt-2 text-xs text-slate-500">
+          Transfer rows are linked pairs and cannot be edited or deleted individually.
+        </p>
+      ) : null}
     </div>
   );
 }

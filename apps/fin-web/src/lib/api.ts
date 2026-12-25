@@ -35,6 +35,8 @@ import type {
   BudgetStatus,
   BudgetSuggestion,
   Category,
+  CategoryCreateInput,
+  CategoryUpdateInput,
   DataExport,
   DeleteAccountInput,
   Device,
@@ -77,6 +79,7 @@ import type {
   TokenPair,
   Transaction,
   TransactionCreateInput,
+  TransactionUpdateInput,
   TransactionFilters,
   TransactionPage,
   TransferInput,
@@ -487,6 +490,23 @@ export const api = {
     return request<Category[]>("/v1/categories");
   },
 
+  createCategory(input: CategoryCreateInput): Promise<Category> {
+    return request<Category>("/v1/categories", { method: "POST", body: input });
+  },
+
+  updateCategory(id: string, input: CategoryUpdateInput): Promise<Category> {
+    return request<Category>(`/v1/categories/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: input,
+    });
+  },
+
+  deleteCategory(id: string): Promise<void> {
+    return request<void>(`/v1/categories/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+
   expenseCategories(): Promise<Category[]> {
     return request<Category[]>("/v1/categories?kind=expense");
   },
@@ -652,6 +672,22 @@ export const api = {
 
   createTransaction(input: TransactionCreateInput): Promise<Transaction> {
     return request<Transaction>("/v1/transactions", { method: "POST", body: input });
+  },
+
+  updateTransaction(
+    id: string,
+    input: TransactionUpdateInput,
+  ): Promise<Transaction> {
+    return request<Transaction>(`/v1/transactions/${encodeURIComponent(id)}`, {
+      method: "PATCH",
+      body: input,
+    });
+  },
+
+  deleteTransaction(id: string): Promise<void> {
+    return request<void>(`/v1/transactions/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
   },
 
   aiStatus(): Promise<AIStatus> {

@@ -19,9 +19,17 @@ import {
   TRANSACTION_PAGE_SIZES,
 } from "../lib/constants";
 import { todayIsoDate } from "../lib/format";
-import { isValidCurrencyCode, parseAmountToMinor } from "../lib/money";
+import {
+  isValidCurrencyCode,
+  minorUnitDigits,
+  parseAmountToMinor,
+} from "../lib/money";
 import { queryKeys, useAccounts, useCategories } from "../lib/queries";
-import type { TransactionCreateInput } from "../lib/types";
+import type {
+  Transaction,
+  TransactionCreateInput,
+  TransactionUpdateInput,
+} from "../lib/types";
 
 interface AppliedFilters {
   from: string;
@@ -112,7 +120,8 @@ export function TransactionsPage() {
     category_id: "",
   });
   const [formError, setFormError] = useState<ErrorInfo | null>(null);
-  const [saved, setSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState<string | null>(null);
+  const [editing, setEditing] = useState<Transaction | null>(null);
 
   const [transfer, setTransfer] = useState({
     from_account_id: "",
@@ -130,6 +139,9 @@ export function TransactionsPage() {
   );
 
   useEffect(() => {
+    if (editing) {
+      return;
+    }
     const selectionIsActive = activeAccounts.some(
       (account) => account.id === form.account_id,
     );
@@ -142,7 +154,7 @@ export function TransactionsPage() {
         }));
       }
     }
-  }, [activeAccounts, form.account_id]);
+  }, [activeAccounts, editing, form.account_id]);
 
   const createMutation = useMutation({
     mutationFn: api.createTransaction,
@@ -155,11 +167,47 @@ export function TransactionsPage() {
         category_id: "",
       }));
       setFormError(null);
-      setSaved(true);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
+      setSavedMessage("Transaction saved.");
+      void queryClient.invalidateQueries();
     },
     onError: (caught) => {
-      setSaved(false);
+      setSavedMessage(null);
+      setFormError(describeError(caught));
+    },
+  });
+
+  const updateMutation = useMutation({
+    mutationFn: (input: { id: string; body: TransactionUpdateInput }) =>
+      api.updateTransaction(input.id, input.body),
+    onSuccess: () => {
+      setEditing(null);
+      setForm((previous) => ({
+        ...previous,
+        amount: "",
+        counterparty: "",
+        description: "",
+        category_id: "",
+      }));
+      setFormError(null);
+      setSavedMessage("Transaction updated.");
+      void queryClient.invalidateQueries();
+    },
+    onError: (caught) => {
+      setSavedMessage(null);
+      setFormError(describeError(caught));
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: api.deleteTransaction,
+    onSuccess: (_data, id) => {
+      setEditing((current) => (current?.id === id ? null : current));
+      setFormError(null);
+      setSavedMessage("Transaction deleted.");
+      void queryClient.invalidateQueries();
+    },
+    onError: (caught) => {
+      setSavedMessage(null);
       setFormError(describeError(caught));
     },
   });
@@ -175,8 +223,7 @@ export function TransactionsPage() {
       }));
       setTransferError(null);
       setTransferSaved(true);
-      void queryClient.invalidateQueries({ queryKey: queryKeys.transactions });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
+      void queryClient.invalidateQueries();
     },
     onError: (caught) => {
       setTransferSaved(false);
@@ -265,12 +312,58 @@ export function TransactionsPage() {
     setSearchParams(new URLSearchParams());
   }
 
+  function startEdit(transaction: Transaction) {
+    const digits = minorUnitDigits(transaction.currency);
+    const amount = (transaction.amount_minor / 10 ** digits).toFixed(digits);
+    setEditing(transaction);
+    setSavedMessage(null);
+    setFormError(null);
+    setForm({
+      account_id: transaction.account_id,
+      date: transaction.date,
+      amount,
+      counterparty: transaction.counterparty ?? "",
+      description: transaction.description ?? "",
+      category_id: transaction.category_id ?? "",
+    });
+    if (typeof window !== "undefined") {
+      document.getElementById("add-transaction")?.scrollIntoView?.({ behavior: "smooth" });
+    }
+  }
+
+  function cancelEdit() {
+    setEditing(null);
+    setFormError(null);
+    setForm((previous) => ({
+      ...previous,
+      amount: "",
+      counterparty: "",
+      description: "",
+      category_id: "",
+    }));
+  }
+
+  function handleDelete(transaction: Transaction) {
+    const label = transaction.counterparty ?? transaction.description ?? "this transaction";
+    if (!window.confirm(`Delete "${label}"? This cannot be undone.`)) {
+      return;
+    }
+    setSavedMessage(null);
+    setFormError(null);
+    deleteMutation.mutate(transaction.id);
+  }
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSaved(false);
+    setSavedMessage(null);
     setFormError(null);
 
-    const account = activeAccounts.find((candidate) => candidate.id === form.account_id);
+    const editAccount = editing
+      ? accounts.find((candidate) => candidate.id === form.account_id)
+      : undefined;
+    const account = editing
+      ? editAccount
+      : activeAccounts.find((candidate) => candidate.id === form.account_id);
     if (!account) {
       setFormError({ message: "Choose an account.", requestId: null });
       return;
@@ -308,7 +401,11 @@ export function TransactionsPage() {
       description: form.description.trim() || null,
       category_id: form.category_id || null,
     };
-    createMutation.mutate(payload);
+    if (editing) {
+      updateMutation.mutate({ id: editing.id, body: payload });
+    } else {
+      createMutation.mutate(payload);
+    }
   }
 
   const supportingError = accountsQuery.error ?? categoriesQuery.error ?? null;
@@ -426,6 +523,8 @@ export function TransactionsPage() {
               transactions={transactions}
               accounts={accounts}
               categories={categories}
+              onEdit={startEdit}
+              onDelete={handleDelete}
             />
           ) : null}
 
@@ -448,8 +547,12 @@ export function TransactionsPage() {
 
         <div id="add-transaction" className="scroll-mt-24">
           <Card
-            title="Add transaction"
-            description="Amounts become integer minor units using the account currency."
+            title={editing ? "Edit transaction" : "Add transaction"}
+            description={
+              editing
+                ? "Update the fields and save; derived reports and budgets refresh."
+                : "Amounts become integer minor units using the account currency."
+            }
           >
           {activeAccounts.length === 0 ? (
             <EmptyState
@@ -469,7 +572,13 @@ export function TransactionsPage() {
                 value={form.account_id}
                 onChange={(event) => setForm({ ...form, account_id: event.target.value })}
               >
-                {activeAccounts.map((account) => (
+                {(editing
+                  ? accounts.filter(
+                      (account) =>
+                        !account.archived_at || account.id === editing.account_id,
+                    )
+                  : activeAccounts
+                ).map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name} ({account.currency})
                   </option>
@@ -520,10 +629,29 @@ export function TransactionsPage() {
                   </option>
                 ))}
               </SelectField>
-              <div className="flex items-end">
-                <Button type="submit" disabled={createMutation.isPending}>
-                  {createMutation.isPending ? "Saving…" : "Add transaction"}
+              <div className="flex flex-wrap items-end gap-2">
+                <Button
+                  type="submit"
+                  disabled={createMutation.isPending || updateMutation.isPending}
+                >
+                  {editing
+                    ? updateMutation.isPending
+                      ? "Saving…"
+                      : "Save changes"
+                    : createMutation.isPending
+                      ? "Saving…"
+                      : "Add transaction"}
                 </Button>
+                {editing ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={cancelEdit}
+                    disabled={updateMutation.isPending}
+                  >
+                    Cancel
+                  </Button>
+                ) : null}
               </div>
 
               <div className="space-y-2 sm:col-span-2">
@@ -531,9 +659,9 @@ export function TransactionsPage() {
                   message={formError?.message ?? null}
                   requestId={formError?.requestId}
                 />
-                {saved ? (
+                {savedMessage ? (
                   <p role="status" className="text-[10px] font-bold uppercase tracking-[0.06em] text-[#0a6b3d]">
-                    Transaction saved.
+                    {savedMessage}
                   </p>
                 ) : null}
               </div>

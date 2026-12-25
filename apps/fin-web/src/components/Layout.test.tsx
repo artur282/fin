@@ -45,6 +45,7 @@ function renderShell(path = "/budgets") {
 const browserNavLabels = [
   "Dashboard",
   "Accounts",
+  "Categories",
   "Transactions",
   "Receipts",
   "Subscriptions",

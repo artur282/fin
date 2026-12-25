@@ -9,6 +9,7 @@ import { AISettingsPage } from "./pages/AISettingsPage";
 import { AccountsPage } from "./pages/AccountsPage";
 import { AskPage } from "./pages/AskPage";
 import { BudgetsPage } from "./pages/BudgetsPage";
+import { CategoriesPage } from "./pages/CategoriesPage";
 import { ConflictsPage } from "./pages/ConflictsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ForecastPage } from "./pages/ForecastPage";
@@ -31,7 +32,9 @@ import { WelcomePage } from "./pages/WelcomePage";
 const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
-      staleTime: 30_000,
+      // Finance views share derived totals; always refetch on navigation unless a
+      // query opts into a longer staleTime (reference data such as AI status).
+      staleTime: 0,
       refetchOnWindowFocus: false,
       retry: (failureCount, error) => {
         if (error instanceof ApiError && error.status < 500) {
@@ -73,6 +76,7 @@ export default function App() {
               <Route element={<RequireAuth />}>
                 <Route index element={<DashboardPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
+                <Route path="/categories" element={<CategoriesPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/receipts" element={<ReceiptsPage />} />
                 <Route path="/subscriptions" element={<SubscriptionsPage />} />

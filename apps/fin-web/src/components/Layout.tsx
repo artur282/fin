@@ -18,6 +18,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", end: true },
   { to: "/accounts", label: "Accounts", end: false },
+  { to: "/categories", label: "Categories", end: false },
   { to: "/transactions", label: "Transactions", end: false },
   { to: "/receipts", label: "Receipts", end: false },
   { to: "/subscriptions", label: "Subscriptions", end: false },
