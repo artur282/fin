@@ -64,4 +64,4 @@ L8: Browser verification on http://127.0.0.1:5173: Dashboard shows "From 24 tran
 
 L9: Full checks on Windows: py-core 82 passed + ruff/mypy clean; API 350 passed, ruff/format/mypy clean; web typecheck + 319 tests (40 files) + build green; CLI ruff/mypy clean, 116 tests pass with `COLUMNS=200` (the default narrow console truncates a Rich forecast table, pre-existing environment behavior). Commits and issue #87 closure recorded below.
 
-L10: Commits on main linked to #87: see `git log --grep="#87"`. Issue #87 closed with summary. Release tag not pushed in this session; changes are ready for a future release bump.
+L10: Commits on main linked to #87: see `git log --grep="#87"`. Issue #87 closed with summary. Release bump `8279f59` and tag `v0.3.0` pushed; release workflow run 51735628823 completed with all 5 jobs green (py-core, AppImage, Android APK, Windows installer, Publish GitHub release). Later in the same session issue #88 (one-time registration UX) landed as `c58fc9f` on main after the v0.3.0 tag, so it ships in the next release.
