@@ -551,10 +551,48 @@ export interface AIUsage {
   estimated_cost_micros?: number;
 }
 
+export type AIAttachmentMediaType =
+  | "image/jpeg"
+  | "image/png"
+  | "image/webp"
+  | "application/pdf";
+
+export interface AIAskAttachmentInput {
+  filename: string;
+  media_type: AIAttachmentMediaType;
+  data_base64: string;
+}
+
+export interface AIAskHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface AIAskInput {
   question: string;
   provider_id?: string;
   model?: string;
+  history?: AIAskHistoryMessage[];
+  attachments?: AIAskAttachmentInput[];
+}
+
+export interface AIProposedAction {
+  kind: "create_transaction" | "create_planned_event";
+  direction: "income" | "expense";
+  amount_minor: number;
+  amount_formatted: string;
+  currency: string;
+  account_id: string | null;
+  account_name: string | null;
+  date: string | null;
+  counterparty: string | null;
+  description: string | null;
+  category_id: string | null;
+  category_name: string | null;
+  name: string | null;
+  recurrence: string | null;
+  notes: string | null;
+  duplicate_transactions?: Transaction[];
 }
 
 export interface AIAskResponse {
@@ -567,6 +605,7 @@ export interface AIAskResponse {
   usage: AIUsage;
   context_summary: string;
   tools_used?: string[];
+  proposed_actions?: AIProposedAction[];
 }
 
 export interface AIOCRInput {
@@ -580,6 +619,7 @@ export interface AIOCRResponse {
   date: string;
   amount_minor: number;
   currency: string;
+  direction?: "expense" | "income";
   provider: string;
   model: string;
   usage: AIUsage;

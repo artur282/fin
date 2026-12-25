@@ -1,19 +1,23 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AIAskResponse } from "../lib/types";
+import type { AIAskResponse, AIProposedAction, PlannedEvent, Transaction } from "../lib/types";
 
 const mocks = vi.hoisted(() => ({
   aiStatus: vi.fn(),
   askAI: vi.fn(),
+  createTransaction: vi.fn(),
+  createPlannedEvent: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
   api: {
     aiStatus: mocks.aiStatus,
     askAI: mocks.askAI,
+    createTransaction: mocks.createTransaction,
+    createPlannedEvent: mocks.createPlannedEvent,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -52,6 +56,98 @@ const answer: AIAskResponse = {
   model: "gpt-4o-mini",
   usage: { input_tokens: 800, output_tokens: 434, total_tokens: 1234 },
   context_summary: "Accounts: 1, current month report, budgets: 2, forecast: 6 months.",
+  proposed_actions: [],
+};
+
+const draftAction: AIProposedAction = {
+  kind: "create_transaction",
+  direction: "expense",
+  amount_minor: -1200,
+  amount_formatted: "-12.00 USD",
+  currency: "USD",
+  account_id: "acc-1",
+  account_name: "Wallet",
+  date: "2026-12-24",
+  counterparty: "Bodega",
+  description: "Compra semanal",
+  category_id: "cat-1",
+  category_name: "Comida",
+  name: null,
+  recurrence: null,
+  notes: null,
+  duplicate_transactions: [
+    {
+      id: "tx-dup",
+      account_id: "acc-1",
+      date: "2026-12-24",
+      amount_minor: -1200,
+      currency: "USD",
+      counterparty: "Bodega",
+      description: null,
+      category_id: null,
+      notes: null,
+      source: "manual",
+      external_id: null,
+      version: 1,
+      created_at: "2026-12-24T00:00:00Z",
+      updated_at: "2026-12-24T00:00:00Z",
+    },
+  ],
+};
+
+const createdTransaction: Transaction = {
+  id: "tx-new",
+  account_id: "acc-1",
+  date: "2026-12-24",
+  amount_minor: -1200,
+  currency: "USD",
+  counterparty: "Bodega",
+  description: "Compra semanal",
+  category_id: "cat-1",
+  notes: null,
+  source: "manual",
+  external_id: null,
+  version: 1,
+  created_at: "2026-12-24T00:00:00Z",
+  updated_at: "2026-12-24T00:00:00Z",
+};
+
+const plannedAction: AIProposedAction = {
+  kind: "create_planned_event",
+  direction: "income",
+  amount_minor: 50000,
+  amount_formatted: "500.00 USD",
+  currency: "USD",
+  account_id: "acc-1",
+  account_name: "Wallet",
+  date: "2027-01-01",
+  counterparty: null,
+  description: "Sueldo mensual",
+  category_id: null,
+  category_name: null,
+  name: "Sueldo",
+  recurrence: "monthly",
+  notes: null,
+  duplicate_transactions: [],
+};
+
+const createdPlanned: PlannedEvent = {
+  id: "event-1",
+  name: "Sueldo",
+  date: "2027-01-01",
+  direction: "income",
+  amount_minor: 50000,
+  currency: "USD",
+  scenario: "base",
+  status: "planned",
+  include_in_projection: true,
+  recurrence: "monthly",
+  account_id: "acc-1",
+  category_id: null,
+  counterparty: null,
+  notes: null,
+  created_at: "2026-12-25T00:00:00Z",
+  updated_at: "2026-12-25T00:00:00Z",
 };
 
 function renderPage() {
@@ -67,10 +163,19 @@ function renderPage() {
   );
 }
 
+async function sendMessage(text: string) {
+  fireEvent.change(await screen.findByLabelText("Message"), {
+    target: { value: text },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+}
+
 describe("AskPage", () => {
   beforeEach(() => {
     mocks.aiStatus.mockReset();
     mocks.askAI.mockReset();
+    mocks.createTransaction.mockReset();
+    mocks.createPlannedEvent.mockReset();
   });
 
   afterEach(() => {
@@ -84,7 +189,7 @@ describe("AskPage", () => {
     expect(await screen.findByText("AI is not available")).toBeTruthy();
     const link = screen.getByRole("link", { name: "Open AI settings" });
     expect(link.getAttribute("href")).toBe("/settings/ai");
-    expect(screen.queryByLabelText("Question")).toBeNull();
+    expect(screen.queryByLabelText("Message")).toBeNull();
   });
 
   it("renders an answer with its provider, citations and insufficient-data note", async () => {
@@ -92,10 +197,7 @@ describe("AskPage", () => {
     mocks.askAI.mockResolvedValue(answer);
     renderPage();
 
-    fireEvent.change(await screen.findByLabelText("Question"), {
-      target: { value: "How much did I spend on groceries?" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await sendMessage("How much did I spend on groceries?");
 
     expect(await screen.findByText(answer.answer)).toBeTruthy();
     expect(screen.getByText("Answer")).toBeTruthy();
@@ -111,15 +213,149 @@ describe("AskPage", () => {
     });
   });
 
+  it("keeps a chat thread and sends prior turns as history", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI
+      .mockResolvedValueOnce(answer)
+      .mockResolvedValueOnce({ ...answer, answer: "Second answer." });
+    renderPage();
+
+    await sendMessage("First question");
+    expect(await screen.findByText(answer.answer)).toBeTruthy();
+    await sendMessage("Second question");
+
+    expect(await screen.findByText("Second answer.")).toBeTruthy();
+    expect(screen.getByText("First question")).toBeTruthy();
+    expect(screen.getByText("Second question")).toBeTruthy();
+    expect(mocks.askAI.mock.calls[1]?.[0]).toEqual({
+      question: "Second question",
+      history: [
+        { role: "user", content: "First question" },
+        { role: "assistant", content: answer.answer },
+      ],
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText("First question")).toBeNull();
+  });
+
+  it("shows a transaction draft with a duplicate warning and confirms it", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue({ ...answer, proposed_actions: [draftAction] });
+    mocks.createTransaction.mockResolvedValue(createdTransaction);
+    renderPage();
+
+    await sendMessage("Registrá un gasto de $12 en Bodega");
+    expect(await screen.findByText("Expense draft")).toBeTruthy();
+    expect(screen.getByText("Bodega")).toBeTruthy();
+    expect(screen.getByText("-$12.00")).toBeTruthy();
+    expect(screen.getByText("Possible duplicate already in your ledger")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() =>
+      expect(mocks.createTransaction).toHaveBeenCalledWith({
+        account_id: "acc-1",
+        date: "2026-12-24",
+        amount_minor: -1200,
+        currency: "USD",
+        counterparty: "Bodega",
+        description: "Compra semanal",
+        category_id: "cat-1",
+      }),
+    );
+    expect(await screen.findByText("Registered Bodega (-$12.00).")).toBeTruthy();
+  });
+
+  it("confirms a recurring planned event with an absolute amount", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue({ ...answer, proposed_actions: [plannedAction] });
+    mocks.createPlannedEvent.mockResolvedValue(createdPlanned);
+    renderPage();
+
+    await sendMessage("Creá mi sueldo mensual de $500");
+    expect(await screen.findByText("Recurring income draft")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+
+    await waitFor(() =>
+      expect(mocks.createPlannedEvent).toHaveBeenCalledWith({
+        name: "Sueldo",
+        date: "2027-01-01",
+        direction: "income",
+        amount_minor: 50000,
+        currency: "USD",
+        scenario: "base",
+        recurrence: "monthly",
+        include_in_projection: true,
+        account_id: "acc-1",
+        category_id: null,
+        counterparty: null,
+        notes: null,
+      }),
+    );
+    expect(await screen.findByText('Scheduled "Sueldo" ($500.00).')).toBeTruthy();
+  });
+
+  it("dismisses a draft without calling the API", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue({ ...answer, proposed_actions: [draftAction] });
+    renderPage();
+
+    await sendMessage("Registrá un gasto");
+    expect(await screen.findByText("Expense draft")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+
+    expect(screen.getByText("Draft dismissed. Nothing was saved.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+    expect(mocks.createTransaction).not.toHaveBeenCalled();
+  });
+
+  it("uploads an attachment and sends it as base64", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue(answer);
+    renderPage();
+
+    const file = new File(["transfer-bytes"], "transfer.png", { type: "image/png" });
+    fireEvent.change(await screen.findByLabelText("Attachments"), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByText("transfer.png")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(mocks.askAI).toHaveBeenCalledWith({
+        question: "",
+        attachments: [
+          {
+            filename: "transfer.png",
+            media_type: "image/png",
+            data_base64: btoa("transfer-bytes"),
+          },
+        ],
+      }),
+    );
+  });
+
+  it("rejects unsupported attachment files in the browser", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    renderPage();
+
+    const file = new File(["plain"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(await screen.findByLabelText("Attachments"), {
+      target: { files: [file] },
+    });
+    expect(
+      await screen.findByText("Choose a JPEG, PNG or WebP image, or a PDF."),
+    ).toBeTruthy();
+  });
+
   it("shows the API error when the question fails", async () => {
     mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
     mocks.askAI.mockRejectedValue(new Error("ai_unavailable: no provider is configured"));
     renderPage();
 
-    fireEvent.change(await screen.findByLabelText("Question"), {
-      target: { value: "Any question" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Ask" }));
+    await sendMessage("Any question");
 
     expect(await screen.findByText("ai_unavailable: no provider is configured")).toBeTruthy();
   });

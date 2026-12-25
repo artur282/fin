@@ -111,3 +111,12 @@ describe("OCR error extraction", () => {
     expect(isNoVisionProviderError(new Error("plain"))).toBe(false);
   });
 });
+
+describe("receiptTotalToTransactionMinor direction", () => {
+  it("saves expenses negative and income positive", async () => {
+    const { receiptTotalToTransactionMinor } = await import("./ocr");
+    expect(receiptTotalToTransactionMinor("150.00", "USD", "expense")).toBe(-15000);
+    expect(receiptTotalToTransactionMinor("150.00", "USD", "income")).toBe(15000);
+    expect(receiptTotalToTransactionMinor("-150.00", "USD", "income")).toBe(15000);
+  });
+});

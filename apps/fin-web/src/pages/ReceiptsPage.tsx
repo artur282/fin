@@ -104,6 +104,7 @@ function ServerReceiptsPage() {
     currency: "",
     categoryId: "",
   });
+  const [direction, setDirection] = useState<"expense" | "income">("expense");
   const [error, setError] = useState<OcrErrorInfo | null>(null);
   const [created, setCreated] = useState<Transaction | null>(null);
 
@@ -121,6 +122,7 @@ function ServerReceiptsPage() {
     mutationFn: (input: { image_base64: string }) => api.ocrReceipt(input),
     onSuccess: (result) => {
       setReceipt(result);
+      setDirection(result.direction ?? "expense");
       setForm({
         merchant: result.merchant,
         date: result.date,
@@ -223,7 +225,7 @@ function ServerReceiptsPage() {
     }
     let amountMinor: number;
     try {
-      amountMinor = receiptTotalToTransactionMinor(form.amount, currency);
+      amountMinor = receiptTotalToTransactionMinor(form.amount, currency, direction);
     } catch (caught) {
       setError(errorFrom(caught));
       return;
@@ -325,7 +327,7 @@ function ServerReceiptsPage() {
         {receipt ? (
           <Card
             title="Receipt fields"
-            description="Check the extracted merchant, date, total and currency. Positive totals are saved as expenses (negative amounts)."
+            description="Check the extracted merchant, date, total, currency and type. Expenses are saved as negative amounts and income as positive amounts."
           >
             {(receipt.duplicate_transactions ?? []).length > 0 ? (
               <div
@@ -376,13 +378,28 @@ function ServerReceiptsPage() {
                   value={form.date}
                   onChange={(event) => setForm({ ...form, date: event.target.value })}
                 />
+                <SelectField
+                  label="Type"
+                  value={direction}
+                  onChange={(event) =>
+                    setDirection(event.target.value === "income" ? "income" : "expense")
+                  }
+                  hint={
+                    direction === "income"
+                      ? "Saved as income (positive amount), for example a received transfer."
+                      : "Saved as an expense (negative amount), for example a purchase receipt."
+                  }
+                >
+                  <option value="expense">Expense</option>
+                  <option value="income">Income</option>
+                </SelectField>
                 <TextField
                   label="Total"
                   inputMode="decimal"
                   required
                   value={form.amount}
                   onChange={(event) => setForm({ ...form, amount: event.target.value })}
-                  hint="A positive receipt total is saved as an expense (negative amount). Rounded at the currency precision."
+                  hint="Enter the positive total magnitude; the Type above sets the sign. Rounded at the currency precision."
                 />
                 <TextField
                   label="Currency"

@@ -341,3 +341,37 @@ describe("ReceiptsPage", () => {
     expect(screen.getByText(/Suggested category: Groceries/)).toBeTruthy();
   });
 });
+
+describe("ReceiptsPage transfer direction", () => {
+  it("prefills Type from OCR direction and saves a received transfer as income", async () => {
+    vi.clearAllMocks();
+    mocks.mode = "server";
+    mocks.accounts.mockResolvedValue([account]);
+    mocks.expenseCategories.mockResolvedValue([groceries]);
+    mocks.ocrReceipt.mockResolvedValue({
+      ...ocrResponse,
+      merchant: "BANCO DE VENEZUELA",
+      amount_minor: 15000,
+      direction: "income",
+    });
+    mocks.createTransaction.mockResolvedValue({
+      ...transaction,
+      amount_minor: 15000,
+      counterparty: "BANCO DE VENEZUELA",
+    });
+    renderPage();
+    await chooseImage(imageFile());
+    fireEvent.click(screen.getByRole("button", { name: "Extract receipt" }));
+    expect(await screen.findByDisplayValue("BANCO DE VENEZUELA")).toBeTruthy();
+    expect((screen.getByLabelText("Type") as HTMLSelectElement).value).toBe("income");
+
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await waitFor(() => expect(mocks.createTransaction).toHaveBeenCalledTimes(1));
+    expect(mocks.createTransaction.mock.calls[0]?.[0]).toMatchObject({
+      amount_minor: 15000,
+      counterparty: "BANCO DE VENEZUELA",
+      currency: "EUR",
+    });
+    expect(await screen.findByText(/Transaction saved for BANCO DE VENEZUELA/)).toBeTruthy();
+  });
+});

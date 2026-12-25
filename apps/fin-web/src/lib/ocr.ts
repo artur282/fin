@@ -93,21 +93,21 @@ export async function readReceiptImage(file: File): Promise<SelectedReceiptImage
 }
 
 /**
- * Convert an edited receipt total into a transaction amount.
+ * Convert an edited receipt or transfer total into a signed ledger amount.
  *
- * Receipt payloads carry the total magnitude while ledger expenses are
- * negative: a positive total becomes a negative expense, and an explicit
- * negative amount stays as entered.
+ * The amount is always used as a magnitude: expenses are negative and income
+ * is positive regardless of whether the user typed a minus sign.
  */
 export function receiptTotalToTransactionMinor(
   total: string,
   currency: string,
+  direction: "expense" | "income" = "expense",
 ): number {
   const amountMinor = parseAmountToMinor(total, currency);
   if (amountMinor === 0) {
     throw new Error("Amount must not be zero.");
   }
-  return amountMinor > 0 ? -amountMinor : amountMinor;
+  return direction === "income" ? Math.abs(amountMinor) : -Math.abs(amountMinor);
 }
 
 function errorCode(error: unknown): string | null {
