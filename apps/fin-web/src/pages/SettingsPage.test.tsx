@@ -275,7 +275,7 @@ describe("SettingsPage data controls", () => {
     fireEvent.change(screen.getByLabelText("Preferred language"), {
       target: { value: "es" },
     });
-    fireEvent.change(screen.getByLabelText("Base currency"), {
+    fireEvent.change(screen.getByLabelText("Default currency"), {
       target: { value: "usd" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -299,7 +299,7 @@ describe("SettingsPage data controls", () => {
     renderPage();
     await screen.findByText("user@example.com");
 
-    fireEvent.change(screen.getByLabelText("Base currency"), {
+    fireEvent.change(screen.getByLabelText("Default currency"), {
       target: { value: "US" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
@@ -587,7 +587,7 @@ describe("SettingsPage in local mode", () => {
 
     expect(screen.getByText("Local profile")).toBeTruthy();
     expect(screen.getByText(/0194f0a0-0000-7000-8000-0000000000cc/)).toBeTruthy();
-    expect(screen.getByLabelText("Base currency")).toBeTruthy();
+    expect(screen.getByLabelText("Default currency")).toBeTruthy();
     expect(screen.getByText("Connect to a server")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
 
@@ -637,10 +637,10 @@ describe("SettingsPage in local mode", () => {
     });
     renderPage();
 
-    fireEvent.change(screen.getByLabelText("Base currency"), {
+    fireEvent.change(screen.getByLabelText("Default currency"), {
       target: { value: "usd" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Save base currency" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save default currency" }));
 
     await waitFor(() => expect(mocks.setBaseCurrency).toHaveBeenCalledWith("usd"));
     await waitFor(() =>
@@ -657,7 +657,7 @@ describe("SettingsPage in local mode", () => {
     );
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Save base currency" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save default currency" }));
 
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",

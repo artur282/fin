@@ -14,16 +14,24 @@ import {
   TextField,
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import {
   DEFAULT_TRANSACTION_PAGE_SIZE,
   TRANSACTION_PAGE_SIZES,
 } from "../lib/constants";
 import { todayIsoDate } from "../lib/format";
 import {
+  DEFAULT_CURRENCY,
   isValidCurrencyCode,
   minorUnitDigits,
+  normalizeCurrency,
   parseAmountToMinor,
 } from "../lib/money";
+import {
+  accountForCurrency,
+  initialTransactionSelection,
+  transactionCurrencyChoices,
+} from "../lib/transactionCurrencies";
 import { queryKeys, useAccounts, useCategories } from "../lib/queries";
 import type {
   Transaction,
@@ -65,6 +73,11 @@ const linkButtonClass =
   "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 export function TransactionsPage() {
+  const { user } = useAuth();
+  const defaultCurrency = (() => {
+    const candidate = normalizeCurrency(user?.base_currency ?? DEFAULT_CURRENCY);
+    return isValidCurrencyCode(candidate) ? candidate : DEFAULT_CURRENCY;
+  })();
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const applied = readFilters(searchParams);
@@ -113,6 +126,7 @@ export function TransactionsPage() {
 
   const [form, setForm] = useState({
     account_id: "",
+    currency: "",
     date: todayIsoDate(),
     amount: "",
     counterparty: "",
@@ -134,27 +148,38 @@ export function TransactionsPage() {
   const [transferError, setTransferError] = useState<ErrorInfo | null>(null);
   const [transferSaved, setTransferSaved] = useState(false);
 
-  const selectedAccount = activeAccounts.find(
+  const selectableAccounts = editing
+    ? accounts.filter(
+        (account) => !account.archived_at || account.id === editing.account_id,
+      )
+    : activeAccounts;
+  const currencyChoices = useMemo(
+    () => transactionCurrencyChoices(accounts, editing?.account_id ?? null, defaultCurrency),
+    [accounts, editing?.account_id, defaultCurrency],
+  );
+  const selectedAccount = selectableAccounts.find(
     (account) => account.id === form.account_id,
   );
+  const selectedCurrency = selectedAccount?.currency ?? form.currency;
+  const accountsForCurrency =
+    currencyChoices.find((choice) => choice.currency === selectedCurrency)?.accounts ??
+    selectableAccounts;
 
   useEffect(() => {
     if (editing) {
       return;
     }
-    const selectionIsActive = activeAccounts.some(
-      (account) => account.id === form.account_id,
-    );
-    if (!selectionIsActive) {
-      const nextAccountId = activeAccounts[0]?.id ?? "";
-      if (nextAccountId !== form.account_id) {
-        setForm((previous) => ({
-          ...previous,
-          account_id: nextAccountId,
-        }));
-      }
+    if (activeAccounts.some((account) => account.id === form.account_id)) {
+      return;
     }
-  }, [activeAccounts, editing, form.account_id]);
+    const initial = initialTransactionSelection(
+      transactionCurrencyChoices(accounts, null, defaultCurrency),
+      defaultCurrency,
+    );
+    if (initial.account_id !== form.account_id || initial.currency !== form.currency) {
+      setForm((previous) => ({ ...previous, ...initial }));
+    }
+  }, [accounts, activeAccounts, editing, form.account_id, form.currency, defaultCurrency]);
 
   const createMutation = useMutation({
     mutationFn: api.createTransaction,
@@ -320,6 +345,7 @@ export function TransactionsPage() {
     setFormError(null);
     setForm({
       account_id: transaction.account_id,
+      currency: transaction.currency,
       date: transaction.date,
       amount,
       counterparty: transaction.counterparty ?? "",
@@ -351,6 +377,28 @@ export function TransactionsPage() {
     setSavedMessage(null);
     setFormError(null);
     deleteMutation.mutate(transaction.id);
+  }
+
+  function handleCurrencyChange(currency: string) {
+    const nextAccount = accountForCurrency(
+      currencyChoices,
+      currency,
+      editing?.account_id ?? form.account_id,
+    );
+    setForm((previous) => ({
+      ...previous,
+      currency,
+      account_id: nextAccount?.id ?? "",
+    }));
+  }
+
+  function handleAccountChange(accountId: string) {
+    const nextAccount = accounts.find((account) => account.id === accountId);
+    setForm((previous) => ({
+      ...previous,
+      account_id: accountId,
+      currency: nextAccount?.currency ?? previous.currency,
+    }));
   }
 
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -551,7 +599,7 @@ export function TransactionsPage() {
             description={
               editing
                 ? "Update the fields and save; derived reports and budgets refresh."
-                : "Amounts become integer minor units using the account currency."
+                : "Amounts become integer minor units using the chosen currency."
             }
           >
           {activeAccounts.length === 0 ? (
@@ -570,15 +618,9 @@ export function TransactionsPage() {
                 label="Account"
                 required
                 value={form.account_id}
-                onChange={(event) => setForm({ ...form, account_id: event.target.value })}
+                onChange={(event) => handleAccountChange(event.target.value)}
               >
-                {(editing
-                  ? accounts.filter(
-                      (account) =>
-                        !account.archived_at || account.id === editing.account_id,
-                    )
-                  : activeAccounts
-                ).map((account) => (
+                {accountsForCurrency.map((account) => (
                   <option key={account.id} value={account.id}>
                     {account.name} ({account.currency})
                   </option>
@@ -600,12 +642,19 @@ export function TransactionsPage() {
                 value={form.amount}
                 onChange={(event) => setForm({ ...form, amount: event.target.value })}
               />
-              <TextField
+              <SelectField
                 label="Currency"
-                readOnly
-                hint="Taken from the selected account."
-                value={selectedAccount?.currency ?? ""}
-              />
+                required
+                value={selectedCurrency}
+                onChange={(event) => handleCurrencyChange(event.target.value)}
+                hint="Each expense can use any currency you hold. Pick a currency, then the account it belongs to."
+              >
+                {currencyChoices.map((choice) => (
+                  <option key={choice.currency} value={choice.currency}>
+                    {choice.currency}
+                  </option>
+                ))}
+              </SelectField>
               <TextField
                 label="Counterparty"
                 maxLength={160}

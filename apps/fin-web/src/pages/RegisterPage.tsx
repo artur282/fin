@@ -3,8 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
-import { CURRENCY_OPTIONS } from "../lib/constants";
-import { Button, ErrorBanner, SelectField, Spinner, TextField } from "../components/ui";
+import { Button, ErrorBanner, Spinner, TextField } from "../components/ui";
+import { isValidCurrencyCode, normalizeCurrency } from "../lib/money";
 
 const signInLinkClass =
   "inline-flex w-full items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition hover:bg-[#111]";
@@ -50,12 +50,20 @@ export function RegisterPage() {
       setError({ message: "Password must be at least 8 characters.", requestId: null });
       return;
     }
+    const currency = normalizeCurrency(baseCurrency);
+    if (!isValidCurrencyCode(currency)) {
+      setError({
+        message: "Enter a 3-10 character currency code.",
+        requestId: null,
+      });
+      return;
+    }
     setSubmitting(true);
     try {
       const result = await api.register({
         email: email.trim(),
         password,
-        base_currency: baseCurrency,
+        base_currency: currency,
       });
       if (result.authenticated) {
         signIn(result.user);
@@ -217,18 +225,15 @@ export function RegisterPage() {
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
               />
-              <SelectField
-                label="Base currency"
+              <TextField
+                label="Default currency"
+                maxLength={10}
+                autoComplete="off"
+                spellCheck={false}
                 value={baseCurrency}
-                onChange={(event) => setBaseCurrency(event.target.value)}
-                hint="Used for dashboard cashflow. Accounts keep their own currency."
-              >
-                {CURRENCY_OPTIONS.slice(0, 3).map((currency) => (
-                  <option key={currency} value={currency}>
-                    {currency}
-                  </option>
-                ))}
-              </SelectField>
+                onChange={(event) => setBaseCurrency(event.target.value.toUpperCase())}
+                hint="3-10 character code, e.g. USD, USDC or EUR. Only a default for reports and new accounts; each expense can use another currency."
+              />
               <ErrorBanner message={error?.message ?? null} requestId={error?.requestId} />
               <Button type="submit" className="w-full" disabled={submitting}>
                 {submitting ? "Creating account…" : "Create account"}

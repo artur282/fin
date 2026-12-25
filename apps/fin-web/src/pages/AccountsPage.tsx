@@ -269,7 +269,7 @@ export function AccountsPage() {
               maxLength={10}
               autoComplete="off"
               spellCheck={false}
-              hint="Currency code of 3-10 letters or digits, for example EUR or USDC."
+              hint="Currency code of 3-10 letters or digits, for example EUR or USDC. Defaults to your default currency; change it for this account."
               value={form.currency}
               onChange={(event) =>
                 setForm({ ...form, currency: event.target.value.toUpperCase() })

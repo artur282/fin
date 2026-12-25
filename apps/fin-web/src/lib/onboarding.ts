@@ -219,13 +219,13 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
         eyebrow: "Welcome",
         title: "Let's set up your ledger.",
         description:
-          "A short tour to record your language, base currency, AI key and first account. Everything can be changed later in Settings.",
+          "A short tour to record your language, default currency, AI key and first account. Everything can be changed later in Settings.",
       },
       currency: {
         eyebrow: "Currency",
-        title: "Choose your base currency",
+        title: "Choose your default currency",
         description:
-          "Fin uses it for dashboard totals, reports and cashflow conversion. Accounts keep their own currencies.",
+          "Fin uses it as the default for dashboard totals, reports and cashflow conversion. It is never fixed: every account and every expense can use another currency.",
       },
       ai: {
         eyebrow: "AI assistant",
@@ -253,8 +253,8 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       getStarted: "Get started",
     },
     currency: {
-      label: "Base currency",
-      hint: "3-10 character code, e.g. USD, EUR or USDC. Used for reports and cashflow conversion.",
+      label: "Default currency",
+      hint: "3-10 character code, e.g. USD, EUR or USDC. Only a default for reports and new accounts; each expense can use another currency.",
       invalid: "Enter a 3-10 character currency code.",
       save: "Save and continue",
       saving: "Saving…",
@@ -289,7 +289,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       namePlaceholder: "e.g. Everyday checking",
       typeLabel: "Account type",
       currencyLabel: "Currency",
-      currencyHint: "3-10 character code, e.g. USD or USDC.",
+      currencyHint: "3-10 character code, e.g. USD or USDC. Defaults to your default currency; you can use another currency for any account or expense.",
       openingLabel: "Opening balance",
       openingHint: "Current balance when you start tracking. You can leave it at 0.",
       create: "Create account and continue",
@@ -311,7 +311,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
     },
     done: {
       languageLabel: "Language",
-      currencyLabel: "Base currency",
+      currencyLabel: "Default currency",
       aiLabel: "AI assistant",
       accountLabel: "First account",
       aiConfigured: "Configured",
@@ -337,13 +337,13 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
         eyebrow: "Bienvenida",
         title: "Preparemos tu libro de finanzas.",
         description:
-          "Un recorrido corto para registrar tu idioma, moneda base, clave de IA y primera cuenta. Todo se puede cambiar después en Ajustes.",
+          "Un recorrido corto para registrar tu idioma, moneda predeterminada, clave de IA y primera cuenta. Todo se puede cambiar después en Ajustes.",
       },
       currency: {
         eyebrow: "Moneda",
-        title: "Elegí tu moneda base",
+        title: "Elegí tu moneda predeterminada",
         description:
-          "Fin la usa para los totales del panel, reportes y conversión de flujo de caja. Las cuentas mantienen su propia moneda.",
+          "Fin la usa como valor predeterminado para los totales del panel, reportes y conversión de flujo de caja. Nunca es fija: cada cuenta y cada gasto puede usar otra moneda.",
       },
       ai: {
         eyebrow: "Asistente de IA",
@@ -371,8 +371,8 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       getStarted: "Empezar",
     },
     currency: {
-      label: "Moneda base",
-      hint: "Código de 3 a 10 caracteres, por ejemplo USD, EUR o USDC. Se usa en reportes y conversión de flujo de caja.",
+      label: "Moneda predeterminada",
+      hint: "Código de 3 a 10 caracteres, por ejemplo USD, EUR o USDC. Es solo un valor predeterminado para reportes y cuentas nuevas; cada gasto puede usar otra moneda.",
       invalid: "Ingresá un código de moneda de 3 a 10 caracteres.",
       save: "Guardar y continuar",
       saving: "Guardando…",
@@ -407,7 +407,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       namePlaceholder: "ej. Cuenta diaria",
       typeLabel: "Tipo de cuenta",
       currencyLabel: "Moneda",
-      currencyHint: "Código de 3 a 10 caracteres, por ejemplo USD o USDC.",
+      currencyHint: "Código de 3 a 10 caracteres, por ejemplo USD o USDC. Se propone tu moneda predeterminada; cada cuenta o gasto puede usar otra moneda.",
       openingLabel: "Saldo inicial",
       openingHint: "Saldo actual al empezar a registrar. Podés dejarlo en 0.",
       create: "Crear cuenta y continuar",
@@ -429,7 +429,7 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
     },
     done: {
       languageLabel: "Idioma",
-      currencyLabel: "Moneda base",
+      currencyLabel: "Moneda predeterminada",
       aiLabel: "Asistente de IA",
       accountLabel: "Primera cuenta",
       aiConfigured: "Configurado",

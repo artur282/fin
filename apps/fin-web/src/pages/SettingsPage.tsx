@@ -222,7 +222,7 @@ function ServerSettings() {
                 </div>
                 <div>
                   <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Base currency
+                    Default currency
                   </dt>
                   <dd className="mt-1 text-sm text-slate-900">{user.base_currency}</dd>
                   <p className="mt-1 text-xs text-slate-500">
@@ -465,7 +465,7 @@ function ServerPreferencesCard() {
   return (
     <Card
       title="Preferences"
-      description="Language is used for AI answers; base currency drives dashboard totals and reports."
+      description="Language is used for AI answers; default currency is used for reports and new accounts. It is never fixed: each account or expense can use another currency."
       actions={
         <Link to="/onboarding" className={SETUP_TOUR_LINK_CLASS}>
           Run setup tour
@@ -487,8 +487,8 @@ function ServerPreferencesCard() {
             ))}
           </SelectField>
           <TextField
-            label="Base currency"
-            hint="3-10 character code, e.g. USD, EUR or USDC."
+            label="Default currency"
+            hint="3-10 character code, e.g. USD, EUR or USDC. Only a default; each expense can use another currency."
             value={currency}
             onChange={(event) => setCurrency(event.target.value)}
           />
@@ -625,14 +625,14 @@ function LocalSettings() {
                 className="mt-4 space-y-3 border-t-2 border-[#111] pt-4"
               >
                 <TextField
-                  label="Base currency"
-                  hint="Used as the default report currency. Add FX rates below to convert transactions in other currencies."
+                  label="Default currency"
+                  hint="Used for reports and new accounts. Each account or expense can use another currency; add FX rates below to convert them."
                   value={currency}
                   onChange={(event) => setCurrency(event.target.value)}
                 />
                 <ErrorBanner message={currencyError} />
                 <Button type="submit" variant="secondary" disabled={saving}>
-                  {saving ? "Saving…" : "Save base currency"}
+                  {saving ? "Saving…" : "Save default currency"}
                 </Button>
               </form>
             </>

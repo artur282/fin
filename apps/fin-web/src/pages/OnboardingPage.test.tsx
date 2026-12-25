@@ -149,9 +149,9 @@ describe("OnboardingPage", () => {
     await waitFor(() =>
       expect(mocks.updateMe).toHaveBeenCalledWith({ preferred_language: "en" }),
     );
-    expect(await screen.findByText("Choose your base currency")).toBeTruthy();
+    expect(await screen.findByText("Choose your default currency")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Base currency"), {
+    fireEvent.change(screen.getByLabelText("Default currency"), {
       target: { value: "usd" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
@@ -217,7 +217,7 @@ describe("OnboardingPage", () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-    await screen.findByText("Choose your base currency");
+    await screen.findByText("Choose your default currency");
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
     expect(await screen.findByText("Connect your AI provider")).toBeTruthy();
 
@@ -255,7 +255,7 @@ describe("OnboardingPage", () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-    await screen.findByText("Choose your base currency");
+    await screen.findByText("Choose your default currency");
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
 
     expect(await screen.findByText("AI is already configured")).toBeTruthy();
@@ -289,7 +289,7 @@ describe("OnboardingPage", () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-    await screen.findByText("Choose your base currency");
+    await screen.findByText("Choose your default currency");
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
 
     await screen.findByLabelText("API key");
@@ -316,8 +316,8 @@ describe("OnboardingPage", () => {
     renderPage();
 
     fireEvent.click(await screen.findByRole("button", { name: "Get started" }));
-    expect(await screen.findByText("Choose your base currency")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Base currency"), {
+    expect(await screen.findByText("Choose your default currency")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Default currency"), {
       target: { value: "USD" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
