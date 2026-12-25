@@ -28,6 +28,7 @@ import {
   type NativeProfile,
 } from "./native";
 import { resetLocalMode, setLocalFallback } from "./offline";
+import { localOnboardingState } from "./onboarding";
 import type { User } from "./types";
 
 /**
@@ -59,6 +60,7 @@ interface AuthContextValue {
   credentialNotice: string | null;
   signIn: (user: User) => Promise<void>;
   signOut: () => Promise<void>;
+  updateUser: (user: User) => void;
   useOnDevice: () => Promise<void>;
   applyProfile: (profile: NativeProfile) => void;
   completeServerConnect: (
@@ -72,10 +74,13 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 /** The user a local profile presents: no server account is involved. */
 export function localUser(profile: NativeProfile): User {
+  const onboarding = localOnboardingState(profile.profileId);
   return {
     id: profile.profileId,
     email: "On this device",
     base_currency: profile.baseCurrency,
+    preferred_language: onboarding.language,
+    onboarding_completed: onboarding.completed,
     created_at: profile.createdAt,
   };
 }
@@ -179,7 +184,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setLocalFallback(true);
           setServerSessionExpired(true);
           setMode("server");
-          setUser(localUser(current));
+          setUser({ ...localUser(current), onboarding_completed: true });
           setStatus("authenticated");
           queryClient.clear();
           return;
@@ -266,6 +271,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient, rememberProfile],
   );
 
+  const updateUser = useCallback((next: User) => {
+    setUser(next);
+  }, []);
+
   const signOut = useCallback(async () => {
     if (mode === "local") {
       // Leaving the local profile never deletes local data.
@@ -319,6 +328,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       credentialNotice,
       signIn,
       signOut,
+      updateUser,
       useOnDevice,
       applyProfile,
       completeServerConnect,
@@ -332,6 +342,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       credentialNotice,
       signIn,
       signOut,
+      updateUser,
       useOnDevice,
       applyProfile,
       completeServerConnect,
@@ -420,7 +431,9 @@ async function boot(): Promise<BootState> {
     return {
       status: "authenticated",
       mode: "server",
-      user: localUser(profile),
+      // A server profile is an existing account: never force the tour while
+      // the device copy is showing without a server session.
+      user: { ...localUser(profile), onboarding_completed: true },
       profile,
       fallback: true,
       notice,

@@ -59,7 +59,9 @@ export function RegisterPage() {
       });
       if (result.authenticated) {
         signIn(result.user);
-        navigate("/", { replace: true });
+        navigate(result.user.onboarding_completed === false ? "/onboarding" : "/", {
+          replace: true,
+        });
       } else {
         navigate("/login", {
           replace: true,

@@ -7,7 +7,16 @@ export interface User {
   id: string;
   email: string;
   base_currency: string;
+  /** Optional for test/legacy fixtures; absence is treated as completed English. */
+  preferred_language?: string;
+  onboarding_completed?: boolean;
   created_at: string;
+}
+
+export interface UserUpdateInput {
+  preferred_language?: "en" | "es";
+  base_currency?: string;
+  onboarding_completed?: boolean;
 }
 
 export interface TokenPair {

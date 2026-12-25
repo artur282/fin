@@ -9,14 +9,20 @@ import {
   EmptyState,
   ErrorBanner,
   PageHeader,
+  SelectField,
   Spinner,
   TextField,
 } from "../components/ui";
-import { api, describeError } from "../lib/api";
+import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
 import { MAX_FILE_BYTES, MAX_FILE_LABEL } from "../lib/constants";
 import { downloadJsonFile } from "../lib/download";
 import { formatDateTime } from "../lib/format";
+import {
+  DEFAULT_CURRENCY,
+  isValidCurrencyCode,
+  normalizeCurrency,
+} from "../lib/money";
 import {
   downloadBackup,
   nativeErrorMessage,
@@ -27,12 +33,21 @@ import {
   type NativeBackupCounts,
   type NativeBackupPreview,
 } from "../lib/native";
+import {
+  LANGUAGES,
+  normalizeLanguage,
+  saveLocalOnboarding,
+  type LanguageCode,
+} from "../lib/onboarding";
 import { queryKeys, useDevices, useMe } from "../lib/queries";
 import type { DataExport, Device } from "../lib/types";
 import { ConnectServerForm } from "../components/ConnectServerForm";
 import { FxRatesCard } from "../components/FxRatesCard";
 
 const DELETE_CONFIRMATION = "DELETE";
+
+const SETUP_TOUR_LINK_CLASS =
+  "inline-flex items-center justify-center border-2 border-[#111] bg-white px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#111] transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 /** The destructive step the user must confirm before the ledger is replaced. */
 export const RESTORE_LEDGER_CONFIRMATION =
@@ -211,7 +226,7 @@ function ServerSettings() {
                   </dt>
                   <dd className="mt-1 text-sm text-slate-900">{user.base_currency}</dd>
                   <p className="mt-1 text-xs text-slate-500">
-                    Changing the base currency is not available yet.
+                    Change it in Preferences below.
                   </p>
                 </div>
                 <div>
@@ -255,6 +270,8 @@ function ServerSettings() {
             <EmptyState title="Profile unavailable" description="The API returned no profile." />
           )}
         </Card>
+
+        <ServerPreferencesCard />
 
         <FxRatesCard />
 
@@ -401,11 +418,122 @@ function ServerSettings() {
   );
 }
 
+/** Server-language and base-currency preferences saved through PATCH /v1/me. */
+function ServerPreferencesCard() {
+  const { user, updateUser } = useAuth();
+  const queryClient = useQueryClient();
+  const [language, setLanguage] = useState<LanguageCode>(() =>
+    normalizeLanguage(user?.preferred_language),
+  );
+  const [currency, setCurrency] = useState(() =>
+    normalizeCurrency(user?.base_currency ?? DEFAULT_CURRENCY),
+  );
+  const [error, setError] = useState<ErrorInfo | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSave(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setError(null);
+    setNotice(null);
+    const code = normalizeCurrency(currency);
+    if (!isValidCurrencyCode(code)) {
+      setError({
+        message: "Currency must be a 3-10 character uppercase code.",
+        requestId: null,
+      });
+      return;
+    }
+    setSaving(true);
+    try {
+      const updated = await api.updateMe({
+        preferred_language: language,
+        base_currency: code,
+      });
+      updateUser(updated);
+      setLanguage(normalizeLanguage(updated.preferred_language));
+      setCurrency(normalizeCurrency(updated.base_currency));
+      setNotice("Preferences saved.");
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
+    } catch (caught) {
+      setError(describeError(caught));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Card
+      title="Preferences"
+      description="Language is used for AI answers; base currency drives dashboard totals and reports."
+      actions={
+        <Link to="/onboarding" className={SETUP_TOUR_LINK_CLASS}>
+          Run setup tour
+        </Link>
+      }
+    >
+      <form onSubmit={(event) => void handleSave(event)} className="space-y-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <SelectField
+            label="Preferred language"
+            value={language}
+            onChange={(event) => setLanguage(normalizeLanguage(event.target.value))}
+            hint="Other Fin screens are still in English for now."
+          >
+            {LANGUAGES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </SelectField>
+          <TextField
+            label="Base currency"
+            hint="3-10 character code, e.g. USD, EUR or USDC."
+            value={currency}
+            onChange={(event) => setCurrency(event.target.value)}
+          />
+        </div>
+        <ErrorBanner message={error?.message ?? null} requestId={error?.requestId} />
+        {notice ? (
+          <p
+            role="status"
+            className="border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[11px] font-semibold text-[#111]"
+          >
+            {notice}
+          </p>
+        ) : null}
+        <Button type="submit" variant="secondary" disabled={saving}>
+          {saving ? "Saving…" : "Save preferences"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
 function LocalSettings() {
-  const { profile, applyProfile, signOut } = useAuth();
+  const { profile, applyProfile, signOut, user, updateUser } = useAuth();
   const [currency, setCurrency] = useState(profile?.baseCurrency ?? "EUR");
   const [currencyError, setCurrencyError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [language, setLanguage] = useState<LanguageCode>(() =>
+    normalizeLanguage(user?.preferred_language),
+  );
+  const [languageNotice, setLanguageNotice] = useState<string | null>(null);
+  const [languageError, setLanguageError] = useState<string | null>(null);
+
+  function handleSaveLanguage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLanguageError(null);
+    setLanguageNotice(null);
+    if (!profile) {
+      return;
+    }
+    saveLocalOnboarding(profile.profileId, { language });
+    if (user) {
+      updateUser({ ...user, preferred_language: language });
+    }
+    setLanguageNotice("Language saved.");
+  }
 
   async function handleCurrency(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -431,6 +559,11 @@ function LocalSettings() {
         <Card
           title="Local profile"
           description="A device-only identity: no token, no account, no network."
+          actions={
+            <Link to="/onboarding" className={SETUP_TOUR_LINK_CLASS}>
+              Run setup tour
+            </Link>
+          }
         >
           {profile ? (
             <>
@@ -456,6 +589,37 @@ function LocalSettings() {
                   </dd>
                 </div>
               </dl>
+              <form
+                onSubmit={handleSaveLanguage}
+                className="mt-4 space-y-3 border-t-2 border-[#111] pt-4"
+              >
+                <SelectField
+                  label="Preferred language"
+                  hint="Used for AI answers. Other Fin screens are still in English for now."
+                  value={language}
+                  onChange={(event) =>
+                    setLanguage(normalizeLanguage(event.target.value))
+                  }
+                >
+                  {LANGUAGES.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </SelectField>
+                {languageError ? <ErrorBanner message={languageError} /> : null}
+                {languageNotice ? (
+                  <p
+                    role="status"
+                    className="border-2 border-[#0a6b3d] bg-[#e2f0e7] px-3 py-2 text-[11px] font-semibold text-[#111]"
+                  >
+                    {languageNotice}
+                  </p>
+                ) : null}
+                <Button type="submit" variant="secondary">
+                  Save language
+                </Button>
+              </form>
               <form
                 onSubmit={handleCurrency}
                 className="mt-4 space-y-3 border-t-2 border-[#111] pt-4"

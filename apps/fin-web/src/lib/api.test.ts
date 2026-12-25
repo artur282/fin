@@ -209,6 +209,36 @@ describe("api client", () => {
     expect(getAccessToken()).toBeNull();
   });
 
+  it("updates profile preferences and onboarding state with PATCH /v1/me", async () => {
+    const updated = {
+      ...user,
+      preferred_language: "es",
+      base_currency: "USD",
+      onboarding_completed: true,
+    };
+    const fetchMock = vi.fn(async () => jsonResponse(updated));
+    vi.stubGlobal("fetch", fetchMock);
+    setAccessToken("token-1");
+
+    await expect(
+      api.updateMe({
+        preferred_language: "es",
+        base_currency: "USD",
+        onboarding_completed: true,
+      }),
+    ).resolves.toEqual(updated);
+
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("/v1/me");
+    expect(init.method).toBe("PATCH");
+    expect(headerOf(init, "Authorization")).toBe("Bearer token-1");
+    expect(JSON.parse(String(init.body))).toEqual({
+      preferred_language: "es",
+      base_currency: "USD",
+      onboarding_completed: true,
+    });
+  });
+
   it("calls the password reset and email verification endpoints", async () => {
     const forgotMessage = "if the email is registered, a password reset link has been sent";
     const resendMessage =

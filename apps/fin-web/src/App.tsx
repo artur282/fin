@@ -18,6 +18,7 @@ import { ForgotPasswordPage } from "./pages/ForgotPasswordPage";
 import { GoalsPage } from "./pages/GoalsPage";
 import { ImportsPage } from "./pages/ImportsPage";
 import { LoginPage } from "./pages/LoginPage";
+import { OnboardingPage } from "./pages/OnboardingPage";
 import { PlanPage } from "./pages/PlanPage";
 import { ReceiptsPage } from "./pages/ReceiptsPage";
 import { RegisterPage } from "./pages/RegisterPage";
@@ -74,6 +75,7 @@ export default function App() {
               <Route path="/verify-email" element={<VerifyEmailPage />} />
               <Route path="/welcome" element={<WelcomePage />} />
               <Route element={<RequireAuth />}>
+                <Route path="/onboarding" element={<OnboardingPage />} />
                 <Route index element={<DashboardPage />} />
                 <Route path="/accounts" element={<AccountsPage />} />
                 <Route path="/categories" element={<CategoriesPage />} />

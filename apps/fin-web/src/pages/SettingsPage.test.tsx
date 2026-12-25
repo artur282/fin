@@ -18,6 +18,8 @@ const mocks = vi.hoisted(() => ({
   deleteFxRate: vi.fn(),
   signOut: vi.fn(async () => undefined),
   applyProfile: vi.fn(),
+  updateUser: vi.fn(),
+  updateMe: vi.fn(),
   setBaseCurrency: vi.fn(),
   exportBackup: vi.fn(),
   previewBackup: vi.fn(),
@@ -42,6 +44,7 @@ vi.mock("../lib/api", () => ({
     deleteAccount: mocks.deleteAccount,
     revokeDevice: mocks.revokeDevice,
     resendVerificationEmail: mocks.resendVerificationEmail,
+    updateMe: mocks.updateMe,
     fxRates: mocks.fxRates,
     createFxRate: mocks.createFxRate,
     updateFxRate: mocks.updateFxRate,
@@ -63,11 +66,14 @@ vi.mock("../lib/auth", () => ({
       id: "user-1",
       email: "user@example.com",
       base_currency: "EUR",
+      preferred_language: "en",
+      onboarding_completed: true,
       created_at: "2026-01-01T09:00:00Z",
     },
     profile: mocks.profile,
     signIn: vi.fn(),
     signOut: mocks.signOut,
+    updateUser: mocks.updateUser,
     applyProfile: mocks.applyProfile,
   }),
 }));
@@ -171,6 +177,14 @@ describe("SettingsPage data controls", () => {
     mocks.exportData.mockResolvedValue(exportDocument);
     mocks.deleteAccount.mockResolvedValue(undefined);
     mocks.resendVerificationEmail.mockReset();
+    mocks.updateUser.mockReset();
+    mocks.updateMe.mockReset();
+    mocks.updateMe.mockImplementation(async (patch: Record<string, unknown>) => ({
+      ...exportDocument.user,
+      preferred_language: "en",
+      onboarding_completed: true,
+      ...patch,
+    }));
     mocks.fxRates.mockResolvedValue([]);
     mocks.createFxRate.mockResolvedValue(undefined);
     mocks.deleteFxRate.mockResolvedValue(undefined);
@@ -248,6 +262,53 @@ describe("SettingsPage data controls", () => {
     expect(await screen.findByText("export is unavailable")).toBeTruthy();
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(revokeObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("saves preferred language and base currency through PATCH /v1/me", async () => {
+    renderPage();
+    await screen.findByText("user@example.com");
+
+    expect(
+      screen.getByRole("link", { name: "Run setup tour" }).getAttribute("href"),
+    ).toBe("/onboarding");
+
+    fireEvent.change(screen.getByLabelText("Preferred language"), {
+      target: { value: "es" },
+    });
+    fireEvent.change(screen.getByLabelText("Base currency"), {
+      target: { value: "usd" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+
+    await waitFor(() =>
+      expect(mocks.updateMe).toHaveBeenCalledWith({
+        preferred_language: "es",
+        base_currency: "USD",
+      }),
+    );
+    expect(mocks.updateUser).toHaveBeenCalledWith(
+      expect.objectContaining({
+        preferred_language: "es",
+        base_currency: "USD",
+      }),
+    );
+    expect(await screen.findByText("Preferences saved.")).toBeTruthy();
+  });
+
+  it("rejects an invalid base currency before saving preferences", async () => {
+    renderPage();
+    await screen.findByText("user@example.com");
+
+    fireEvent.change(screen.getByLabelText("Base currency"), {
+      target: { value: "US" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save preferences" }));
+
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Currency must be a 3-10 character uppercase code.",
+    );
+    expect(mocks.updateMe).not.toHaveBeenCalled();
   });
 
   it("resends the verification email from the profile card", async () => {
@@ -493,7 +554,32 @@ describe("SettingsPage in local mode", () => {
   afterEach(() => {
     mocks.mode = "server";
     mocks.profile = null;
+    localStorage.clear();
     cleanup();
+  });
+
+  it("saves the local language and links to the setup tour", () => {
+    renderPage();
+
+    expect(
+      screen.getByRole("link", { name: "Run setup tour" }).getAttribute("href"),
+    ).toBe("/onboarding");
+    fireEvent.change(screen.getByLabelText("Preferred language"), {
+      target: { value: "es" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save language" }));
+
+    expect(screen.getByText("Language saved.")).toBeTruthy();
+    expect(mocks.updateUser).toHaveBeenCalledWith(
+      expect.objectContaining({ preferred_language: "es" }),
+    );
+    expect(
+      JSON.parse(
+        localStorage.getItem(
+          "fin:onboarding:0194f0a0-0000-7000-8000-0000000000cc",
+        ) ?? "{}",
+      ),
+    ).toMatchObject({ language: "es" });
   });
 
   it("shows the local profile and hides the server-only cards", () => {

@@ -46,6 +46,7 @@ function renderPage() {
       <Routes>
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/login" element={<LoginLocation />} />
+        <Route path="/onboarding" element={<p>Onboarding tour</p>} />
         <Route path="/" element={<p>Dashboard</p>} />
       </Routes>
     </MemoryRouter>,
@@ -133,6 +134,19 @@ describe("RegisterPage", () => {
     await waitFor(() => expect(mocks.signIn).toHaveBeenCalledWith(user));
     expect(await screen.findByText("Dashboard")).toBeTruthy();
     expect(getAccessToken()).toBe("access-1");
+  });
+
+  it("opens the first-run onboarding tour for a new account", async () => {
+    const newUser = { ...user, onboarding_completed: false };
+    stubApi(() => jsonResponse({ user: newUser, tokens }, 201));
+    renderPage();
+
+    await screen.findByRole("button", { name: "Create account" });
+    fillForm();
+    fireEvent.click(screen.getByRole("button", { name: "Create account" }));
+
+    await waitFor(() => expect(mocks.signIn).toHaveBeenCalledWith(newUser));
+    expect(await screen.findByText("Onboarding tour")).toBeTruthy();
   });
 
   it("shows an already-set-up screen pointing to sign in when registration is closed", async () => {

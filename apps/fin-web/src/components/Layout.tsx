@@ -3,6 +3,7 @@ import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
 import { useAuth } from "../lib/auth";
 import { nativeAvailable } from "../lib/native";
+import { needsOnboarding } from "../lib/onboarding";
 import { SyncBar } from "./SyncBar";
 import { UpdateBanner } from "./UpdateBanner";
 import { Spinner } from "./ui";
@@ -92,7 +93,7 @@ export function PublicOnly({ children }: { children: ReactNode }) {
 }
 
 export function RequireAuth() {
-  const { status } = useAuth();
+  const { status, mode, user } = useAuth();
   const location = useLocation();
 
   if (status === "loading") {
@@ -105,6 +106,15 @@ export function RequireAuth() {
     return (
       <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />
     );
+  }
+  if (
+    needsOnboarding(user, mode) &&
+    location.pathname !== "/onboarding"
+  ) {
+    return <Navigate to="/onboarding" replace />;
+  }
+  if (location.pathname === "/onboarding") {
+    return <Outlet />;
   }
   return <AppShell />;
 }

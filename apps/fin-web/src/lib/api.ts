@@ -86,6 +86,7 @@ import type {
   TransferInput,
   TransferResult,
   User,
+  UserUpdateInput,
   VerifyEmailInput,
 } from "./types";
 
@@ -454,6 +455,10 @@ export const api = {
 
   me(): Promise<User> {
     return request<User>("/v1/me");
+  },
+
+  updateMe(input: UserUpdateInput): Promise<User> {
+    return request<User>("/v1/me", { method: "PATCH", body: input });
   },
 
   devices(): Promise<Device[]> {

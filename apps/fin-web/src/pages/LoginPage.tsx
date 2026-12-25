@@ -45,7 +45,10 @@ export function LoginPage() {
     try {
       const result = await api.login({ email: email.trim(), password });
       await signIn(result.user);
-      navigate(from, { replace: true });
+      navigate(
+        result.user.onboarding_completed === false ? "/onboarding" : from,
+        { replace: true },
+      );
     } catch (caught) {
       setError(describeError(caught));
     } finally {
