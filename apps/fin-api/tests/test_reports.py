@@ -115,7 +115,7 @@ def _add_months_clamped(value: date, months: int) -> date:
 def _note(currency: str, excluded: int) -> str:
     return (
         f"Only {currency} transactions are included; {excluded} transactions in other currencies "
-        "are excluded because v1 has no FX conversion."
+        "are excluded because no FX rate applies."
     )
 
 

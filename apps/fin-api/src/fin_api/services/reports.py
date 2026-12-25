@@ -210,7 +210,7 @@ async def monthly_report(
     else:
         note = (
             f"Only {currency} transactions are included; {tracker.excluded} transactions in "
-            "other currencies are excluded because v1 has no FX conversion."
+            "other currencies are excluded because no FX rate applies."
         )
     return MonthlyReport(
         month=month_label(month),

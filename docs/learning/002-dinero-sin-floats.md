@@ -56,7 +56,7 @@ Así no existen transacciones "medio EUR, medio USD". Una transferencia entre mo
 
 - `window_totals` suma solo `Transaction.currency == currency`.
 - `_excluded_count` cuenta las transacciones vivas de la ventana con otra moneda y las expone como `excluded_transactions`.
-- El informe añade una nota con el texto `"Only {currency} transactions are included; {excluded} transactions in other currencies are excluded because v1 has no FX conversion."`.
+- El informe añade una nota con el texto `"Only {currency} transactions are included; {excluded} transactions in other currencies are excluded because no FX rate applies."`.
 - `budget_status` filtra por `Transaction.currency == budget.currency`, y el informe descarta los presupuestos de otra moneda.
 - El forecast usa la misma moneda para ingresos, gastos y renovaciones; si no hay historial devuelve `method: insufficient_history`.
 

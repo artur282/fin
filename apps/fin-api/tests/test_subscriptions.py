@@ -629,3 +629,34 @@ async def test_detection_uses_utc_today_window(client: httpx.AsyncClient, monkey
     assert await _detect(client, headers) == {"detected": 1, "updated": 0, "skipped": 0}
     subscriptions = await _list(client, headers)
     assert [item["next_renewal"] for item in subscriptions] == ["2017-10-15"]
+
+
+async def test_detection_skips_spanish_essential_categories(client: httpx.AsyncClient) -> None:
+    headers = await auth_headers(client)
+    account = await create_account(client, headers)
+    comida = await create_category(client, headers, name="Comida")
+    alquiler = await create_category(client, headers, name="Alquiler")
+    internet = await create_category(client, headers, name="Internet")
+    ocio = await create_category(client, headers, name="Ocio")
+
+    for merchant, category, amount in (
+        ("Bodega", comida, -1200),
+        ("Arrendador", alquiler, -25000),
+        ("Fibra", internet, -1500),
+        ("Spotify", ocio, -1999),
+    ):
+        for index in range(4):
+            await create_transaction(
+                client,
+                headers,
+                account["id"],
+                date=_days_ago(3 + 30 * index),
+                amount_minor=amount,
+                counterparty=merchant,
+                category_id=category["id"],
+            )
+
+    summary = await _detect(client, headers)
+    assert summary["detected"] == 1
+    items = await _list(client, headers)
+    assert [item["merchant"] for item in items] == ["Spotify"]

@@ -802,5 +802,5 @@ async def test_monthly_report_without_rates_keeps_existing_note_and_excludes(
     assert body["applied_rates"] == []
     assert body["note"] == (
         "Only EUR transactions are included; 1 transactions in other currencies are excluded "
-        "because v1 has no FX conversion."
+        "because no FX rate applies."
     )

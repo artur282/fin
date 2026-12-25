@@ -463,7 +463,7 @@ async def test_s4_monthly_report_totals_note_and_subscriptions(client: httpx.Asy
     assert body["excluded_transactions"] == 1
     assert body["note"] == (
         "Only EUR transactions are included; 1 transactions in other currencies are excluded "
-        "because v1 has no FX conversion."
+        "because no FX rate applies."
     )
 
 
