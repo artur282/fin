@@ -370,7 +370,7 @@ describe("local monthly report", () => {
       excluded_transactions: 1,
       converted_transactions: 0,
       applied_rates: [],
-      note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because v1 has no FX conversion.",
+      note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because no FX rate applies.",
     });
   });
 
@@ -416,7 +416,7 @@ describe("local monthly report", () => {
     expect(report.top_counterparties).toEqual([]);
     expect(report.excluded_transactions).toBe(0);
     expect(report.note).toBe(
-      "Only EUR transactions are included; 0 transactions in other currencies are excluded because v1 has no FX conversion.",
+      "Only EUR transactions are included; 0 transactions in other currencies are excluded because no FX rate applies.",
     );
   });
 });

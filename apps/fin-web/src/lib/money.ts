@@ -166,6 +166,8 @@ export interface CashflowTransaction {
   date: string;
   amount_minor: number;
   currency: string;
+  /** Linked transfer legs are balance moves, not cashflow. */
+  transfer_id?: string | null;
 }
 
 export interface MonthBucket {
@@ -208,6 +210,9 @@ export function monthlyCashflow(
   }
 
   for (const transaction of transactions) {
+    if (transaction.transfer_id) {
+      continue;
+    }
     if (currency !== undefined && normalizeCurrency(transaction.currency) !== currency) {
       continue;
     }

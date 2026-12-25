@@ -113,13 +113,18 @@ export function ReportsPage() {
     ? baseCurrency
     : normalizedCurrency || baseCurrency;
   const reportQuery = useMonthlyReport(month, activeCurrency, !currencyInvalid);
-  const anomaliesQuery = useAnomalies();
+  const anomaliesQuery = useAnomalies(false);
+  const [explainAnomalies, setExplainAnomalies] = useState(false);
+  const explainedQuery = useAnomalies(explainAnomalies);
   const summaryMutation = useMutation({
     mutationFn: (input: { month: string; currency: string }) => api.aiSummary(input),
   });
   const report = reportQuery.data;
   const errorInfo = reportQuery.error ? describeError(reportQuery.error) : null;
   const anomalies = anomaliesQuery.data?.anomalies ?? [];
+  const explainedError =
+    explainAnomalies && explainedQuery.error ? describeError(explainedQuery.error) : null;
+  const aiSummary = explainAnomalies ? (explainedQuery.data?.ai_summary ?? null) : null;
 
   return (
     <>
@@ -210,6 +215,26 @@ export function ReportsPage() {
             anomaliesQuery.data?.summary ??
             "Possible duplicates, unusual expenses and subscription price changes."
           }
+          actions={
+            anomalies.length > 0 ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  if (explainAnomalies) {
+                    void explainedQuery.refetch();
+                  } else {
+                    setExplainAnomalies(true);
+                  }
+                }}
+                disabled={explainAnomalies && explainedQuery.isFetching}
+              >
+                {explainAnomalies && explainedQuery.isFetching
+                  ? "Explaining…"
+                  : "Explain with AI"}
+              </Button>
+            ) : null
+          }
         >
           {anomaliesQuery.isPending ? (
             <Spinner label="Checking anomalies" />
@@ -228,6 +253,27 @@ export function ReportsPage() {
               ))}
             </ul>
           )}
+          {explainAnomalies && explainedQuery.isFetching ? (
+            <div className="mt-3">
+              <Spinner label="Explaining anomalies" />
+            </div>
+          ) : null}
+          {explainedError ? (
+            <div className="mt-3">
+              <ErrorBanner
+                message={explainedError.message}
+                requestId={explainedError.requestId}
+              />
+            </div>
+          ) : null}
+          {aiSummary ? (
+            <div className="mt-3 border-t-2 border-[#111] pt-3">
+              <p className="text-xs font-bold uppercase tracking-[0.1em] text-[#5f5f5f]">
+                AI explanation
+              </p>
+              <p className="mt-1 text-sm text-slate-700">{aiSummary}</p>
+            </div>
+          ) : null}
         </Card>
       </div>
 

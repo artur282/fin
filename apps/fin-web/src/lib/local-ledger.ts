@@ -498,7 +498,7 @@ export function localMonthlyReport(
   const note =
     tracker.converted > 0 || appliedRates.length > 0
       ? `Converted ${tracker.converted} transactions to ${currency} using FX rates; ${tracker.excluded} transactions in other currencies are excluded because no FX rate applies.`
-      : `Only ${currency} transactions are included; ${tracker.excluded} transactions in other currencies are excluded because v1 has no FX conversion.`;
+      : `Only ${currency} transactions are included; ${tracker.excluded} transactions in other currencies are excluded because no FX rate applies.`;
 
   return {
     month,

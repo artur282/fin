@@ -33,15 +33,26 @@ function requirementText(goal: Goal): string {
   if (goal.progress_minor >= goal.target_minor) {
     return "Completed.";
   }
+  const monthsLeft = typeof goal.months_left === "number" ? goal.months_left : null;
+  const required =
+    typeof goal.required_monthly_minor === "number" ? goal.required_monthly_minor : null;
+  if (monthsLeft !== null) {
+    if (monthsLeft <= 0) {
+      return "Target date passed.";
+    }
+    if (required !== null) {
+      return `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
+    }
+  }
   if (monthsUntil(goal.target_date) === 0) {
     return "Target date passed.";
   }
-  const required = requiredMonthlyMinor(
+  const fallback = requiredMonthlyMinor(
     goal.progress_minor,
     goal.target_minor,
     goal.target_date,
   );
-  return `Save ${formatMinor(required, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
+  return `Save ${formatMinor(fallback, goal.currency)}/month to reach it by ${formatDate(goal.target_date)}.`;
 }
 
 
@@ -363,7 +374,8 @@ export function GoalsPage() {
                       <p className="mt-0.5 text-xs text-slate-500">
                         Priority {goal.priority ?? 100} · Required{" "}
                         {formatMinor(goal.required_monthly_minor, goal.currency)}/month ·{" "}
-                        {goal.months_left ?? 0} months left
+                        {goal.months_left ?? 0}{" "}
+                        {(goal.months_left ?? 0) === 1 ? "month" : "months"} left
                       </p>
                     ) : null}
                     {typeof goal.buffer_minor === "number" && goal.buffer_minor > 0 ? (

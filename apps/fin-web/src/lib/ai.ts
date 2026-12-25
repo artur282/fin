@@ -12,6 +12,7 @@ export const AI_PROVIDERS: ReadonlyArray<{ value: AIProviderName; label: string 
   { value: "deepseek", label: "DeepSeek" },
   { value: "mistral", label: "Mistral" },
   { value: "together", label: "Together AI" },
+  { value: "opencode", label: "OpenCode" },
 ];
 
 export function providerLabel(provider: string): string {

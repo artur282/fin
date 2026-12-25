@@ -1060,7 +1060,7 @@ describe("local profile routing", () => {
         },
       ],
       excluded_transactions: 1,
-      note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because v1 has no FX conversion.",
+      note: "Only EUR transactions are included; 1 transactions in other currencies are excluded because no FX rate applies.",
       converted_transactions: 0,
       applied_rates: [],
     });

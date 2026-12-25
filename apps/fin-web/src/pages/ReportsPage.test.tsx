@@ -242,4 +242,55 @@ describe("ReportsPage", () => {
       currency: "EUR",
     });
   });
+
+  it("explains anomalies with AI on demand and shows errors gracefully", async () => {
+    const anomalyList = {
+      anomalies: [
+        {
+          id: "anomaly-1",
+          type: "duplicate",
+          severity: "warning",
+          title: "Possible duplicate",
+          detail: "Two identical -EUR 12.99 charges on 2026-01-10.",
+          transaction_ids: ["t-1", "t-2"],
+          subscription_id: null,
+          amount_minor: -1299,
+          currency: "EUR",
+          date: "2026-01-10",
+        },
+      ],
+      summary: "1 anomaly detected.",
+      ai_summary: null,
+      generated_at: "2026-01-15T00:00:00Z",
+    };
+    mocks.anomalies.mockImplementation((explain: boolean) =>
+      Promise.resolve(
+        explain
+          ? { ...anomalyList, ai_summary: "Likely a duplicate charge at the same shop." }
+          : anomalyList,
+      ),
+    );
+    renderPage();
+
+    expect(await screen.findByText("Possible duplicate")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Explain with AI" }));
+    expect(
+      await screen.findByText("Likely a duplicate charge at the same shop."),
+    ).toBeTruthy();
+    expect(mocks.anomalies).toHaveBeenCalledWith(true);
+    // The deterministic list stays visible after explaining.
+    expect(screen.getByText("Possible duplicate")).toBeTruthy();
+
+    cleanup();
+    mocks.anomalies.mockImplementation((explain: boolean) =>
+      explain
+        ? Promise.reject(new Error("no AI provider is configured"))
+        : Promise.resolve(anomalyList),
+    );
+    renderPage();
+    expect(await screen.findByText("Possible duplicate")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Explain with AI" }));
+    expect(await screen.findByText("no AI provider is configured")).toBeTruthy();
+    expect(screen.getByText("Possible duplicate")).toBeTruthy();
+  });
 });

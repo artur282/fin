@@ -13,9 +13,11 @@ import {
   TextField,
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
+import { useAuth } from "../lib/auth";
 import { accountBalances } from "../lib/balances";
 import { ACCOUNT_TYPES, accountTypeLabel } from "../lib/constants";
 import {
+  DEFAULT_CURRENCY,
   formatMinor,
   isValidCurrencyCode,
   normalizeCurrency,
@@ -27,7 +29,7 @@ import type { Account, AccountType } from "../lib/types";
 const DEFAULT_FORM = {
   name: "",
   type: "checking" as AccountType,
-  currency: "EUR",
+  currency: DEFAULT_CURRENCY,
   institution: "",
   opening: "0.00",
 };
@@ -35,6 +37,11 @@ const DEFAULT_FORM = {
 type AccountForm = typeof DEFAULT_FORM;
 
 export function AccountsPage() {
+  const { user } = useAuth();
+  const baseCurrency = (() => {
+    const candidate = normalizeCurrency(user?.base_currency ?? DEFAULT_CURRENCY);
+    return isValidCurrencyCode(candidate) ? candidate : DEFAULT_CURRENCY;
+  })();
   const queryClient = useQueryClient();
   const accountsQuery = useAccounts();
   const transactionsQuery = useAllTransactions();
@@ -57,14 +64,17 @@ export function AccountsPage() {
     [accounts],
   );
 
-  const [form, setForm] = useState<AccountForm>({ ...DEFAULT_FORM });
+  const [form, setForm] = useState<AccountForm>({
+    ...DEFAULT_FORM,
+    currency: baseCurrency,
+  });
   const [error, setError] = useState<ErrorInfo | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const createMutation = useMutation({
     mutationFn: api.createAccount,
     onSuccess: (account) => {
-      setForm({ ...DEFAULT_FORM });
+      setForm({ ...DEFAULT_FORM, currency: baseCurrency });
       setError(null);
       setNotice(`${account.name} created.`);
       void queryClient.invalidateQueries({ queryKey: queryKeys.accounts });
@@ -256,10 +266,10 @@ export function AccountsPage() {
             <TextField
               label="Currency"
               required
-              maxLength={3}
+              maxLength={10}
               autoComplete="off"
               spellCheck={false}
-              hint="Three-letter ISO-4217 code, for example EUR."
+              hint="Currency code of 3-10 letters or digits, for example EUR or USDC."
               value={form.currency}
               onChange={(event) =>
                 setForm({ ...form, currency: event.target.value.toUpperCase() })

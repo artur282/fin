@@ -132,6 +132,10 @@ export function PlanPage() {
         from_account_id: current.from_account_id || active[0]?.id || "",
         to_account_id: current.to_account_id || active[1]?.id || active[0]?.id || "",
       }));
+      setEventForm((current) => ({
+        ...current,
+        account_id: current.account_id || active[0]?.id || "",
+      }));
       setEvents(evs);
       setReminders(rs);
       setInvestments(invs);
@@ -391,6 +395,14 @@ export function PlanPage() {
             </SelectField>
             <TextField label="Amount" required value={eventForm.amount} onChange={(e) => setEventForm({ ...eventForm, amount: e.target.value })} />
             <TextField label="Currency" value={eventForm.currency} onChange={(e) => setEventForm({ ...eventForm, currency: normalizeCurrency(e.target.value) })} />
+            <SelectField label="Account" value={eventForm.account_id} onChange={(e) => setEventForm({ ...eventForm, account_id: e.target.value })}>
+              <option value="">No account</option>
+              {accounts.map((account) => (
+                <option key={account.id} value={account.id}>
+                  {account.name} ({account.currency})
+                </option>
+              ))}
+            </SelectField>
             <TextField label="Scenario" value={eventForm.scenario} onChange={(e) => setEventForm({ ...eventForm, scenario: e.target.value })} />
             <SelectField label="Recurrence" value={eventForm.recurrence} onChange={(e) => setEventForm({ ...eventForm, recurrence: e.target.value })}>
               <option value="none">None</option><option value="weekly">Weekly</option><option value="monthly">Monthly</option><option value="quarterly">Quarterly</option><option value="yearly">Yearly</option>

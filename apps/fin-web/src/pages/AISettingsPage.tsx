@@ -279,7 +279,7 @@ export function AISettingsPage() {
         >
           <p className="mb-4 text-xs text-slate-500">
             Receipt and scanned-PDF OCR require a vision-capable provider (OpenAI, Anthropic,
-            Gemini, OpenRouter or the mock provider).
+            Gemini, OpenRouter, OpenCode or the mock provider).
           </p>
           {statusQuery.isPending ? (
             <Spinner label="Checking AI availability" />

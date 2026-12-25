@@ -109,6 +109,7 @@ export interface Transaction {
   notes: string | null;
   source: string;
   external_id: string | null;
+  transfer_id?: string | null;
   version: number;
   created_at: string;
   updated_at: string;
@@ -137,6 +138,31 @@ export interface TransactionCreateInput {
   counterparty?: string | null;
   description?: string | null;
   category_id?: string | null;
+}
+
+export interface TransactionUpdateInput {
+  account_id?: string;
+  date?: string;
+  amount_minor?: number;
+  currency?: string;
+  counterparty?: string | null;
+  description?: string | null;
+  category_id?: string | null;
+}
+
+export interface CategoryCreateInput {
+  name: string;
+  kind: "expense" | "income";
+  bucket?: "needs" | "wants" | "savings" | null;
+  parent_id?: string | null;
+  color?: string | null;
+}
+
+export interface CategoryUpdateInput {
+  name?: string;
+  kind?: "expense" | "income";
+  bucket?: "needs" | "wants" | "savings" | null;
+  parent_id?: string | null;
 }
 
 export interface ApiErrorEnvelope {
@@ -466,7 +492,8 @@ export type AIProviderName =
   | "groq"
   | "deepseek"
   | "mistral"
-  | "together";
+  | "together"
+  | "opencode";
 
 export interface AIStatus {
   available: boolean;

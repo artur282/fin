@@ -50,12 +50,15 @@ export function DashboardPage() {
   const buckets = monthlyCashflow(allTransactions, { months: 6, currency });
   const netMinor = sumMinor(buckets.map((bucket) => bucket.netMinor));
   const windowKeys = new Set(buckets.map((bucket) => bucket.key));
-  const cashflowCount = allTransactions.filter(
+  const cashflowTransactions = allTransactions.filter(
+    (transaction) => !transaction.transfer_id,
+  );
+  const cashflowCount = cashflowTransactions.filter(
     (transaction) =>
       transaction.currency.toUpperCase() === currency &&
       windowKeys.has(transaction.date.slice(0, 7)),
   ).length;
-  const otherCurrencyCount = allTransactions.filter(
+  const otherCurrencyCount = cashflowTransactions.filter(
     (transaction) =>
       transaction.currency.toUpperCase() !== currency &&
       windowKeys.has(transaction.date.slice(0, 7)),
@@ -112,9 +115,9 @@ export function DashboardPage() {
               className="border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#5f5f5f]"
             >
               {otherCurrencyCount} transaction{otherCurrencyCount === 1 ? "" : "s"} in other
-              currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow
-              because no FX rate applies on the transaction date. Add FX rates in Settings to
-              convert them.
+              currencies {otherCurrencyCount === 1 ? "is" : "are"} excluded from cashflow; this
+              dashboard shows base-currency ({currency}) totals only. Reports and budgets
+              convert them with the FX rates from Settings.
             </p>
           ) : null}
 

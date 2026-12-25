@@ -118,3 +118,30 @@ describe("GoalsPage", () => {
     await waitFor(() => expect(mocks.createGoal).not.toHaveBeenCalled());
   });
 });
+
+describe("GoalsPage API monthly metrics", () => {
+  it("uses the API required amount on both lines and pluralizes one month", async () => {
+    mocks.goals.mockResolvedValue([
+      {
+        ...goal,
+        progress_minor: 300000,
+        target_minor: 600000,
+        required_monthly_minor: 45700,
+        months_left: 1,
+        priority: 10,
+      },
+    ]);
+    mocks.accounts.mockResolvedValue([]);
+    renderPage();
+
+    expect(
+      await screen.findByText(/Save €457\.00\/month to reach it by/),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(
+        "Priority 10 · Required €457.00/month · 1 month left",
+      ),
+    );
+    expect(document.body.textContent).not.toContain("228.50");
+  });
+});

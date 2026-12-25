@@ -159,6 +159,18 @@ describe("monthlyCashflow", () => {
     expect(buckets.map((bucket) => bucket.netMinor)).toEqual([100, 0, 0, 0, -500, 1500]);
   });
 
+  it("excludes linked transfer legs from cashflow", () => {
+    const buckets = monthlyCashflow(
+      [
+        { date: "2026-12-03", amount_minor: -1000, currency: "EUR" },
+        { date: "2026-12-03", amount_minor: -50000, currency: "EUR", transfer_id: "t-1" },
+        { date: "2026-12-03", amount_minor: 50000, currency: "EUR", transfer_id: "t-1" },
+      ],
+      { months: 1, now, currency: "EUR" },
+    );
+    expect(buckets[0].netMinor).toBe(-1000);
+  });
+
   it("only counts the requested currency", () => {
     const buckets = monthlyCashflow(
       [
