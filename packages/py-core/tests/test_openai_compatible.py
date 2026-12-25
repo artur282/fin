@@ -128,3 +128,26 @@ async def test_retries_server_errors_once(monkeypatch: pytest.MonkeyPatch) -> No
     assert response.text == "ok"
     assert calls["count"] == 2
     await client.aclose()
+
+
+async def test_extra_headers_are_sent() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-opencode-session"] == "session-123"
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": "ok"}, "finish_reason": "stop"}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            },
+        )
+
+    client = make_client(handler)
+    config = make_config().model_copy(
+        update={"extra_headers": {"x-opencode-session": "session-123"}}
+    )
+    provider = OpenAICompatibleProvider(config, "test-key", client=client)
+    response = await provider.chat(
+        ChatRequest(model="test-model", messages=[Message(role=Role.USER, content="hi")])
+    )
+    assert response.text == "ok"
+    await client.aclose()

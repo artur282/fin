@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, date, datetime
 from typing import Any, Literal
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import httpx
 from py_core.ai.adapters.anthropic import AnthropicProvider
@@ -128,6 +128,10 @@ def _provider_config(row: AIProvider) -> ProviderConfig:
     provider_type = base.type if base is not None else ProviderType.OPENAI_COMPATIBLE
     base_url = row.base_url or (base.base_url if base is not None else "https://api.openai.com/v1")
     capabilities = list(base.capabilities) if base is not None else ["chat"]
+    extra_headers: dict[str, str] = {}
+    if row.provider == "opencode":
+        # The OpenCode Go gateway routes requests by session header.
+        extra_headers["x-opencode-session"] = str(uuid4())
     return ProviderConfig(
         id=row.provider,
         type=provider_type,
@@ -136,6 +140,7 @@ def _provider_config(row: AIProvider) -> ProviderConfig:
         models=[row.model],
         capabilities=capabilities,
         default_model=row.model,
+        extra_headers=extra_headers,
     )
 
 
@@ -442,6 +447,18 @@ async def probe_provider(
                 )
             )
         except AppError as exc:
+            if exc.code == ErrorCode.AI_INVALID_RESPONSE:
+                # Some reasoning models spend the tiny probe budget before writing
+                # text; a 200 response still proves reachability and key validity.
+                record_usage(
+                    session,
+                    user_id=row.user_id,
+                    row=row,
+                    kind="probe",
+                    usage=Usage(),
+                    cost_micros=0,
+                )
+                return True, f"{row.model} responded"
             return False, exc.message
         except httpx.RequestError:
             return False, "the AI provider is unreachable"
@@ -455,6 +472,12 @@ async def probe_provider(
     )
     return True, f"{row.model} responded"
 
+
+# Reasoning models spend completion tokens on hidden reasoning before writing the
+# answer, so the output budgets leave room for both.
+_ASK_MAX_TOKENS = 3000
+_SUMMARY_MAX_TOKENS = 1500
+_CATEGORIZE_MAX_TOKENS = 600
 
 _ASK_TOOL_NAMES = (
     "recent_transactions",
@@ -827,7 +850,7 @@ async def ask(
             provider=row.provider,
             pricing=pricing,
             messages=messages,
-            max_tokens=900,
+            max_tokens=_ASK_MAX_TOKENS,
         )
         payload = _AnswerPayload(
             answer=f"(mock) {question}",
@@ -871,7 +894,7 @@ async def ask(
                 provider=row.provider,
                 pricing=pricing,
                 messages=messages,
-                max_tokens=900,
+                max_tokens=_ASK_MAX_TOKENS,
             )
             chat = await _call_provider(
                 settings,
@@ -879,7 +902,7 @@ async def ask(
                 messages,
                 model=model,
                 response_schema=_ASK_TOOL_SCHEMA,
-                max_tokens=900,
+                max_tokens=_ASK_MAX_TOKENS,
             )
             total_in += chat.usage.input_tokens
             total_out += chat.usage.output_tokens
@@ -921,6 +944,12 @@ async def ask(
             total_tokens=total_tokens,
         )
         if chat is None or final_step.answer.strip() == "":
+            if chat is not None and chat.finish_reason == "length":
+                raise AppError(
+                    ErrorCode.AI_INVALID_RESPONSE,
+                    "the AI provider ran out of output tokens before answering",
+                    details={"reason": "length"},
+                )
             raise AppError(
                 ErrorCode.AI_INVALID_RESPONSE,
                 "the AI provider returned an invalid answer",
@@ -1213,7 +1242,7 @@ async def _ai_suggestion(
         provider=provider.provider,
         pricing=pricing,
         messages=messages,
-        max_tokens=200,
+        max_tokens=_CATEGORIZE_MAX_TOKENS,
     )
     chat = await _call_provider(
         settings,
@@ -1221,7 +1250,7 @@ async def _ai_suggestion(
         messages,
         model=provider.model,
         response_schema=_CATEGORIZE_SCHEMA,
-        max_tokens=200,
+        max_tokens=_CATEGORIZE_MAX_TOKENS,
     )
     record_usage(
         session,

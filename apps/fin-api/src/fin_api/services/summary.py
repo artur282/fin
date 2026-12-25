@@ -184,7 +184,7 @@ async def monthly_summary(
                 provider=provider.provider,
                 pricing=pricing,
                 messages=messages,
-                max_tokens=500,
+                max_tokens=ai_gateway._SUMMARY_MAX_TOKENS,
             )
             usage = Usage()
             record_usage(
@@ -212,7 +212,7 @@ async def monthly_summary(
             provider=provider.provider,
             pricing=pricing,
             messages=messages,
-            max_tokens=500,
+            max_tokens=ai_gateway._SUMMARY_MAX_TOKENS,
         )
         chat = await ai_gateway._call_provider(
             settings,
@@ -220,7 +220,7 @@ async def monthly_summary(
             messages,
             model=model or provider.model,
             response_schema=_SUMMARY_SCHEMA,
-            max_tokens=500,
+            max_tokens=ai_gateway._SUMMARY_MAX_TOKENS,
         )
         parsed = _SummaryPayload.model_validate_json(chat.text)
         cost = estimate_cost_micros(pricing, chat.usage)

@@ -68,3 +68,14 @@ def test_save_writes_valid_json(tmp_path: Path) -> None:
     path = tmp_path / "config.json"
     AppConfig().save(path)
     assert json.loads(path.read_text(encoding="utf-8"))["default_provider"] == "mock"
+
+
+def test_opencode_provider_uses_go_gateway_and_pricing() -> None:
+    providers = builtin_providers()
+    opencode = providers["opencode"]
+    assert opencode.base_url == "https://opencode.ai/zen/go/v1"
+    assert "vision" in opencode.capabilities
+    assert opencode.default_model == "deepseek-v4.1-flash"
+    price = opencode.pricing["deepseek-v4.1-flash"]
+    assert price.input_micros_per_million == 120_000
+    assert price.output_micros_per_million == 480_000

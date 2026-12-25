@@ -36,6 +36,9 @@ class ProviderConfig(BaseModel):
     default_model: str | None = None
     pricing: dict[str, ModelPricing] = Field(default_factory=dict)
     default_pricing: ModelPricing = Field(default_factory=ModelPricing)
+    # Extra request headers a provider needs on every call (for example OpenCode's
+    # x-opencode-session routing header).
+    extra_headers: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("base_url")
     @classmethod
@@ -257,10 +260,12 @@ def builtin_providers() -> dict[str, ProviderConfig]:
         ProviderConfig(
             id="opencode",
             type=ProviderType.OPENAI_COMPATIBLE,
-            base_url="https://opencode.ai/zen/v1",
+            base_url="https://opencode.ai/zen/go/v1",
             api_key_env="OPENCODE_API_KEY",
-            models=[],
-            capabilities=["chat"],
+            models=["deepseek-v4.1-flash"],
+            capabilities=["chat", "vision"],
+            default_model="deepseek-v4.1-flash",
+            pricing={"deepseek-v4.1-flash": price(120_000, 480_000)},
         ),
         ProviderConfig(
             id="ollama",

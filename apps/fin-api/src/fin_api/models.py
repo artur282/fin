@@ -406,7 +406,7 @@ class AIProvider(Base, TimestampMixin):
         UniqueConstraint("user_id", "provider", name="uq_ai_providers_user_provider"),
         CheckConstraint(
             "provider in ('mock', 'openai', 'anthropic', 'gemini', 'openrouter', "
-            "'groq', 'deepseek', 'mistral', 'together')",
+            "'groq', 'deepseek', 'mistral', 'together', 'opencode')",
             name="provider_valid",
         ),
         CheckConstraint("provider = 'mock' or secret is not null", name="secret_required"),

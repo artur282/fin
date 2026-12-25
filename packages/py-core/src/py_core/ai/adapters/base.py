@@ -38,6 +38,7 @@ class HttpProvider(Provider):
         headers = {"content-type": "application/json"}
         if self._api_key:
             headers["authorization"] = f"Bearer {self._api_key}"
+        headers.update(self._config.extra_headers)
         return headers
 
     def _require_api_key(self) -> None:

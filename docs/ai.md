@@ -29,12 +29,18 @@ Or the web at `/settings/ai`. The API key is sent once, encrypted with
 AES-256-GCM and never returned by any endpoint.
 
 Supported provider ids: `mock`, `openai`, `anthropic`, `gemini`,
-`openrouter`, `groq`, `deepseek`, `mistral`, `together`. `mock` is
-deterministic and needs no key; it is for tests and demos only.
+`openrouter`, `groq`, `deepseek`, `mistral`, `together`, `opencode`. `mock` is
+deterministic and needs no key; it is for tests and demos only. `opencode`
+targets the OpenCode Go gateway (`https://opencode.ai/zen/go/v1`, default
+model `deepseek-v4.1-flash`) and automatically sends the required
+`x-opencode-session` routing header on every request. Ask, summaries and
+categorization use larger output budgets so reasoning models can spend tokens
+thinking before they write the JSON answer.
 
 Vision-capable providers are required for receipt OCR and scanned-PDF OCR. The
-built-in catalog marks `mock`, `openai`, `anthropic`, `gemini` and
-`openrouter` as vision-capable; other built-in providers default to chat only.
+built-in catalog marks `mock`, `openai`, `anthropic`, `gemini`,
+`openrouter` and `opencode` as vision-capable; other built-in providers default
+to chat only.
 Requesting OCR with an explicitly selected non-vision provider returns
 `unsupported_provider` (400), and having no enabled vision provider returns
 `ai_unavailable` (503) with `reason: "no_vision_provider"`.
