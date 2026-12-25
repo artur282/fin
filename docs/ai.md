@@ -25,7 +25,9 @@ fin providers test <id>
 fin providers remove <id>
 ```
 
-Or the web at `/settings/ai`. The API key is sent once, encrypted with
+Or the web at `/settings/ai`. New accounts can also connect their provider
+during the first-run onboarding tour (`/onboarding`), where a provider and API
+key can be saved or skipped. The API key is sent once, encrypted with
 AES-256-GCM and never returned by any endpoint.
 
 Supported provider ids: `mock`, `openai`, `anthropic`, `gemini`,
@@ -54,8 +56,11 @@ fin ask "What is my forecast for the next three months?" --json
 
 The API builds a bounded context from real data: account balances (with
 `balance_formatted`), categories, the current month report, budgets, six
-forecast months, active subscriptions, aggregates and the last 20 transactions
-with `amount_formatted` major-unit strings (for example `-15,400.00 VES`). The
+forecast months, active subscriptions, aggregates, the user's
+`preferred_language` (`en` or `es`, set during onboarding or in Settings) and
+the last 20 transactions with `amount_formatted` major-unit strings (for
+example `-15,400.00 VES`). The system prompt tells the model to answer in that
+preferred language when present, otherwise in the question's language. The
 model must cite `transaction_ids` and/or `aggregate_ids`; the API validates them
 and returns `insufficient_data` when the answer has no valid citation and no
 proposed action.
