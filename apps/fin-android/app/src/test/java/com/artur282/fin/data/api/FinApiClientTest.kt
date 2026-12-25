@@ -6,6 +6,7 @@ import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
 import io.ktor.http.headersOf
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -96,6 +97,29 @@ class FinApiClientTest {
         assertEquals(800_000L, report.appliedRates.single().rateMicros)
         assertEquals("USD", report.appliedRates.single().fromCurrency)
         assertEquals(false, report.appliedRates.single().reciprocal)
+    }
+
+    @Test
+    fun createAccountSendsExplicitRequiredFieldsIncludingDefaultType() = runTest {
+        var payload = ""
+        val engine = MockEngine { request ->
+            payload = (request.body as TextContent).text
+            respondJson(
+                """{"id":"acc-1","name":"Wallet","type":"checking","currency":"USDC"}""",
+            )
+        }
+        val client = FinApiClient(FakeTokens(), engine)
+
+        val account = client.createAccount(
+            AccountCreateRequest(name = "Wallet", type = "checking", currency = "USDC"),
+        )
+
+        assertEquals("acc-1", account.id)
+        assertEquals("checking", account.type)
+        assertEquals("USDC", account.currency)
+        assertTrue(payload.contains("\"type\":\"checking\""))
+        assertTrue(payload.contains("\"currency\":\"USDC\""))
+        assertTrue(payload.contains("\"opening_balance_minor\":0"))
     }
 
     @Test

@@ -59,6 +59,11 @@ class LocalProfileRepository(
         return updated
     }
 
+    /** Aligns the pristine starter account with a newly chosen default currency. */
+    suspend fun syncStarterCurrency(currency: String) {
+        seed.syncStarterCurrency(currency)
+    }
+
     /** Finishes or skips the first-run tour for a local profile. */
     fun completeOnboarding(
         language: String,

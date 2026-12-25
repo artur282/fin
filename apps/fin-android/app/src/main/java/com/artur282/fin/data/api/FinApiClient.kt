@@ -184,8 +184,18 @@ class FinApiClient(
     override suspend fun accounts(): List<AccountDto> =
         authorizedGet("/v1/accounts").body()
 
-    override suspend fun createAccount(request: AccountCreateRequest): AccountDto =
-        authorizedJson(HttpMethod.Post, "/v1/accounts", encode(request)).body()
+    override suspend fun createAccount(request: AccountCreateRequest): AccountDto {
+        // Send every required field explicitly: kotlinx.serialization omits
+        // properties equal to their defaults (e.g. type = "checking"), and the
+        // API requires type even when it matches the default.
+        val payload = buildJsonObject {
+            put("name", request.name)
+            put("type", request.type)
+            put("currency", request.currency)
+            put("opening_balance_minor", request.openingBalanceMinor)
+        }
+        return authorizedJson(HttpMethod.Post, "/v1/accounts", payload.toString()).body()
+    }
 
     override suspend fun updateMe(
         preferredLanguage: String?,

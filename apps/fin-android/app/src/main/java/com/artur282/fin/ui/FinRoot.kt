@@ -91,8 +91,10 @@ fun FinRoot(container: AppContainer) {
             var onboardingDone by remember {
                 mutableStateOf(container.tokenStore.onboardingCompleted())
             }
+            var onboardingRun by remember { mutableStateOf(0) }
             if (!onboardingDone) {
                 val onboardingViewModel: OnboardingViewModel = viewModel(
+                    key = "onboarding-server-$onboardingRun",
                     factory = OnboardingViewModel.factory(
                         api = container.api,
                         profiles = container.tokenStore,
@@ -107,7 +109,10 @@ fun FinRoot(container: AppContainer) {
                     MainShell(
                         container,
                         local = false,
-                        onReplayOnboarding = { onboardingDone = false },
+                        onReplayOnboarding = {
+                            onboardingRun += 1
+                            onboardingDone = false
+                        },
                     )
                 }
             }
@@ -118,8 +123,10 @@ fun FinRoot(container: AppContainer) {
             var onboardingDone by remember {
                 mutableStateOf(container.tokenStore.localProfile()?.onboardingCompleted != false)
             }
+            var onboardingRun by remember { mutableStateOf(0) }
             if (!onboardingDone) {
                 val onboardingViewModel: OnboardingViewModel = viewModel(
+                    key = "onboarding-local-$onboardingRun",
                     factory = OnboardingViewModel.factory(
                         api = null,
                         profiles = container.tokenStore,
@@ -134,7 +141,10 @@ fun FinRoot(container: AppContainer) {
                     MainShell(
                         container,
                         local = true,
-                        onReplayOnboarding = { onboardingDone = false },
+                        onReplayOnboarding = {
+                            onboardingRun += 1
+                            onboardingDone = false
+                        },
                     )
                 }
             }

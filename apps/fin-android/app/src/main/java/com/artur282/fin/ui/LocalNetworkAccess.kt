@@ -17,7 +17,7 @@ import com.artur282.fin.domain.LocalNetwork
 /** Asks Android for ACCESS_LOCAL_NETWORK only when the URL targets a LAN host. */
 class LocalNetworkAccessGate(private val context: Context) {
     fun needsPermission(baseUrl: String): Boolean {
-        if (Build.VERSION.SDK_INT < 36) return false
+        if (!LocalNetwork.requiresRuntimePermission(Build.VERSION.SDK_INT)) return false
         if (!LocalNetwork.requiresLocalNetworkPermission(baseUrl)) return false
         return ContextCompat.checkSelfPermission(
             context,

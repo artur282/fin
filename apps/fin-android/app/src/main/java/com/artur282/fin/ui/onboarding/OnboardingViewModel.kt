@@ -196,21 +196,30 @@ class OnboardingViewModel(
         }
         if (current.busy) return
         if (local) {
-            runCatching {
-                localProfiles?.changeLanguage(current.language)
-                localProfiles?.changeBaseCurrency(code)
-            }.onFailure { failure ->
-                _state.update { it.copy(error = failure.message, busy = false) }
-                return
-            }
-            _state.update {
-                it.copy(
-                    defaultCurrency = code,
-                    accountCurrency = if (it.accountCurrency.isBlank()) code else it.accountCurrency,
-                    step = OnboardingStep.AI,
-                    busy = false,
-                    error = null,
-                )
+            viewModelScope.launch {
+                _state.update { it.copy(busy = true, error = null, requestId = null) }
+                try {
+                    localProfiles?.changeLanguage(current.language)
+                    localProfiles?.changeBaseCurrency(code)
+                    localProfiles?.syncStarterCurrency(code)
+                    _state.update {
+                        it.copy(
+                            defaultCurrency = code,
+                            accountCurrency = if (it.accountCurrency.isBlank()) code else it.accountCurrency,
+                            step = OnboardingStep.AI,
+                            busy = false,
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    _state.update {
+                        it.copy(
+                            busy = false,
+                            error = e.message ?: "Could not save the default currency.",
+                        )
+                    }
+                }
             }
             return
         }

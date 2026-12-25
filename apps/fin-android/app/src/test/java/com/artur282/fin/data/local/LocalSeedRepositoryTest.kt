@@ -90,6 +90,47 @@ class LocalSeedRepositoryTest {
     }
 
     @Test
+    fun syncStarterCurrencyUpdatesThePristineCashAccountAndItsOutboxPayload() = runTest {
+        val seed = LocalSeedRepository(store)
+        seed.seedIfEmpty("EUR")
+
+        assertTrue(seed.syncStarterCurrency("usdc"))
+
+        assertEquals("USDC", store.allAccounts().single().currency)
+        val accountMutation = store.pendingMutations(50).single { it.entity == "account" }
+        assertTrue(accountMutation.payloadJson.contains("\"currency\":\"USDC\""))
+    }
+
+    @Test
+    fun syncStarterCurrencyLeavesAnAccountWithTransactionsAlone() = runTest {
+        val seed = LocalSeedRepository(store)
+        seed.seedIfEmpty("EUR")
+        val account = store.allAccounts().single()
+        store.upsertTransaction(
+            TransactionEntity(
+                id = "tx-1",
+                accountId = account.id,
+                date = "2026-12-25",
+                amountMinor = -1200,
+                currency = "EUR",
+                counterparty = "Shop",
+                description = null,
+                categoryId = null,
+                notes = null,
+                source = "android",
+                externalId = null,
+                version = 0,
+                createdAt = "2026-12-25T00:00:00Z",
+                updatedAt = "2026-12-25T00:00:00Z",
+                deletedAt = null,
+            ),
+        )
+
+        assertFalse(seed.syncStarterCurrency("USDC"))
+        assertEquals("EUR", store.allAccounts().single().currency)
+    }
+
+    @Test
     fun seedPayloadsMatchTheCreateSchemas() = runTest {
         LocalSeedRepository(store).seedIfEmpty("ARS")
 

@@ -16,6 +16,13 @@ import java.util.UUID
 fun interface LedgerSeeder {
     /** True when this call created the rows; false when the ledger already had data. */
     suspend fun seedIfEmpty(baseCurrency: String): Boolean
+
+    /**
+     * Keeps the untouched starter Cash account aligned with the onboarding
+     * default currency. Once the ledger has transactions or more accounts,
+     * currencies stay untouched.
+     */
+    suspend fun syncStarterCurrency(currency: String): Boolean = false
 }
 
 /**
@@ -85,6 +92,37 @@ class LocalSeedRepository(
                 ),
             )
         }
+        true
+    }
+
+    override suspend fun syncStarterCurrency(currency: String): Boolean = store.inTransaction {
+        val value = currency.trim().uppercase(Locale.ROOT)
+        val accounts = store.allAccounts()
+        if (accounts.size != 1) return@inTransaction false
+        val account = accounts.single()
+        if (account.name != CASH_ACCOUNT || account.currency == value) return@inTransaction false
+        if (store.allTransactions().isNotEmpty()) return@inTransaction false
+        val stamp = now()
+        store.putAccount(account.copy(currency = value, updatedAt = stamp))
+        store.outboxForEntity(account.id)
+            .filter {
+                it.entity == ENTITY_ACCOUNT &&
+                    it.op == OP_CREATE &&
+                    it.state == OutboxMutationEntity.STATE_PENDING
+            }
+            .forEach { mutation ->
+                store.putOutbox(
+                    mutation.copy(
+                        payloadJson = PayloadJson.encodeToString(
+                            AccountCreatePayload(
+                                name = account.name,
+                                type = account.type,
+                                currency = value,
+                            ),
+                        ),
+                    ),
+                )
+            }
         true
     }
 

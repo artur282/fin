@@ -11,6 +11,13 @@ object LocalNetwork {
         "Local network permission is required to reach this server. " +
             "Allow nearby devices for Fin in Android settings and try again."
 
+    /**
+     * ACCESS_LOCAL_NETWORK is a runtime permission from API 37. On older
+     * releases (including API 36) the OS does not know the permission, so the
+     * permission check would always be denied and block LAN logins.
+     */
+    fun requiresRuntimePermission(sdkInt: Int): Boolean = sdkInt >= 37
+
     /** True when [rawUrl] points at a private/link-local LAN host (not loopback). */
     fun requiresLocalNetworkPermission(rawUrl: String): Boolean {
         val host = extractHost(rawUrl) ?: return false

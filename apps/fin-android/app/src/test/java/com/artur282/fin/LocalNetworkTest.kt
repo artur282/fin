@@ -8,6 +8,13 @@ import org.junit.Test
 class LocalNetworkTest {
 
     @Test
+    fun runtimePermissionIsOnlyRequiredFromApi37() {
+        assertFalse(LocalNetwork.requiresRuntimePermission(36))
+        assertFalse(LocalNetwork.requiresRuntimePermission(35))
+        assertTrue(LocalNetwork.requiresRuntimePermission(37))
+    }
+
+    @Test
     fun privateLanHostsRequireThePermission() {
         assertTrue(LocalNetwork.requiresLocalNetworkPermission("http://10.0.2.2:8000"))
         assertTrue(LocalNetwork.requiresLocalNetworkPermission("https://192.168.1.10:8443/v1"))
