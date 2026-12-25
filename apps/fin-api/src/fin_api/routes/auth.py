@@ -40,6 +40,7 @@ from fin_api.schemas import (
     RegistrationStatusOut,
     TokenPair,
     UserOut,
+    UserUpdate,
 )
 from fin_api.security import (
     auth_token_expiry,
@@ -76,6 +77,8 @@ def _user_out(user: User) -> UserOut:
         id=user.id,
         email=user.email,
         base_currency=user.base_currency,
+        preferred_language=user.preferred_language,
+        onboarding_completed=user.onboarding_completed_at is not None,
         created_at=user.created_at,
     )
 
@@ -234,6 +237,7 @@ async def register(
         email=email,
         password_hash=hash_password(payload.password),
         base_currency=payload.base_currency,
+        preferred_language="en",
         email_verified_at=None if settings.email_verification_required else now,
     )
     session.add(user)
@@ -485,6 +489,24 @@ async def resend_verification(
 
 @router.get("/me", response_model=UserOut)
 async def read_me(user: User = Depends(get_current_user)) -> UserOut:
+    return _user_out(user)
+
+
+@router.patch("/me", response_model=UserOut)
+async def update_me(
+    payload: UserUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> UserOut:
+    fields = payload.model_dump(exclude_unset=True)
+    if fields.get("preferred_language") is not None:
+        user.preferred_language = fields["preferred_language"]
+    if fields.get("base_currency") is not None:
+        user.base_currency = fields["base_currency"]
+    if fields.get("onboarding_completed") is not None:
+        user.onboarding_completed_at = datetime.now(UTC) if fields["onboarding_completed"] else None
+    await session.commit()
+    await session.refresh(user)
     return _user_out(user)
 
 

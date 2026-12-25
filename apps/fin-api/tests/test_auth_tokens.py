@@ -197,7 +197,14 @@ async def test_verification_required_register_gates_login_until_verified(
 
         assert registered.status_code == 201, registered.text
         body = registered.json()
-        assert set(body) == {"id", "email", "base_currency", "created_at"}
+        assert set(body) == {
+            "id",
+            "email",
+            "base_currency",
+            "preferred_language",
+            "onboarding_completed",
+            "created_at",
+        }
         assert body["email"] == "user@example.com"
         assert "tokens" not in body
         assert client.cookies.get("fin_refresh") is None

@@ -86,7 +86,8 @@ _CATEGORIZE_SCHEMA: dict[str, Any] = {
 
 _ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided, the
 attachment facts and the results of read-only tools. Never invent transactions, amounts,
-categories or dates. Answer in the same language as the question. Cite every factual claim
+categories or dates. Answer in the user's preferred_language from the data (en or es) when
+present; otherwise answer in the same language as the question. Cite every factual claim
 about existing data with transaction_ids from provided or tool-returned transactions and/or
 aggregate_ids from the provided aggregates or tool results. You may request read-only tools by
 returning tool_calls with a name and arguments object; available tools are
@@ -429,6 +430,7 @@ async def build_context(
 
     context = {
         "as_of": today.isoformat(),
+        "preferred_language": user.preferred_language,
         "currency": user.base_currency,
         "accounts": account_rows,
         "categories": category_rows,

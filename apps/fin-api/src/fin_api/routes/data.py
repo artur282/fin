@@ -95,7 +95,14 @@ async def export_data(
     return DataExport(
         schema_version=_SCHEMA_VERSION,
         exported_at=datetime.now(UTC),
-        user=UserOut.model_validate(user, from_attributes=True),
+        user=UserOut(
+            id=user.id,
+            email=user.email,
+            base_currency=user.base_currency,
+            preferred_language=user.preferred_language,
+            onboarding_completed=user.onboarding_completed_at is not None,
+            created_at=user.created_at,
+        ),
         accounts=[AccountOut.model_validate(account_payload(row)) for row in accounts],
         categories=[CategoryOut.model_validate(category_payload(row)) for row in categories],
         transactions=[

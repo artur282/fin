@@ -129,11 +129,29 @@ class TokenPair(BaseModel):
     expires_in: int
 
 
+PreferredLanguage = Literal["en", "es"]
+
+
 class UserOut(BaseModel):
     id: UUID
     email: str
     base_currency: str
+    preferred_language: str
+    onboarding_completed: bool
     created_at: datetime
+
+
+class UserUpdate(APIModel):
+    preferred_language: PreferredLanguage | None = None
+    base_currency: str | None = None
+    onboarding_completed: bool | None = None
+
+    @field_validator("base_currency")
+    @classmethod
+    def _normalize_base_currency(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return normalize_currency(value)
 
 
 class DeviceOut(BaseModel):

@@ -119,6 +119,8 @@ async def test_export_returns_the_full_user_document_without_secrets(
         "id": me["id"],
         "email": "user@example.com",
         "base_currency": "EUR",
+        "preferred_language": "en",
+        "onboarding_completed": False,
         "created_at": me["created_at"],
     }
 
