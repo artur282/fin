@@ -52,12 +52,29 @@ fin ask "How much did I spend on groceries this month?"
 fin ask "What is my forecast for the next three months?" --json
 ```
 
-The API builds a bounded context from real data: account balances, the current
-month report, budgets, six forecast months, active subscriptions and the last 20
-transactions. The model must cite `transaction_ids` and/or `aggregate_ids`;
-the API validates them and returns `insufficient_data` when the answer has no
-valid citation. The web renders the answer with an "AI" label and the cited
-rows. Responses include usage counts and additive `estimated_cost_micros`.
+The API builds a bounded context from real data: account balances (with
+`balance_formatted`), categories, the current month report, budgets, six
+forecast months, active subscriptions, aggregates and the last 20 transactions
+with `amount_formatted` major-unit strings (for example `-15,400.00 VES`). The
+model must cite `transaction_ids` and/or `aggregate_ids`; the API validates them
+and returns `insufficient_data` when the answer has no valid citation and no
+proposed action.
+
+`POST /v1/ai/ask` also accepts `history` (up to 12 `{role, content}` messages,
+for a threaded chat) and `attachments` (up to 4 images or PDFs, 5 MiB each).
+Image attachments and scanned PDF pages go through the vision extractor;
+text PDFs contribute up to 5 pages of extracted text. Attachment facts include
+counterparty, date, direction (`expense` or `income`), positive amount with
+`amount_formatted`, currency and duplicate-transaction summaries.
+
+Ask never writes to the ledger. Instead the model returns `proposed_actions`
+drafts: `create_transaction` (signed `amount_minor`, account/category ids
+validated against your real data, duplicate detection) or
+`create_planned_event` (with `recurrence` for monthly income/expenses). The web
+Ask page shows draft cards with **Confirm** / **Dismiss**; confirming calls the
+existing `POST /v1/transactions` or `POST /v1/planned-events` endpoint and
+refreshes the app data. Invalid drafts (unknown account/category or currency
+mismatch) are dropped server-side.
 
 Without a provider, `/ask` returns `ai_unavailable` (503) and the CLI exits
 with code 3. `fin ask --no-ai` always exits 3 without a network call.
@@ -83,18 +100,22 @@ fin --json --provider openai ocr receipt.jpg
 
 `POST /v1/ai/ocr` accepts `{"image_base64": "..."}` plus optional
 `provider_id`/`model` and returns `{merchant, date, amount_minor, currency,
-provider, model, usage}`. The image is decoded strictly from base64, capped at
-5 MiB, checked for JPEG/PNG/WebP magic bytes and re-encoded with Pillow to strip
-metadata (including EXIF) before the provider call. Images are never stored.
-The request goes through the same cost caps and records an `ai_usage` row with
-kind `ocr`. `fin --no-ai ocr IMAGE`, cost caps and no configured vision provider
-map to exit 3; an explicitly selected non-vision provider
-(`unsupported_provider`) exits 2.
+direction, provider, model, usage}`. `direction` is `expense` for receipts,
+purchases and money sent, and `income` for money received such as a bank
+transfer received, a deposit or a refund (legacy payloads default to
+`expense`). The image is decoded strictly from base64, capped at 5 MiB, checked
+for JPEG/PNG/WebP magic bytes and re-encoded with Pillow to strip metadata
+(including EXIF) before the provider call. Images are never stored. The request
+goes through the same cost caps and records an `ai_usage` row with kind `ocr`.
+`fin --no-ai ocr IMAGE`, cost caps and no configured vision provider map to
+exit 3; an explicitly selected non-vision provider (`unsupported_provider`)
+exits 2.
 
 The web `/receipts` page previews the selected image, fills merchant, date,
-amount and currency from OCR, lets the user choose account and category, and
-creates a negative expense transaction on confirmation (a positive receipt
-total is saved as an expense). Local profiles see a server-required notice.
+amount, currency and type (Expense/Income, prefilled from `direction`), lets
+the user choose account and category, and creates a negative expense or a
+positive income transaction on confirmation. Local profiles see a
+server-required notice.
 
 For PDF imports, when `/v1/imports/preview-pdf` finds no text table it renders
 pages as bounded JPEGs and OCRs each one with the same vision provider, then
