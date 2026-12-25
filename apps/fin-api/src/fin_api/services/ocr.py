@@ -9,7 +9,7 @@ import re
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from datetime import date as DateOnly
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from PIL import Image, UnidentifiedImageError
@@ -44,25 +44,30 @@ _OCR_MAX_TOKENS = 300
 OCR_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["merchant", "date", "amount_minor", "currency"],
+    "required": ["merchant", "date", "amount_minor", "currency", "direction"],
     "properties": {
         "merchant": {"type": "string", "minLength": 1, "maxLength": 160},
         "date": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
         "amount_minor": {"type": "integer"},
-        "currency": {"type": "string", "pattern": r"^[A-Z]{3}$"},
+        "currency": {"type": "string", "pattern": r"^[A-Z0-9]{3,10}$"},
+        "direction": {"type": "string", "enum": ["expense", "income"]},
     },
 }
 
-_OCR_SYSTEM = """You extract one receipt into JSON. Read the image and return ONLY a JSON
-object with merchant (non-empty string), date (YYYY-MM-DD), amount_minor (integer amount in
-minor units, for example 12.50 EUR is 1250) and currency (three-letter uppercase ISO-4217
-code). Never invent values that are not visible in the receipt. Return JSON only."""
+_OCR_SYSTEM = """You extract one receipt or bank-transfer proof into JSON. Read the image and
+return ONLY a JSON object with merchant (non-empty string: the store name, or the
+sender/counterparty on a transfer), date (YYYY-MM-DD), amount_minor (positive integer total in
+minor units, for example 12.50 USD is 1250), currency (3-10 uppercase letters or digits, for
+example USD, VES, USDC) and direction ("expense" for purchases, receipts, invoices and money
+sent; "income" for money received such as a received bank transfer, deposit or refund). The
+amount is always the positive magnitude; direction carries the sign. Never invent values that
+are not visible in the image. Return JSON only."""
 
-_OCR_USER = "Extract merchant, date, amount_minor and currency from this receipt image."
+_OCR_USER = "Extract merchant, date, amount_minor, currency and direction from this document image."
 
 
 class ReceiptPayload(BaseModel):
-    """Strictly validated receipt fields returned by the vision model."""
+    """Strictly validated receipt or transfer fields returned by the vision model."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -70,6 +75,7 @@ class ReceiptPayload(BaseModel):
     date: DateOnly
     amount_minor: int = Field(strict=True, ge=_INT64_MIN, le=_INT64_MAX)
     currency: str
+    direction: Literal["expense", "income"] = "expense"
 
     @field_validator("merchant")
     @classmethod

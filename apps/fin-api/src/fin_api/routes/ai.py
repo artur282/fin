@@ -242,14 +242,21 @@ async def ask_ai(
     settings: Settings = Depends(get_app_settings),
     session: AsyncSession = Depends(get_session),
 ) -> AIAskResponse:
-    response = await ask(
-        session,
-        settings,
-        user,
-        request.question,
-        request.provider_id,
-        request.model,
-    )
+    try:
+        response = await ask(
+            session,
+            settings,
+            user,
+            request.question,
+            request.provider_id,
+            request.model,
+            history=request.history,
+            attachments=request.attachments,
+        )
+    except AppError:
+        # Attachment OCR may already have recorded usage before a later failure.
+        await session.commit()
+        raise
     await session.commit()
     return response
 
@@ -286,7 +293,11 @@ async def ocr_receipt(
             user,
             counterparty=result.receipt.merchant,
             description=None,
-            amount_minor=-abs(result.receipt.amount_minor),
+            amount_minor=(
+                abs(result.receipt.amount_minor)
+                if result.receipt.direction == "income"
+                else -abs(result.receipt.amount_minor)
+            ),
             currency=result.receipt.currency,
             allow_ai=False,
         )
@@ -315,6 +326,7 @@ async def ocr_receipt(
         date=result.receipt.date,
         amount_minor=result.receipt.amount_minor,
         currency=result.receipt.currency,
+        direction=result.receipt.direction,
         provider=result.provider,
         model=result.model,
         usage=AIUsageOut(**result.usage.model_dump(), estimated_cost_micros=result.cost_micros),

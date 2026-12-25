@@ -750,10 +750,48 @@ class AICitationOut(BaseModel):
     aggregate_ids: list[str] = Field(default_factory=list)
 
 
+class AIAskHistoryMessage(APIModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class AIAskAttachment(APIModel):
+    filename: str = Field(min_length=1, max_length=160)
+    media_type: Literal["image/png", "image/jpeg", "image/webp", "application/pdf"]
+    data_base64: str = Field(min_length=1, max_length=8_000_000)
+
+
 class AIAskRequest(APIModel):
-    question: str = Field(min_length=1, max_length=2000)
+    question: str = Field(default="", max_length=2000)
     provider_id: UUID | None = None
     model: str | None = Field(default=None, min_length=1, max_length=120)
+    history: list[AIAskHistoryMessage] = Field(default_factory=list, max_length=12)
+    attachments: list[AIAskAttachment] = Field(default_factory=list, max_length=4)
+
+    @model_validator(mode="after")
+    def _needs_question_or_attachment(self) -> AIAskRequest:
+        if not self.question.strip() and not self.attachments:
+            raise ValueError("question or attachment is required")
+        return self
+
+
+class AIProposedActionOut(BaseModel):
+    kind: Literal["create_transaction", "create_planned_event"]
+    direction: EventDirection
+    amount_minor: int
+    amount_formatted: str
+    currency: str
+    account_id: UUID | None = None
+    account_name: str | None = None
+    date: DateOnly | None = None
+    counterparty: str | None = None
+    description: str | None = None
+    category_id: UUID | None = None
+    category_name: str | None = None
+    name: str | None = None
+    recurrence: EventRecurrence | None = None
+    notes: str | None = None
+    duplicate_transactions: list[TransactionOut] = Field(default_factory=list)
 
 
 class AIAskResponse(BaseModel):
@@ -766,6 +804,7 @@ class AIAskResponse(BaseModel):
     usage: AIUsageOut
     context_summary: str
     tools_used: list[str] = Field(default_factory=list)
+    proposed_actions: list[AIProposedActionOut] = Field(default_factory=list)
 
 
 class AISummaryRequest(APIModel):
@@ -797,6 +836,7 @@ class AIOCRResponse(BaseModel):
     date: DateOnly
     amount_minor: int
     currency: str
+    direction: Literal["expense", "income"] = "expense"
     provider: str
     model: str
     usage: AIUsageOut

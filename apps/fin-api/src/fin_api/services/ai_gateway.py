@@ -35,15 +35,20 @@ from fin_api.models import (
 )
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
+    AIAskAttachment,
+    AIAskHistoryMessage,
     AIAskResponse,
     AICategorizeBulkResponse,
     AICategorizeResponse,
     AICategorizeSource,
     AICitationOut,
+    AIProposedActionOut,
     AIUsageOut,
     TransactionOut,
+    normalize_currency,
 )
 from fin_api.services.ai_usage import enforce_cost_caps, record_usage
+from fin_api.services.amount_format import format_minor
 from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
 from fin_api.services.normalization import normalize_counterparty
@@ -79,13 +84,31 @@ _CATEGORIZE_SCHEMA: dict[str, Any] = {
     },
 }
 
-_ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided and the
-results of read-only tools. Never invent transactions, amounts, categories or dates. Answer
-in the same language as the question. Cite every factual claim with transaction_ids from
-provided or tool-returned transactions and/or aggregate_ids from the provided aggregates or
-tool results. You may request read-only tools by returning tool_calls with a name and
-arguments object; available tools are recent_transactions, category_totals, budget_status,
-list_subscriptions and forecast. If the data does not answer the question, set
+_ASK_SYSTEM = """You are the Fin financial assistant. Use ONLY the JSON data provided, the
+attachment facts and the results of read-only tools. Never invent transactions, amounts,
+categories or dates. Answer in the same language as the question. Cite every factual claim
+about existing data with transaction_ids from provided or tool-returned transactions and/or
+aggregate_ids from the provided aggregates or tool results. You may request read-only tools by
+returning tool_calls with a name and arguments object; available tools are
+recent_transactions, category_totals, budget_status, list_subscriptions and forecast.
+
+You can help the user record money by returning proposed_actions drafts. You never execute
+writes yourself; the user confirms each draft in the app. Return proposed_actions when the
+user asks to register, create, add or record an expense or income transaction, or a recurring
+monthly/planned income or expense. Use only account_id and category_id values present in the
+provided data (accounts and categories); never invent ids. Transaction actions require an
+account_id whose currency matches the action currency and a date (YYYY-MM-DD); use as_of for
+"today" or "hoy". direction is "income" for money received (salary, received bank transfers,
+refunds) and "expense" for money spent (purchases, invoices, money sent). amount_minor is
+always the positive magnitude; direction carries the sign. For recurring events use
+kind create_planned_event, a short name, date as the first occurrence, and recurrence
+none|weekly|monthly|quarterly|yearly. If an attachment fact has direction "income", propose an
+income action; if "expense", propose an expense action. Use amount_formatted (major units) in
+prose; never convert amount_minor yourself. If no matching account exists or the request is
+ambiguous, ask the user instead of proposing an invalid action. Whenever your answer says you
+prepared, created, scheduled or proposed a draft ("borrador", "draft", "ready"), that draft
+MUST be present in proposed_actions; never claim a draft exists without returning it in the
+array. If the data does not answer a question and no action is proposed, set
 insufficient_data to true and explain what is missing. Do not give tax, legal or investment
 advice. Return JSON only."""
 
@@ -265,6 +288,7 @@ async def build_context(
                 "name": account.name,
                 "currency": account.currency,
                 "balance_minor": balance,
+                "balance_formatted": format_minor(balance, account.currency),
             }
         )
         aggregates[f"account.{account.id}.balance"] = {
@@ -290,8 +314,17 @@ async def build_context(
         "currency": report.currency,
     }
 
+    month_payload = report.model_dump(mode="json")
+    month_payload["income_formatted"] = format_minor(report.income_minor, report.currency)
+    month_payload["expenses_formatted"] = format_minor(report.expenses_minor, report.currency)
+    month_payload["net_formatted"] = format_minor(report.net_minor, report.currency)
+
     budgets = await budget_status(session, user.id, month)
     budget_rows = [item.model_dump(mode="json") for item in budgets]
+    for row in budget_rows:
+        row["amount_formatted"] = format_minor(row["amount_minor"], row["currency"])
+        row["spent_formatted"] = format_minor(row["spent_minor"], row["currency"])
+        row["remaining_formatted"] = format_minor(row["remaining_minor"], row["currency"])
     for item in budgets:
         aggregates[f"budget.{item.budget_id}.spent"] = {
             "label": f"Spent in budget {item.category_name or 'all expenses'}",
@@ -305,6 +338,17 @@ async def build_context(
         }
 
     forecast_data = await forecast(session, user.id, 6, user.base_currency)
+    forecast_payload = forecast_data.model_dump(mode="json")
+    for month_item in forecast_payload["months"]:
+        month_item["expected_income_formatted"] = format_minor(
+            month_item["expected_income_minor"], forecast_data.currency
+        )
+        month_item["expected_expenses_formatted"] = format_minor(
+            month_item["expected_expenses_minor"], forecast_data.currency
+        )
+        month_item["expected_net_formatted"] = format_minor(
+            month_item["expected_net_minor"], forecast_data.currency
+        )
     for month_item in forecast_data.months:
         aggregates[f"forecast.{month_item.month}.net"] = {
             "label": f"Forecast net for {month_item.month}",
@@ -328,6 +372,7 @@ async def build_context(
             "subscription_id": str(item.id),
             "merchant": item.merchant,
             "amount_minor": item.amount_minor,
+            "amount_formatted": format_minor(item.amount_minor, item.currency),
             "currency": item.currency,
             "cadence": item.cadence,
             "next_renewal": item.next_renewal.isoformat(),
@@ -353,6 +398,7 @@ async def build_context(
             "transaction_id": str(item.id),
             "date": item.date.isoformat(),
             "amount_minor": item.amount_minor,
+            "amount_formatted": format_minor(item.amount_minor, item.currency),
             "currency": item.currency,
             "counterparty": item.counterparty,
             "description": item.description,
@@ -361,14 +407,35 @@ async def build_context(
         for item in recent
     ]
 
+    categories = list(
+        await session.scalars(
+            select(Category)
+            .where(Category.user_id == user.id, Category.deleted_at.is_(None))
+            .order_by(Category.name.asc(), Category.id.asc())
+            .limit(200)
+        )
+    )
+    category_rows = [
+        {
+            "category_id": str(item.id),
+            "name": item.name,
+            "kind": item.kind,
+            "bucket": item.bucket,
+        }
+        for item in categories
+    ]
+    for entry in aggregates.values():
+        entry["amount_formatted"] = format_minor(entry["amount_minor"], entry["currency"])
+
     context = {
         "as_of": today.isoformat(),
         "currency": user.base_currency,
         "accounts": account_rows,
-        "month": report.model_dump(mode="json"),
+        "categories": category_rows,
+        "month": month_payload,
         "budgets": budget_rows,
         "subscriptions": subscription_rows,
-        "forecast": forecast_data.model_dump(mode="json"),
+        "forecast": forecast_payload,
         "transactions": transaction_rows,
         "aggregates": aggregates,
     }
@@ -486,10 +553,42 @@ _ASK_TOOL_NAMES = (
     "list_subscriptions",
     "forecast",
 )
+_PROPOSED_ACTION_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": [
+        "kind",
+        "direction",
+        "amount_minor",
+        "currency",
+        "account_id",
+        "date",
+        "counterparty",
+        "description",
+        "category_id",
+        "name",
+        "recurrence",
+        "notes",
+    ],
+    "properties": {
+        "kind": {"type": "string", "enum": ["create_transaction", "create_planned_event"]},
+        "direction": {"type": "string", "enum": ["income", "expense"]},
+        "amount_minor": {"type": "integer"},
+        "currency": {"type": "string"},
+        "account_id": {"type": ["string", "null"]},
+        "date": {"type": ["string", "null"]},
+        "counterparty": {"type": ["string", "null"]},
+        "description": {"type": ["string", "null"]},
+        "category_id": {"type": ["string", "null"]},
+        "name": {"type": ["string", "null"]},
+        "recurrence": {"type": ["string", "null"]},
+        "notes": {"type": ["string", "null"]},
+    },
+}
 _ASK_TOOL_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["answer", "insufficient_data", "citations", "tool_calls"],
+    "required": ["answer", "insufficient_data", "citations", "tool_calls", "proposed_actions"],
     "properties": {
         "answer": {"type": "string", "maxLength": 4000},
         "insufficient_data": {"type": "boolean"},
@@ -515,6 +614,11 @@ _ASK_TOOL_SCHEMA: dict[str, Any] = {
                 },
             },
         },
+        "proposed_actions": {
+            "type": "array",
+            "maxItems": 3,
+            "items": _PROPOSED_ACTION_SCHEMA,
+        },
     },
 }
 
@@ -537,6 +641,24 @@ class _AskStepPayload(BaseModel):
     insufficient_data: bool = False
     citations: _AnswerCitations = Field(default_factory=_AnswerCitations)
     tool_calls: list[_ToolCall] = Field(default_factory=list)
+    proposed_actions: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class _ProposedActionDraft(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    kind: Literal["create_transaction", "create_planned_event"]
+    direction: Literal["income", "expense"]
+    amount_minor: int = Field(gt=0, le=9_223_372_036_854_775_807)
+    currency: str = Field(min_length=3, max_length=10)
+    account_id: str | None = None
+    date_value: date | None = Field(default=None, alias="date")
+    counterparty: str | None = Field(default=None, max_length=160)
+    description: str | None = Field(default=None, max_length=2000)
+    category_id: str | None = None
+    name: str | None = Field(default=None, max_length=120)
+    recurrence: Literal["none", "weekly", "monthly", "quarterly", "yearly"] | None = None
+    notes: str | None = Field(default=None, max_length=2000)
 
 
 class _RecentTransactionsArgs(BaseModel):
@@ -624,6 +746,7 @@ async def _tool_recent_transactions(
                 "transaction_id": str(row.id),
                 "date": row.date.isoformat(),
                 "amount_minor": row.amount_minor,
+                "amount_formatted": format_minor(row.amount_minor, row.currency),
                 "currency": row.currency,
                 "counterparty": row.counterparty,
                 "description": row.description,
@@ -653,6 +776,7 @@ async def _tool_category_totals(
         tool_aggregates[aggregate_id] = {
             "label": label,
             "amount_minor": amount,
+            "amount_formatted": format_minor(amount, report.currency),
             "currency": report.currency,
         }
     categories: list[dict[str, Any]] = []
@@ -662,6 +786,7 @@ async def _tool_category_totals(
         tool_aggregates[aggregate_id] = {
             "label": f"{item.name} spending for {month_key}",
             "amount_minor": item.amount_minor,
+            "amount_formatted": format_minor(item.amount_minor, report.currency),
             "currency": report.currency,
         }
         categories.append(
@@ -670,6 +795,7 @@ async def _tool_category_totals(
                 "category_id": str(item.category_id) if item.category_id else None,
                 "name": item.name,
                 "amount_minor": item.amount_minor,
+                "amount_formatted": format_minor(item.amount_minor, report.currency),
             }
         )
     return {
@@ -681,6 +807,9 @@ async def _tool_category_totals(
         "income_minor": report.income_minor,
         "expenses_minor": report.expenses_minor,
         "net_minor": report.net_minor,
+        "income_formatted": format_minor(report.income_minor, report.currency),
+        "expenses_formatted": format_minor(report.expenses_minor, report.currency),
+        "net_formatted": format_minor(report.net_minor, report.currency),
         "top_categories": categories,
     }
 
@@ -703,11 +832,13 @@ async def _tool_budget_status(
         tool_aggregates[spent_id] = {
             "label": f"Spent in budget {budget_name} ({month_key})",
             "amount_minor": item.spent_minor,
+            "amount_formatted": format_minor(item.spent_minor, item.currency),
             "currency": item.currency,
         }
         tool_aggregates[amount_id] = {
             "label": f"Limit of budget {budget_name} ({month_key})",
             "amount_minor": item.amount_minor,
+            "amount_formatted": format_minor(item.amount_minor, item.currency),
             "currency": item.currency,
         }
         rows.append(
@@ -716,8 +847,11 @@ async def _tool_budget_status(
                 "category_name": item.category_name,
                 "currency": item.currency,
                 "amount_minor": item.amount_minor,
+                "amount_formatted": format_minor(item.amount_minor, item.currency),
                 "spent_minor": item.spent_minor,
+                "spent_formatted": format_minor(item.spent_minor, item.currency),
                 "remaining_minor": item.remaining_minor,
+                "remaining_formatted": format_minor(item.remaining_minor, item.currency),
                 "percent": item.percent,
                 "alert": item.alert,
                 "spent_aggregate_id": spent_id,
@@ -752,6 +886,7 @@ async def _tool_list_subscriptions(
                 "subscription_id": str(row.id),
                 "merchant": row.merchant,
                 "amount_minor": row.amount_minor,
+                "amount_formatted": format_minor(row.amount_minor, row.currency),
                 "currency": row.currency,
                 "cadence": row.cadence,
                 "next_renewal": row.next_renewal.isoformat(),
@@ -776,14 +911,22 @@ async def _tool_forecast(
         tool_aggregates[net_id] = {
             "label": f"Forecast net for {item.month}",
             "amount_minor": item.expected_net_minor,
+            "amount_formatted": format_minor(item.expected_net_minor, data.currency),
             "currency": data.currency,
         }
         months.append(
             {
                 "month": item.month,
                 "expected_income_minor": item.expected_income_minor,
+                "expected_income_formatted": format_minor(
+                    item.expected_income_minor, data.currency
+                ),
                 "expected_expenses_minor": item.expected_expenses_minor,
+                "expected_expenses_formatted": format_minor(
+                    item.expected_expenses_minor, data.currency
+                ),
                 "expected_net_minor": item.expected_net_minor,
+                "expected_net_formatted": format_minor(item.expected_net_minor, data.currency),
                 "lower_minor": item.lower_minor,
                 "upper_minor": item.upper_minor,
                 "net_aggregate_id": net_id,
@@ -816,6 +959,123 @@ async def _execute_tool(
         return {"error": exc.message}
 
 
+async def _finalize_proposed_actions(
+    session: AsyncSession, user: User, raw_actions: list[dict[str, Any]]
+) -> list[AIProposedActionOut]:
+    """Validate model drafts against real accounts/categories; never write to the ledger."""
+
+    if not raw_actions:
+        return []
+    accounts = list(
+        await session.scalars(
+            select(Account)
+            .where(Account.user_id == user.id, Account.deleted_at.is_(None))
+            .order_by(Account.created_at.asc(), Account.id.asc())
+        )
+    )
+    categories = list(
+        await session.scalars(
+            select(Category).where(Category.user_id == user.id, Category.deleted_at.is_(None))
+        )
+    )
+    accounts_by_id = {str(item.id): item for item in accounts}
+    categories_by_id = {str(item.id): item for item in categories}
+    finalized: list[AIProposedActionOut] = []
+    for raw in raw_actions[:3]:
+        if not isinstance(raw, dict):
+            continue
+        try:
+            draft = _ProposedActionDraft.model_validate(raw)
+            currency = normalize_currency(draft.currency)
+        except (ValidationError, ValueError):
+            continue
+        direction = draft.direction
+        signed_minor = draft.amount_minor if direction == "income" else -draft.amount_minor
+        account = accounts_by_id.get(draft.account_id or "")
+        if account is not None and (
+            account.archived_at is not None or account.currency.upper() != currency
+        ):
+            account = None
+        if account is None:
+            matches = [
+                item
+                for item in accounts
+                if item.archived_at is None and item.currency.upper() == currency
+            ]
+            if len(matches) == 1:
+                account = matches[0]
+        expected_kind = "income" if direction == "income" else "expense"
+        category = categories_by_id.get(draft.category_id or "")
+        if category is not None and category.kind != expected_kind:
+            category = None
+        if draft.kind == "create_transaction":
+            if account is None or draft.date_value is None:
+                continue
+            duplicates = list(
+                await session.scalars(
+                    select(Transaction)
+                    .where(
+                        Transaction.user_id == user.id,
+                        Transaction.deleted_at.is_(None),
+                        Transaction.transfer_id.is_(None),
+                        Transaction.date == draft.date_value,
+                        Transaction.currency == currency,
+                        func.abs(Transaction.amount_minor) == draft.amount_minor,
+                    )
+                    .order_by(Transaction.date.desc(), Transaction.id.desc())
+                    .limit(5)
+                )
+            )
+            finalized.append(
+                AIProposedActionOut(
+                    kind=draft.kind,
+                    direction=direction,
+                    amount_minor=signed_minor,
+                    amount_formatted=format_minor(signed_minor, currency),
+                    currency=currency,
+                    account_id=account.id,
+                    account_name=account.name,
+                    date=draft.date_value,
+                    counterparty=draft.counterparty,
+                    description=draft.description,
+                    category_id=category.id if category else None,
+                    category_name=category.name if category else None,
+                    name=draft.name,
+                    recurrence=None,
+                    notes=draft.notes,
+                    duplicate_transactions=[
+                        TransactionOut.model_validate(transaction_payload(row))
+                        for row in duplicates
+                    ],
+                )
+            )
+        else:
+            name = (draft.name or draft.counterparty or "").strip()
+            if draft.date_value is None or not name:
+                continue
+            finalized.append(
+                AIProposedActionOut(
+                    kind=draft.kind,
+                    direction=direction,
+                    amount_minor=signed_minor,
+                    amount_formatted=format_minor(signed_minor, currency),
+                    currency=currency,
+                    account_id=account.id if account else None,
+                    account_name=account.name if account else None,
+                    date=draft.date_value,
+                    counterparty=draft.counterparty,
+                    description=draft.description,
+                    category_id=category.id if category else None,
+                    category_name=category.name if category else None,
+                    name=name,
+                    recurrence=draft.recurrence or "none",
+                    notes=draft.notes,
+                    duplicate_transactions=[],
+                )
+            )
+    return finalized
+
+
 async def ask(
     session: AsyncSession,
     settings: Settings,
@@ -823,20 +1083,44 @@ async def ask(
     question: str,
     provider_id: UUID | None = None,
     model: str | None = None,
+    *,
+    history: list[AIAskHistoryMessage] | None = None,
+    attachments: list[AIAskAttachment] | None = None,
 ) -> AIAskResponse:
     row = await _load_provider(session, user.id, provider_id)
+    question_text = question.strip() or "Register or analyze this attachment."
+    attachment_facts: list[dict[str, Any]] = []
+    if attachments:
+        from fin_api.services.chat_attachments import prepare_chat_attachments
+
+        attachment_facts = await prepare_chat_attachments(
+            session,
+            settings,
+            user=user,
+            provider_row=row,
+            attachments=attachments,
+        )
     context, aggregates, recent = await build_context(session, user)
-    messages = [
-        Message(role=Role.SYSTEM, content=_ASK_SYSTEM),
+    if attachment_facts:
+        context["attachments"] = attachment_facts
+    messages = [Message(role=Role.SYSTEM, content=_ASK_SYSTEM)]
+    for entry in history or []:
+        messages.append(
+            Message(
+                role=Role.USER if entry.role == "user" else Role.ASSISTANT,
+                content=entry.content,
+            )
+        )
+    messages.append(
         Message(
             role=Role.USER,
             content=json.dumps(
-                {"question": question, "data": context},
+                {"question": question_text, "data": context, "attachments": attachment_facts},
                 ensure_ascii=False,
                 default=str,
             ),
-        ),
-    ]
+        )
+    )
     request_model = model or row.model
     pricing = _model_pricing(settings, row.provider, request_model)
     tools_used: list[str] = []
@@ -853,7 +1137,7 @@ async def ask(
             max_tokens=_ASK_MAX_TOKENS,
         )
         payload = _AnswerPayload(
-            answer=f"(mock) {question}",
+            answer=f"(mock) {question_text}",
             citations=_AnswerCitations(
                 transaction_ids=[str(recent[0].id)] if recent else [],
                 aggregate_ids=["month.net"],
@@ -877,6 +1161,7 @@ async def ask(
             insufficient_data=payload.insufficient_data,
             citations=payload.citations,
             tool_calls=[],
+            proposed_actions=[],
         )
     else:
         total_in = 0
@@ -936,6 +1221,7 @@ async def ask(
                 insufficient_data=step.insufficient_data,
                 citations=step.citations,
                 tool_calls=[],
+                proposed_actions=step.proposed_actions,
             )
             break
         total_usage = Usage(
@@ -943,8 +1229,13 @@ async def ask(
             output_tokens=total_out,
             total_tokens=total_tokens,
         )
-        if chat is None or final_step.answer.strip() == "":
-            if chat is not None and chat.finish_reason == "length":
+        if chat is None:
+            raise AppError(
+                ErrorCode.AI_INVALID_RESPONSE,
+                "the AI provider returned an invalid answer",
+            )
+        if final_step.answer.strip() == "" and not final_step.proposed_actions:
+            if chat.finish_reason == "length":
                 raise AppError(
                     ErrorCode.AI_INVALID_RESPONSE,
                     "the AI provider ran out of output tokens before answering",
@@ -954,6 +1245,8 @@ async def ask(
                 ErrorCode.AI_INVALID_RESPONSE,
                 "the AI provider returned an invalid answer",
             )
+        if final_step.answer.strip() == "":
+            final_step.answer = "Review the draft and confirm to register it."
 
     record_usage(
         session,
@@ -980,9 +1273,15 @@ async def ask(
             if aggregate_id in valid_aggregates
         )
     )
+    proposed_actions = await _finalize_proposed_actions(session, user, final_step.proposed_actions)
     insufficient = final_step.insufficient_data
     answer = final_step.answer
-    if not insufficient and not cited_transactions and not cited_aggregates:
+    if (
+        not insufficient
+        and not cited_transactions
+        and not cited_aggregates
+        and not proposed_actions
+    ):
         insufficient = True
         answer = "I don't have enough data in your records to answer that."
 
@@ -1001,6 +1300,8 @@ async def ask(
     )
     if tools_used:
         context_summary += f" Tools: {', '.join(dict.fromkeys(tools_used))}."
+    if proposed_actions:
+        context_summary += f" {count_label(len(proposed_actions), 'draft', 'drafts')} proposed."
     return AIAskResponse(
         answer=answer,
         insufficient_data=insufficient,
@@ -1017,6 +1318,7 @@ async def ask(
         usage=AIUsageOut(**total_usage.model_dump(), estimated_cost_micros=cost_micros),
         context_summary=context_summary,
         tools_used=tools_used,
+        proposed_actions=proposed_actions,
     )
 
 

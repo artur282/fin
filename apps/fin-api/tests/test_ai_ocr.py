@@ -384,6 +384,7 @@ def test_parse_receipt_accepts_fenced_json_and_rejects_invalid_payloads() -> Non
     assert parsed.date.isoformat() == "2026-12-01"
     assert parsed.amount_minor == 1234
     assert parsed.currency == "USD"
+    assert parsed.direction == "expense"
 
     invalid = [
         "not json at all",
@@ -491,6 +492,7 @@ async def test_ocr_real_provider_call_uses_image_schema_cost_and_ledger(
     assert body["date"] == "2026-12-02"
     assert body["amount_minor"] == 450
     assert body["currency"] == "USD"
+    assert body["direction"] == "expense"
     assert body["provider"] == "openai"
     assert body["model"] == "gpt-4.1-mini"
     assert body["usage"]["estimated_cost_micros"] == 2000
@@ -501,7 +503,14 @@ async def test_ocr_real_provider_call_uses_image_schema_cost_and_ledger(
     assert images[0].mime == "image/jpeg"
     assert b"Exif" not in base64.b64decode(images[0].data_base64)
     schema = captured[0]["response_schema"]
-    assert set(schema["required"]) == {"merchant", "date", "amount_minor", "currency"}
+    assert set(schema["required"]) == {
+        "merchant",
+        "date",
+        "amount_minor",
+        "currency",
+        "direction",
+    }
+    assert schema["properties"]["currency"]["pattern"] == r"^[A-Z0-9]{3,10}$"
     rows = await _usage_rows(db)
     assert len(rows) == 1
     assert rows[0].kind == "ocr"
@@ -579,4 +588,55 @@ async def test_ocr_returns_rule_category_and_duplicate_transactions(
     assert body["suggested_category_name"] == "Groceries"
     assert body["suggested_category_source"] == "rule"
     assert body["suggested_category_confidence"] == 95
+    assert [item["id"] for item in body["duplicate_transactions"]] == [existing["id"]]
+
+
+async def test_ocr_returns_income_direction_for_received_transfer(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="ocr-income@example.com")
+    account = await create_account(ai_client, headers, name="Wallet", currency="USD")
+    existing = await create_transaction(
+        ai_client,
+        headers,
+        account["id"],
+        date="2026-12-24",
+        amount_minor=15000,
+        currency="USD",
+        counterparty="Maria Perez",
+    )
+    await _add_real_provider(ai_client, headers)
+
+    async def fake(
+        settings: Any,
+        row: Any,
+        messages: Any,
+        *,
+        model: Any,
+        response_schema: Any,
+        max_tokens: Any,
+    ) -> ChatResponse:
+        return ChatResponse(
+            provider=row.provider,
+            model=model or row.model,
+            text=json.dumps(
+                {
+                    "merchant": "Maria Perez",
+                    "date": "2026-12-24",
+                    "amount_minor": 15000,
+                    "currency": "USD",
+                    "direction": "income",
+                }
+            ),
+            usage=Usage(input_tokens=10, output_tokens=5, total_tokens=15),
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", fake)
+    response = await ai_client.post("/v1/ai/ocr", json=_ocr_body(_image_bytes()), headers=headers)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["direction"] == "income"
+    assert body["merchant"] == "Maria Perez"
+    assert body["amount_minor"] == 15000
     assert [item["id"] for item in body["duplicate_transactions"]] == [existing["id"]]
