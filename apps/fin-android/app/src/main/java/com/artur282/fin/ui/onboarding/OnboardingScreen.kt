@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -49,6 +49,9 @@ private val ACCOUNT_TYPES = listOf(
 @Composable
 fun OnboardingScreen(viewModel: OnboardingViewModel, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    androidx.compose.runtime.LaunchedEffect(state.language) {
+        com.artur282.fin.ui.i18n.UiLanguage.set(state.language)
+    }
     val stepNumber = when (state.step) {
         OnboardingStep.WELCOME -> 1
         OnboardingStep.CURRENCY -> 2
@@ -119,7 +122,7 @@ private fun WelcomeStep(viewModel: OnboardingViewModel, state: OnboardingUiState
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Used for AI answers and this setup. Other Fin screens remain in English for now.",
+            text = "Used for AI answers and the whole interface. You can change it later in Settings.",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )

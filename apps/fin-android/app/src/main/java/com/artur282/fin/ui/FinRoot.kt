@@ -66,6 +66,7 @@ import com.artur282.fin.ui.features.SubscriptionsScreen
 import com.artur282.fin.ui.features.SubscriptionsViewModel
 import com.artur282.fin.ui.home.HomeScreen
 import com.artur282.fin.ui.home.HomeViewModel
+import com.artur282.fin.ui.i18n.UiLanguage
 import com.artur282.fin.ui.login.LoginScreen
 import com.artur282.fin.ui.login.LoginViewModel
 import com.artur282.fin.ui.moves.MovesScreen
@@ -150,6 +151,7 @@ fun FinRoot(container: AppContainer) {
             }
         }
         is SessionState.SignedOut -> SessionViewModels {
+            LaunchedEffect(Unit) { UiLanguage.set(container.tokenStore.preferredLanguage()) }
             var showLogin by rememberSaveable { mutableStateOf(false) }
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 if (showLogin) {
@@ -283,6 +285,22 @@ private fun MainShell(
             key = "preferences-server",
             factory = PreferencesViewModel.factory(container.api, container.tokenStore),
         )
+    }
+    val preferencesState = preferencesViewModel?.state?.collectAsStateWithLifecycle()?.value
+    LaunchedEffect(
+        local,
+        localProfile?.preferredLanguage,
+        preferencesState?.language,
+        preferencesState?.saving,
+    ) {
+        val language = when {
+            local -> localProfile?.preferredLanguage ?: container.tokenStore.localProfile()?.preferredLanguage
+            preferencesState != null -> preferencesState.language
+            else -> container.tokenStore.preferredLanguage()
+        }
+        if (!language.isNullOrBlank()) {
+            UiLanguage.set(language)
+        }
     }
 
     val popDetail = { details = details.dropLast(1) }

@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -249,7 +249,7 @@ fun SettingsScreen(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Other Fin screens are still in English for now.",
+                    text = "Used for the whole interface and AI answers.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Muted,
                 )
@@ -631,7 +631,7 @@ private fun LanguageDialog(
 
     SenalDialog(title = "Preferred language", onDismiss = onDismiss) {
         Text(
-            text = "Used for AI answers. Other Fin screens are still in English for now.",
+            text = "Used for the whole interface and AI answers.",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
