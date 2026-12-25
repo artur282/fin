@@ -442,3 +442,57 @@ async def test_status_default_month_uses_utc_today(client: httpx.AsyncClient, mo
     assert statuses[0]["window_end"] == "2026-03-01"
     assert statuses[0]["spent_minor"] == 600
     assert statuses[0]["alert"] == "ok"
+
+
+async def test_weekly_budget_sums_every_week_of_the_month(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client, email="budget-week@example.com")
+    account = await create_account(client, headers)
+    food = await create_category(client, headers, name="Comida", kind="expense")
+    await create_budget(
+        client,
+        headers,
+        category_id=food["id"],
+        period="week",
+        amount_minor=1200,
+        currency="EUR",
+    )
+
+    # November 30 and January 1 are outside December; the four December weeks count.
+    await create_transaction(
+        client,
+        headers,
+        account["id"],
+        date="2026-11-30",
+        amount_minor=-1200,
+        category_id=food["id"],
+    )
+    for day in ("2026-12-05", "2026-12-12", "2026-12-19", "2026-12-24"):
+        await create_transaction(
+            client,
+            headers,
+            account["id"],
+            date=day,
+            amount_minor=-1200,
+            category_id=food["id"],
+        )
+    await create_transaction(
+        client,
+        headers,
+        account["id"],
+        date="2027-01-01",
+        amount_minor=-1200,
+        category_id=food["id"],
+    )
+
+    statuses = await budget_statuses(client, headers, month="2026-12", period="week")
+    assert len(statuses) == 1
+    row = statuses[0]
+    assert row["period"] == "week"
+    assert row["window_start"] == "2026-12-01"
+    assert row["window_end"] == "2027-01-01"
+    assert row["spent_minor"] == 4800
+    assert row["remaining_minor"] == -3600
+    assert row["percent"] == 400
+    assert row["alert"] == "over"

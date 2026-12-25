@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -68,15 +68,39 @@ async def budget_status(
 
     statuses: list[BudgetStatus] = []
     for budget in budgets:
-        start, end = period_bounds(budget.period, month)
         subtree: set[UUID] | None = None
         if budget.category_id is not None:
             subtree = _subtree_from_children(budget.category_id, children)
-        spent = await _native_spent(session, user_id, budget, start, end, subtree)
+        spent = 0
         tracker = ConversionTracker()
-        spent += await _converted_spent(
-            session, user_id, budget, start, end, subtree, resolver, tracker
-        )
+        if budget.period == "week":
+            # A weekly budget covers every week window of the requested month,
+            # anchored on its first day and clipped to the month end.
+            month_start, month_end = period_bounds("month", month)
+            start, end = month_start, month_end
+            window_start = month_start
+            while window_start < month_end:
+                window_end = min(window_start + timedelta(days=7), month_end)
+                spent += await _native_spent(
+                    session, user_id, budget, window_start, window_end, subtree
+                )
+                spent += await _converted_spent(
+                    session,
+                    user_id,
+                    budget,
+                    window_start,
+                    window_end,
+                    subtree,
+                    resolver,
+                    tracker,
+                )
+                window_start = window_end
+        else:
+            start, end = period_bounds(budget.period, month)
+            spent = await _native_spent(session, user_id, budget, start, end, subtree)
+            spent += await _converted_spent(
+                session, user_id, budget, start, end, subtree, resolver, tracker
+            )
         remaining = budget.amount_minor - spent
         percent = (spent * 100) // budget.amount_minor if budget.amount_minor else 0
         alert = "over" if spent > budget.amount_minor else ("warning" if percent >= 80 else "ok")
