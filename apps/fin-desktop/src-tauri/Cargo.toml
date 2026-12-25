@@ -1,6 +1,6 @@
 [package]
 name = "fin-desktop"
-version = "0.3.0"
+version = "0.4.0"
 description = "Fin desktop shell: a Tauri 2 window around the fin-web build"
 edition = "2021"
 rust-version = "1.89.0"
