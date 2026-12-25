@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from uuid import UUID
@@ -83,7 +84,9 @@ def _strip_md(value: str) -> str:
 def _amount_minor(raw: str) -> int | None:
     """Parse a Spanish/English money string to integer minor units (2 decimals)."""
 
-    cleaned = raw.replace(chr(0x2212), "-").replace(" ", "")
+    cleaned = (
+        raw.replace(chr(0x2212), "-").replace(chr(0x2013), "-").replace("$", "").replace(" ", "")
+    )
     match = re.search(r"[-+]?\d[\d.,]*", cleaned)
     if match is None:
         return None
@@ -140,18 +143,21 @@ def _currency_in(raw: str, default: str = "USD") -> str:
 
 
 def _first_amount(raw: str, default_currency: str = "USD") -> tuple[int, str] | None:
-    matches = list(re.finditer(r"[-+\u2212]?\d[\d.,]*", raw))
+    matches = list(re.finditer(r"[-+\u2212\u2013]?\s*\$?\s*\d[\d.,]*", raw))
     for match in matches:
         token = match.group(0)
+        normalized = (
+            token.replace(chr(0x2212), "-").replace(chr(0x2013), "-").replace("$", "").strip()
+        )
         if (
-            len(token.rstrip(".,")) == 4
-            and token[:4].isdigit()
-            and 1900 <= int(token[:4]) <= 2100
-            and ("202" in token or "203" in token)
+            len(normalized.rstrip(".,")) == 4
+            and normalized[:4].isdigit()
+            and 1900 <= int(normalized[:4]) <= 2100
+            and ("202" in normalized or "203" in normalized)
         ):
             # Skip years like 2026 when scanning amounts.
             continue
-        amount = _amount_minor(token)
+        amount = _amount_minor(normalized)
         if amount is None:
             continue
         before = raw[max(0, match.start() - 12) : match.start()]
@@ -252,10 +258,38 @@ def _doc_date(content: str) -> date:
     if match:
         month = _month_number(match.group(2))
         if month:
-            year_match = re.search(r"(20\d{2})", content)
-            year = int(year_match.group(1)) if year_match else utc_today().year
+            day = int(match.group(1))
+            # Prefer an explicit date with the same day/month elsewhere in the document
+            # (for example "Números base (22-dic-2026)").
+            for explicit in re.finditer(
+                r"\b(\d{1,2})\s*[-/ ]\s*([a-zA-Z]{3,})\s*[-/ ]\s*(20\d{2})\b", content
+            ):
+                if int(explicit.group(1)) == day and _month_number(explicit.group(2)) == month:
+                    year = int(explicit.group(3))
+                    try:
+                        return date(year, month, min(day, _days_in_month(year, month)))
+                    except ValueError:
+                        pass
+            # Otherwise pick the year that puts the update date closest to today;
+            # never the first unrelated year mentioned later in the document.
+            today = utc_today()
+            candidates = sorted(
+                {int(year_text) for year_text in re.findall(r"\b(20\d{2})\b", content)}
+            )
+            if candidates:
+                year = min(
+                    candidates,
+                    key=lambda candidate: abs(
+                        (
+                            date(candidate, month, min(day, _days_in_month(candidate, month)))
+                            - today
+                        ).days
+                    ),
+                )
+            else:
+                year = today.year
             try:
-                return date(year, month, min(int(match.group(1)), _days_in_month(year, month)))
+                return date(year, month, min(day, _days_in_month(year, month)))
             except ValueError:
                 pass
     return utc_today()
@@ -296,7 +330,9 @@ def parse_framework_deterministic(
     base_currency = "USD"
 
     # --- main numbers table (Concepto | Valor) ---
-    for cells in rows:
+    numbers_section = _section(lines, "números base") or _section(lines, "numeros base")
+    number_rows = _table_rows(numbers_section) if numbers_section else rows
+    for cells in number_rows:
         if len(cells) < 2:
             continue
         label = _strip_md(cells[0])
@@ -328,6 +364,10 @@ def parse_framework_deterministic(
                     )
                 )
         elif "gastos bcv" in lowered:
+            # A breakdown such as "gym $25 + internet $15 + ..." is parsed from the
+            # itemized mentions below; adding the aggregate row would duplicate them.
+            if "+" in value or "=" in value:
+                continue
             parsed = _first_amount(value, base_currency)
             if parsed:
                 amount, currency = parsed
@@ -391,7 +431,7 @@ def parse_framework_deterministic(
             if parsed and parsed[0] > 0:
                 amount, currency = parsed
                 goal = FrameworkGoalDraft(
-                    name=f"Meta {amount / 100:,.2f} {currency}".replace(",", "."),
+                    name=f"Meta {amount / 100:.2f} {currency}",
                     target_minor=amount,
                     currency=currency,
                     target_date=target,
@@ -484,7 +524,7 @@ def parse_framework_deterministic(
             continue
         if not event_name or "~~" in cells[2] or "ya gastado" in raw_amount.lower():
             continue
-        parsed_date = _resolve_date(when, doc_date, future_default=True)
+        parsed_date = _resolve_date(when, doc_date)
         parsed_amount = _first_amount(raw_amount, base_currency)
         if parsed_date is None or parsed_amount is None or parsed_amount[0] == 0:
             continue
@@ -538,9 +578,27 @@ def parse_framework_deterministic(
                 (factor * Decimal(1_000_000)).quantize(Decimal("1"), rounding=ROUND_HALF_UP)
             )
             if rate_micros > 0:
+                after = content[factor_match.end() : factor_match.end() + 80]
+                window = content[max(0, factor_match.start() - 80) : factor_match.end() + 80]
+                to_match = re.search(r"\b([A-Za-z]{3,10})\b", after)
+                to_currency = "USDT"
+                if to_match and to_match.group(1).lower() not in _MONTHS:
+                    try:
+                        to_currency = normalize_currency(to_match.group(1))
+                    except ValueError:
+                        to_currency = "USDT"
+                from_currency = "USD"
+                explicit_from = re.search(r"por cada\s+1\s+([A-Za-z]{3,10})\b", after)
+                if explicit_from and explicit_from.group(1).lower() not in _MONTHS:
+                    try:
+                        from_currency = normalize_currency(explicit_from.group(1))
+                    except ValueError:
+                        from_currency = "USD"
+                elif re.search(r"\b(?:VES|Bs)\b", window):
+                    from_currency = "VES"
                 conversion = FrameworkConversionDraft(
-                    from_currency="VES",
-                    to_currency="USDT",
+                    from_currency=from_currency,
+                    to_currency=to_currency,
                     rate_micros=rate_micros,
                     date=doc_date,
                 )
@@ -635,6 +693,8 @@ def parse_framework_deterministic(
         "revisá montos, monedas y fechas antes de aplicar."
     )
 
+    planned_events = _dedupe_events(planned_events)
+
     draft = FrameworkDraft(
         accounts=accounts,
         income=income,
@@ -653,13 +713,49 @@ def parse_framework_deterministic(
     return draft, warnings
 
 
+def _event_name_key(name: str) -> str:
+    normalized = (
+        unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode("ascii").lower()
+    )
+    tokens = [
+        token
+        for token in re.findall(r"[a-z0-9]+", normalized)
+        if token not in {"de", "del", "la", "el", "los", "las", "y"}
+    ]
+    return " ".join(tokens)
+
+
+def _dedupe_events(events: list[FrameworkEventDraft]) -> list[FrameworkEventDraft]:
+    """Collapse the same planned event mentioned in several tables or paragraphs."""
+
+    deduped: list[FrameworkEventDraft] = []
+    seen: dict[tuple[str, int, str], int] = {}
+    for event in events:
+        key = (_event_name_key(event.name), event.amount_minor, event.direction)
+        index = seen.get(key)
+        if index is None:
+            seen[key] = len(deduped)
+            deduped.append(event)
+            continue
+        existing = deduped[index]
+        if existing.include_in_projection and not event.include_in_projection:
+            deduped[index] = event
+    return deduped
+
+
 _SYSTEM_PROMPT = (
     "You convert a personal-finance markdown document into a JSON object matching the "
     "provided schema. Extract accounts and balances, monthly income and expenses (minor units, "
     "2 decimals), categories with bucket needs/wants/savings, a main goal with target/date, "
     "milestones, planned/pending events, investments, reminders, FX conversion factor and "
     "rules. Currency codes are 3-10 uppercase characters (USDC, USDT, VES, USD, EUR). "
-    "Use 2-decimal minor units. Return only JSON."
+    "Every planned_events item MUST include direction: 'income' for money coming in "
+    "(collecting a loan, salary bonus, sale of an asset, receivables) or 'expense' for money "
+    "going out (paying a debt, purchases). A negative or '-$' amount is an expense; a "
+    "positive or '+$' amount is income. Use the document date as the reference year for "
+    "month-day labels such as '30-nov': past checkpoints/milestones belong to that year and "
+    "future ones (goal, next January) to the next year. Use 2-decimal minor units. "
+    "Return only JSON."
 )
 
 

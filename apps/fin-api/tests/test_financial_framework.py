@@ -507,7 +507,7 @@ async def test_framework_parse_and_apply(client):
     draft = doc["draft"]
     assert draft["accounts"], draft
     assert draft["goal"] is not None
-    assert draft["conversion"]["from_currency"] == "VES"
+    assert draft["conversion"]["from_currency"] == "USD"
     assert any(item["name"] for item in draft["income"])
     assert doc["warnings"]
 
@@ -517,6 +517,13 @@ async def test_framework_parse_and_apply(client):
     assert result["status"] == "applied"
     assert result["created_accounts"] >= 1
     assert result["created_goal_id"]
+    events = await client.get("/v1/planned-events", headers=headers)
+    assert events.status_code == 200, events.text
+    moto = next(item for item in events.json() if "moto" in item["name"].lower())
+    assert moto["account_id"] is not None
+    settled = await client.post(f"/v1/planned-events/{moto['id']}/settle", headers=headers)
+    assert settled.status_code == 200, settled.text
+    assert settled.json()["event"]["status"] == "settled"
     again = await client.post(f"/v1/ai/framework/{doc['id']}/apply", headers=headers, json={})
     assert again.status_code == 409, again.text
     latest = await client.get("/v1/ai/framework/latest", headers=headers)
@@ -529,3 +536,130 @@ async def test_framework_parse_and_apply(client):
         json={"filename": "marco.docx", "content": "hola"},
     )
     assert bad.status_code == 400, bad.text
+
+
+def test_framework_deterministic_dates_pair_events_and_goal():
+    from fin_api.services.framework import parse_framework_deterministic
+
+    content = """# Marco de gestión financiera personal — Luis
+
+*Documento vivo (v22, actualización 22-dic; fondo 1.558 USDC en Simple Earn flexible;
+por cobrar $115; moto aún sin vender; proyección $2.067 al 31-ene sin moto).*
+
+Meta mayor: mudanza a España en feb 2027.
+
+## Números base (22-dic-2026)
+
+| Concepto | Valor |
+|---|---|
+| Saldo actual | **1.558 USDC** en Simple Earn flexible ≈ **$1.559** (22-dic) |
+| Por cobrar | **$115 USDT** — 110 + 5 |
+| Pendiente pagar | ninguno |
+| Moto | **sin vender** — venta de **$650** aún sin concretar (no contada en la proyección base) |
+| Sueldo mensual | **$500/mes** |
+| Gastos BCV | gym $25 + internet **$15** + comida $12/semana (~$48) = **$88/mes** |
+| Gastos USDT | OpenCode **$5/mes** (compartido) |
+| Meta | **$2.400** al 31-ene · faltan **$333** sin moto |
+
+Factor neto actual: **0,93488 USDT por cada $1** comprado.
+
+## Cobros y eventos conocidos
+
+| Cuándo | Evento | Monto |
+|---|---|---|
+| Octubre | Cobrar préstamo (te lo devuelven) | **+$330** |
+| Noviembre | Pagar deuda propia | **\u2212$95** |
+| Diciembre | Venta de la moto | **+$650** — todavía sin vender; no se cuenta hasta cobrarla |
+| Diciembre | Aguinaldo (neto de gastos) | **+$310** — ya en el fondo |
+| Diciembre | Te deben | **+$115** (110 + 5) — pendientes |
+
+## Próximos hitos
+
+| Fecha | Checkpoint |
+|---|---|
+| 30-nov | **$900** ✅ (cerrado) |
+| 31-dic | ~**$1.674** sin moto |
+| 31-ene | **$2.067** sin moto |
+"""
+    draft, _warnings = parse_framework_deterministic(content, "marco.md")
+
+    assert draft.goal is not None
+    assert draft.goal.name == "Meta 2400.00 USDC"
+    assert draft.goal.target_minor == 240000
+    assert draft.goal.target_date == date(2027, 1, 31)
+
+    assert draft.conversion is not None
+    assert draft.conversion.from_currency == "USD"
+    assert draft.conversion.to_currency == "USDT"
+    assert draft.conversion.rate_micros == 934880
+    assert draft.conversion.date == date(2026, 12, 22)
+
+    milestones = {m.name: m for m in draft.milestones}
+    assert milestones["Hito 30-nov"].target_date == date(2026, 11, 30)
+    assert milestones["Hito 31-dic"].target_date == date(2026, 12, 31)
+    assert milestones["Hito 31-ene"].target_date == date(2027, 1, 31)
+
+    events = draft.planned_events
+    by_name = {e.name: e for e in events}
+    debt = by_name["Pagar deuda propia"]
+    assert debt.direction == "expense"
+    assert debt.amount_minor == 9500
+    assert debt.date == date(2026, 11, 1)
+    loan = by_name["Cobrar préstamo (te lo devuelven)"]
+    assert loan.direction == "income"
+    assert loan.amount_minor == 33000
+    assert loan.date == date(2026, 10, 1)
+    owed = by_name["Te deben"]
+    assert owed.direction == "income"
+    assert owed.date == date(2026, 12, 1)
+    assert by_name["Aguinaldo (neto de gastos)"].date == date(2026, 12, 1)
+
+    moto_events = [e for e in events if "moto" in e.name.lower() and "venta" in e.name.lower()]
+    assert len(moto_events) == 1
+    assert moto_events[0].amount_minor == 65000
+    assert moto_events[0].include_in_projection is False
+
+    por_cobrar = [e for e in events if e.name.lower() == "por cobrar"]
+    assert len(por_cobrar) == 1
+    assert por_cobrar[0].amount_minor == 11500
+    assert por_cobrar[0].currency == "USDT"
+    assert por_cobrar[0].direction == "income"
+
+    expense_names = {e.name for e in draft.expenses}
+    assert {"Gym", "Internet", "Comida", "OpenCode"} <= expense_names
+    assert "Gastos BCV" not in expense_names
+    comida = next(e for e in draft.expenses if e.name == "Comida")
+    assert comida.amount_minor == 1200
+    assert comida.note == "weekly"
+
+    assert draft.accounts[0].name == "Simple Earn USDC"
+    assert draft.accounts[0].balance_minor == 155800
+
+
+def test_framework_ai_draft_requires_event_direction():
+    from pydantic import ValidationError
+
+    from fin_api.schemas import FrameworkEventDraft
+    from fin_api.services.framework import _SYSTEM_PROMPT
+
+    with pytest.raises(ValidationError):
+        FrameworkEventDraft.model_validate(
+            {
+                "name": "Sueldo",
+                "date": "2027-01-15",
+                "amount_minor": 50000,
+                "currency": "USD",
+            }
+        )
+    event = FrameworkEventDraft.model_validate(
+        {
+            "name": "Sueldo",
+            "date": "2027-01-15",
+            "direction": "income",
+            "amount_minor": 50000,
+            "currency": "USD",
+        }
+    )
+    assert event.direction == "income"
+    assert "direction" in _SYSTEM_PROMPT
+    assert "income" in _SYSTEM_PROMPT

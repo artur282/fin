@@ -41,6 +41,7 @@ AIProviderName = Literal[
     "deepseek",
     "mistral",
     "together",
+    "opencode",
 ]
 AICategorizeSource = Literal["rule", "history", "ai", "none"]
 MutationOp = Literal["create", "update", "delete"]
@@ -1275,7 +1276,7 @@ class FrameworkMilestoneDraft(APIModel):
 class FrameworkEventDraft(APIModel):
     name: str
     date: DateOnly
-    direction: EventDirection = "expense"
+    direction: EventDirection
     amount_minor: int = Field(gt=0, le=_MAX_INT64)
     currency: str
     scenario: str = "base"

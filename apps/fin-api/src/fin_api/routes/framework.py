@@ -179,22 +179,24 @@ async def apply_framework_document(
         )
         return outcome.entity_id
 
+    existing_account_rows = list(
+        await session.scalars(
+            select(Account).where(
+                Account.user_id == principal.user_id, Account.deleted_at.is_(None)
+            )
+        )
+    )
+    existing_accounts = {(row.name.strip().lower(), row.currency) for row in existing_account_rows}
+    accounts_by_currency: dict[str, UUID] = {}
+    for row in existing_account_rows:
+        accounts_by_currency.setdefault(row.currency.upper(), row.id)
+
     if request.apply_accounts:
-        existing_accounts = {
-            (row.name.strip().lower(), row.currency)
-            for row in (
-                await session.scalars(
-                    select(Account).where(
-                        Account.user_id == principal.user_id, Account.deleted_at.is_(None)
-                    )
-                )
-            ).all()
-        }
         for account in draft.accounts:
             key = (account.name.strip().lower(), account.currency)
             if key in existing_accounts:
                 continue
-            await create(
+            new_account_id = await create(
                 "account",
                 {
                     "name": account.name,
@@ -207,6 +209,7 @@ async def apply_framework_document(
             )
             created_accounts += 1
             existing_accounts.add(key)
+            accounts_by_currency.setdefault(account.currency.upper(), new_account_id)
 
     if request.apply_categories:
         existing_categories: set[str] = {
@@ -279,6 +282,7 @@ async def apply_framework_document(
                     status="planned",
                     include_in_projection=event.include_in_projection,
                     recurrence=event.recurrence,
+                    account_id=accounts_by_currency.get(event.currency.upper()),
                     notes="Imported from framework document",
                 )
             )
