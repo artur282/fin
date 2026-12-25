@@ -83,6 +83,21 @@ class FinApiClient(
         return response.body()
     }
 
+    /** Public probe: whether this personal server still accepts its owner account. */
+    suspend fun registrationStatus(baseUrl: String): RegistrationStatusDto {
+        val response = try {
+            client.get("${baseUrl.trimEnd('/')}/v1/auth/registration-status")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: IOException) {
+            throw ApiException.offline()
+        } catch (e: Exception) {
+            throw ApiException.offline()
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response.body()
+    }
+
     /**
      * Creates the server user for a local profile being connected. The server's
      * single-user default closes registration once a user exists.
@@ -139,8 +154,51 @@ class FinApiClient(
     override suspend fun categories(): List<CategoryDto> =
         authorizedGet("/v1/categories").body()
 
+    override suspend fun createCategory(request: CategoryCreateRequest): CategoryDto {
+        val payload = buildJsonObject {
+            put("name", request.name)
+            put("kind", request.kind)
+            if (request.bucket != null) put("bucket", request.bucket) else put("bucket", JsonNull)
+        }
+        return authorizedJson(HttpMethod.Post, "/v1/categories", payload.toString()).body()
+    }
+
+    override suspend fun updateCategory(
+        id: String,
+        name: String,
+        kind: String,
+        bucket: String?,
+    ): CategoryDto {
+        val payload = buildJsonObject {
+            put("name", name)
+            put("kind", kind)
+            if (bucket != null) put("bucket", bucket) else put("bucket", JsonNull)
+        }
+        return authorizedJson(HttpMethod.Patch, "/v1/categories/$id", payload.toString()).body()
+    }
+
+    override suspend fun deleteCategory(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/categories/$id")
+    }
+
     override suspend fun accounts(): List<AccountDto> =
         authorizedGet("/v1/accounts").body()
+
+    override suspend fun createAccount(request: AccountCreateRequest): AccountDto =
+        authorizedJson(HttpMethod.Post, "/v1/accounts", encode(request)).body()
+
+    override suspend fun updateMe(
+        preferredLanguage: String?,
+        baseCurrency: String?,
+        onboardingCompleted: Boolean?,
+    ): UserDto {
+        val payload = buildJsonObject {
+            if (preferredLanguage != null) put("preferred_language", preferredLanguage)
+            if (baseCurrency != null) put("base_currency", baseCurrency)
+            if (onboardingCompleted != null) put("onboarding_completed", onboardingCompleted)
+        }
+        return authorizedJson(HttpMethod.Patch, "/v1/me", payload.toString()).body()
+    }
 
     override suspend fun budgets(): List<BudgetDto> =
         authorizedGet("/v1/budgets").body()

@@ -3,7 +3,21 @@ package com.artur282.fin.data.api
 /** Server-backed feature endpoints used by the More hub screens (issue #81). */
 interface FeatureApi {
     suspend fun categories(): List<CategoryDto>
+    suspend fun createCategory(request: CategoryCreateRequest): CategoryDto
+    suspend fun updateCategory(
+        id: String,
+        name: String,
+        kind: String,
+        bucket: String?,
+    ): CategoryDto
+    suspend fun deleteCategory(id: String)
     suspend fun accounts(): List<AccountDto>
+    suspend fun createAccount(request: AccountCreateRequest): AccountDto
+    suspend fun updateMe(
+        preferredLanguage: String? = null,
+        baseCurrency: String? = null,
+        onboardingCompleted: Boolean? = null,
+    ): UserDto
 
     // --- budgets ---
     suspend fun budgets(): List<BudgetDto>
@@ -53,4 +67,5 @@ interface FeatureApi {
 
     // --- transactions (receipts) ---
     suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto
+    suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto): PlannedEventDto? = null
 }

@@ -33,6 +33,7 @@ import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.moves.ChoiceField
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
@@ -127,6 +128,11 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
                     value = Money.format(result.amountMinor, result.currency),
                 )
                 SenalDivider()
+                SenalKeyValueRow(
+                    label = "Type",
+                    value = if (state.direction == "income") "Income" else "Expense",
+                )
+                SenalDivider()
                 SenalKeyValueRow(label = "Provider", value = result.provider + " · " + result.model)
                 if (result.suggestedCategoryName != null) {
                     SenalDivider()
@@ -157,6 +163,20 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             SenalCard {
                 SenalSectionTitle("Account")
                 Spacer(Modifier.height(6.dp))
+                ChoiceField(
+                    label = "Type",
+                    value = if (state.direction == "income") "Income" else "Expense",
+                    options = listOf("expense" to "Expense", "income" to "Income"),
+                    onSelect = { value -> if (value != null) viewModel.setDirection(value) },
+                    enabled = !state.creating,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Expenses are saved as negative amounts; income is saved as a positive amount.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(12.dp))
                 val selected = state.accounts.firstOrNull { it.id == state.accountId }
                 SenalButton(
                     text = selected?.let { it.name + " · " + it.currency } ?: "Select an account",

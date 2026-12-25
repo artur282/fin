@@ -42,6 +42,14 @@ data class UserDto(
     val email: String,
     @SerialName("base_currency") val baseCurrency: String,
     @SerialName("created_at") val createdAt: String,
+    @SerialName("preferred_language") val preferredLanguage: String = "en",
+    @SerialName("onboarding_completed") val onboardingCompleted: Boolean = true,
+)
+
+@Serializable
+data class RegistrationStatusDto(
+    @SerialName("registration_open") val registrationOpen: Boolean = false,
+    @SerialName("single_user") val singleUser: Boolean = true,
 )
 
 @Serializable
@@ -144,6 +152,14 @@ data class ApiErrorDetail(
 // shape and the app maps the fields it stores.
 
 @Serializable
+data class AccountCreateRequest(
+    val name: String,
+    val type: String = "checking",
+    val currency: String,
+    @SerialName("opening_balance_minor") val openingBalanceMinor: Long = 0,
+)
+
+@Serializable
 data class AccountDto(
     val id: String,
     val name: String,
@@ -165,10 +181,18 @@ data class CategoryDto(
     val name: String,
     val kind: String = "expense",
     val color: String? = null,
+    val bucket: String? = null,
     val version: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class CategoryCreateRequest(
+    val name: String,
+    val kind: String = "expense",
+    val bucket: String? = null,
 )
 
 @Serializable
@@ -448,12 +472,49 @@ data class AIUsageDto(
 )
 
 @Serializable
-data class AIQuestionRequest(val question: String)
+data class AIQuestionHistoryMessage(
+    val role: String,
+    val content: String,
+)
+
+@Serializable
+data class AIQuestionAttachment(
+    val filename: String,
+    @SerialName("media_type") val mediaType: String,
+    @SerialName("data_base64") val dataBase64: String,
+)
+
+@Serializable
+data class AIQuestionRequest(
+    val question: String = "",
+    val history: List<AIQuestionHistoryMessage> = emptyList(),
+    val attachments: List<AIQuestionAttachment> = emptyList(),
+)
 
 @Serializable
 data class AICitationDto(
     @SerialName("transaction_ids") val transactionIds: List<String> = emptyList(),
     @SerialName("aggregate_ids") val aggregateIds: List<String> = emptyList(),
+)
+
+@Serializable
+data class AIProposedActionDto(
+    val kind: String = "",
+    val direction: String = "expense",
+    @SerialName("amount_minor") val amountMinor: Long = 0,
+    @SerialName("amount_formatted") val amountFormatted: String = "",
+    val currency: String = "",
+    @SerialName("account_id") val accountId: String? = null,
+    @SerialName("account_name") val accountName: String? = null,
+    val date: String? = null,
+    val counterparty: String? = null,
+    val description: String? = null,
+    @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("category_name") val categoryName: String? = null,
+    val name: String? = null,
+    val recurrence: String = "none",
+    val notes: String? = null,
+    @SerialName("duplicate_transactions") val duplicateTransactions: List<TransactionDto> = emptyList(),
 )
 
 @Serializable
@@ -467,6 +528,7 @@ data class AIAnswerDto(
     val usage: AIUsageDto = AIUsageDto(),
     @SerialName("context_summary") val contextSummary: String = "",
     @SerialName("tools_used") val toolsUsed: List<String> = emptyList(),
+    @SerialName("proposed_actions") val proposedActions: List<AIProposedActionDto> = emptyList(),
 )
 
 @Serializable
@@ -528,6 +590,7 @@ data class AIOCRDto(
     @SerialName("suggested_category_confidence") val suggestedCategoryConfidence: Int = 0,
     @SerialName("suggested_category_source") val suggestedCategorySource: String = "none",
     @SerialName("duplicate_transactions") val duplicateTransactions: List<TransactionDto> = emptyList(),
+    val direction: String = "expense",
 )
 
 @Serializable

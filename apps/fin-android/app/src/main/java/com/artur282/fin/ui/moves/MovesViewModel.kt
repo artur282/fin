@@ -42,6 +42,7 @@ data class MoveItem(
 data class MoveFormState(
     val id: String? = null,
     val accountId: String = "",
+    val currency: String = "",
     val date: String,
     val amount: String = "",
     val counterparty: String = "",
@@ -133,7 +134,11 @@ class MovesViewModel(
         }
         local.update {
             it.copy(
-                form = MoveFormState(accountId = account.id, date = LocalDate.now().toString()),
+                form = MoveFormState(
+                    accountId = account.id,
+                    currency = account.currency,
+                    date = LocalDate.now().toString(),
+                ),
                 notice = null,
                 error = null,
             )
@@ -152,6 +157,7 @@ class MovesViewModel(
                 form = MoveFormState(
                     id = item.id,
                     accountId = item.accountId,
+                    currency = item.currency,
                     date = item.date,
                     amount = item.amountMinor.toString(),
                     counterparty = item.counterparty.orEmpty(),
@@ -169,7 +175,37 @@ class MovesViewModel(
         local.update { it.copy(form = null) }
     }
 
-    fun onAccountChange(id: String) = updateForm { it.copy(accountId = id, error = null) }
+    fun onAccountChange(id: String) {
+        val account = state.value.accounts.firstOrNull { it.id == id }
+        updateForm {
+            it.copy(
+                accountId = id,
+                currency = account?.currency ?: it.currency,
+                error = null,
+            )
+        }
+    }
+
+    /** Choosing a currency keeps an account of that currency selected. */
+    fun onCurrencyChange(currency: String) {
+        val value = currency.trim().uppercase()
+        val current = local.value.form ?: return
+        val candidates = state.value.accounts.filter {
+            it.archivedAt == null || it.id == current.accountId
+        }
+        val account = candidates.firstOrNull { it.currency == value }
+        if (account == null) {
+            updateForm { it.copy(currency = value, error = "No account uses $value. Create one first.") }
+            return
+        }
+        updateForm {
+            it.copy(
+                currency = value,
+                accountId = account.id,
+                error = null,
+            )
+        }
+    }
 
     fun onDateChange(value: String) = updateForm { it.copy(date = value, error = null) }
 

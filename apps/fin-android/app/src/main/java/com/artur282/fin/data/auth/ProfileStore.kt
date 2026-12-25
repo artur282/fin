@@ -4,9 +4,12 @@ package com.artur282.fin.data.auth
 data class LocalProfile(
     val profileId: String,
     val baseCurrency: String = DEFAULT_BASE_CURRENCY,
+    val preferredLanguage: String = "en",
+    val onboardingCompleted: Boolean = false,
 ) {
     companion object {
         const val DEFAULT_BASE_CURRENCY = "EUR"
+        const val DEFAULT_LANGUAGE = "en"
         const val MODE_LOCAL = "local"
         const val MODE_SERVER = "server"
     }
@@ -27,6 +30,17 @@ interface ProfileStore {
     fun clearLocalProfile()
 
     fun baseCurrency(): String
+
+    fun preferredLanguage(): String = LocalProfile.DEFAULT_LANGUAGE
+
+    fun onboardingCompleted(): Boolean = true
+
+    /** Server-profile preferences saved through PATCH /v1/me. */
+    fun savePreferences(
+        preferredLanguage: String? = null,
+        baseCurrency: String? = null,
+        onboardingCompleted: Boolean? = null,
+    ) {}
 
     fun saveLogin(
         baseUrl: String,

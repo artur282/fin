@@ -145,6 +145,7 @@ fun MovesScreen(
             accounts = state.accounts,
             categories = state.categories,
             onAccountChange = viewModel::onAccountChange,
+            onCurrencyChange = viewModel::onCurrencyChange,
             onDateChange = viewModel::onDateChange,
             onAmountChange = viewModel::onAmountChange,
             onCategoryChange = viewModel::onCategoryChange,

@@ -11,6 +11,9 @@ import com.artur282.fin.data.api.AIOCRDto
 import com.artur282.fin.data.api.AIOCRRequest
 import com.artur282.fin.data.api.AIProviderCreateRequest
 import com.artur282.fin.data.api.AIProviderDto
+import com.artur282.fin.data.api.AIProposedActionDto
+import com.artur282.fin.data.api.AIQuestionAttachment
+import com.artur282.fin.data.api.AIQuestionHistoryMessage
 import com.artur282.fin.data.api.AIQuestionRequest
 import com.artur282.fin.data.api.AIStatusDto
 import com.artur282.fin.data.api.AISummaryRequest
@@ -30,6 +33,7 @@ import com.artur282.fin.data.api.ImportMappingInferDto
 import com.artur282.fin.data.api.ImportMappingInferRequest
 import com.artur282.fin.data.api.ImportPreviewDto
 import com.artur282.fin.data.api.ImportPreviewRequest
+import com.artur282.fin.data.api.PlannedEventCreateRequestDto
 import com.artur282.fin.data.api.SubscriptionDetectionDto
 import com.artur282.fin.data.api.SubscriptionDto
 import com.artur282.fin.data.api.TransactionCreateRequest
@@ -601,12 +605,36 @@ class ForecastViewModel(
 
 // --- AI ask ----------------------------------------------------------------
 
-data class AskUiState(
-    val question: String = "",
-    val asking: Boolean = false,
-    val result: AIAnswerDto? = null,
+data class AskAttachment(
+    val filename: String,
+    val mediaType: String,
+    val dataBase64: String,
+)
+
+data class AskDraftState(
+    val action: AIProposedActionDto,
+    val confirming: Boolean = false,
+    val confirmed: Boolean = false,
+    val dismissed: Boolean = false,
+    val error: String? = null,
+)
+
+data class AskTurn(
+    val id: Long,
+    val question: String,
+    val attachments: List<AskAttachment>,
+    val answer: AIAnswerDto? = null,
+    val pending: Boolean = false,
     val error: String? = null,
     val requestId: String? = null,
+    val drafts: List<AskDraftState> = emptyList(),
+)
+
+data class AskUiState(
+    val question: String = "",
+    val attachments: List<AskAttachment> = emptyList(),
+    val turns: List<AskTurn> = emptyList(),
+    val asking: Boolean = false,
     val validationError: String? = null,
 )
 
@@ -617,25 +645,102 @@ class AskViewModel(
 
     private val _state = MutableStateFlow(AskUiState())
     val state: StateFlow<AskUiState> = _state.asStateFlow()
+    private var nextTurnId = 1L
 
     fun onQuestionChange(value: String) = _state.update {
         it.copy(question = value, validationError = null)
     }
 
+    fun addAttachment(filename: String, mediaType: String, dataBase64: String) {
+        val current = _state.value
+        if (current.attachments.size >= MAX_ATTACHMENTS) {
+            _state.update { it.copy(validationError = "Attach up to 4 files.") }
+            return
+        }
+        if (mediaType !in ALLOWED_MEDIA_TYPES) {
+            _state.update { it.copy(validationError = "Attach an image (PNG, JPEG, WebP) or a PDF.") }
+            return
+        }
+        if (dataBase64.isBlank() || dataBase64.length > MAX_ATTACHMENT_BASE64_CHARS) {
+            _state.update { it.copy(validationError = "Attachment is empty or larger than 5 MiB.") }
+            return
+        }
+        _state.update {
+            it.copy(
+                attachments = it.attachments + AskAttachment(filename, mediaType, dataBase64),
+                validationError = null,
+            )
+        }
+    }
+
+    fun removeAttachment(index: Int) = _state.update {
+        it.copy(attachments = it.attachments.filterIndexed { i, _ -> i != index }, validationError = null)
+    }
+
+    fun newChat() = _state.update {
+        if (it.asking) it else AskUiState()
+    }
+
     fun ask() {
-        val question = _state.value.question.trim()
-        if (question.isEmpty()) {
+        val current = _state.value
+        val question = current.question.trim()
+        if (question.isEmpty() && current.attachments.isEmpty()) {
             _state.update { it.copy(validationError = "Question is required") }
             return
         }
-        if (_state.value.asking) return
-        viewModelScope.launch {
-            _state.update {
-                it.copy(asking = true, validationError = null, error = null, requestId = null)
+        if (current.asking) return
+        val history = current.turns
+            .filter { it.answer != null && it.error == null && !it.pending }
+            .takeLast(8)
+            .flatMap { turn ->
+                listOf(
+                    AIQuestionHistoryMessage(role = "user", content = turn.question.ifBlank { "Analyze the attachment." }),
+                    AIQuestionHistoryMessage(role = "assistant", content = turn.answer?.answer.orEmpty()),
+                )
             }
+        val request = AIQuestionRequest(
+            question = question,
+            history = history,
+            attachments = current.attachments.map {
+                AIQuestionAttachment(
+                    filename = it.filename,
+                    mediaType = it.mediaType,
+                    dataBase64 = it.dataBase64,
+                )
+            },
+        )
+        val turnId = nextTurnId++
+        val turn = AskTurn(
+            id = turnId,
+            question = question,
+            attachments = current.attachments,
+            pending = true,
+        )
+        _state.update {
+            it.copy(
+                question = "",
+                attachments = emptyList(),
+                turns = it.turns + turn,
+                asking = true,
+                validationError = null,
+            )
+        }
+        viewModelScope.launch {
             try {
-                val answer = api.aiAsk(AIQuestionRequest(question))
-                _state.update { it.copy(asking = false, result = answer) }
+                val answer = api.aiAsk(request)
+                _state.update { state ->
+                    state.copy(
+                        asking = false,
+                        turns = state.turns.map { item ->
+                            if (item.id != turnId) item
+                            else item.copy(
+                                pending = false,
+                                answer = answer,
+                                drafts = answer.proposedActions.map { AskDraftState(action = it) },
+                            )
+                        },
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -643,15 +748,126 @@ class AskViewModel(
                     onExpired()
                     return@launch
                 }
-                _state.update { it.copy(asking = false, error = e.message, requestId = e.requestId) }
+                failTurn(turnId, e.message, e.requestId)
             } catch (e: Exception) {
                 val failure = describeFailure(e)
-                _state.update { it.copy(asking = false, error = failure.message, requestId = failure.requestId) }
+                failTurn(turnId, failure.message, failure.requestId)
             }
         }
     }
 
+    private fun failTurn(turnId: Long, message: String, requestId: String?) = _state.update { state ->
+        state.copy(
+            asking = false,
+            turns = state.turns.map { item ->
+                if (item.id != turnId) item else item.copy(pending = false, error = message, requestId = requestId)
+            },
+        )
+    }
+
+    fun dismissDraft(turnId: Long, draftIndex: Int) = updateDraft(turnId, draftIndex) {
+        if (it.confirmed || it.confirming) it else it.copy(dismissed = true)
+    }
+
+    fun confirmDraft(turnId: Long, draftIndex: Int) {
+        val turn = _state.value.turns.firstOrNull { it.id == turnId } ?: return
+        val draft = turn.drafts.getOrNull(draftIndex) ?: return
+        if (draft.confirming || draft.confirmed || draft.dismissed) return
+        val action = draft.action
+        val validation = when {
+            action.kind !in setOf("create_transaction", "create_planned_event") -> "Unsupported draft action."
+            action.currency.let { normalizeCurrency(it) }.let { !FEATURE_CURRENCY.matches(it) } -> FEATURE_CURRENCY_ERROR
+            action.date.isNullOrBlank() || runCatching { LocalDate.parse(action.date) }.isFailure ->
+                "Draft date must be YYYY-MM-DD"
+            action.kind == "create_transaction" && action.accountId.isNullOrBlank() -> "Draft has no account."
+            action.kind == "create_transaction" && action.amountMinor == 0L -> "Draft amount must not be zero."
+            action.kind == "create_planned_event" && action.amountMinor == 0L -> "Draft amount must not be zero."
+            action.kind == "create_planned_event" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
+                "Draft has no name."
+            else -> null
+        }
+        if (validation != null) {
+            updateDraft(turnId, draftIndex) { it.copy(error = validation) }
+            return
+        }
+        updateDraft(turnId, draftIndex) { it.copy(confirming = true, error = null) }
+        viewModelScope.launch {
+            try {
+                when (action.kind) {
+                    "create_transaction" -> api.createTransaction(
+                        TransactionCreateRequest(
+                            accountId = action.accountId!!,
+                            date = action.date!!,
+                            amountMinor = action.amountMinor,
+                            currency = normalizeCurrency(action.currency),
+                            counterparty = action.counterparty,
+                            description = action.description,
+                            categoryId = action.categoryId,
+                            source = "android",
+                        ),
+                    )
+                    "create_planned_event" -> api.createPlannedEvent(
+                        PlannedEventCreateRequestDto(
+                            name = action.name?.takeIf { it.isNotBlank() }
+                                ?: action.counterparty?.takeIf { it.isNotBlank() }
+                                ?: "Planned event",
+                            date = action.date!!,
+                            direction = action.direction,
+                            amountMinor = abs(action.amountMinor),
+                            currency = normalizeCurrency(action.currency),
+                            scenario = "base",
+                            status = "planned",
+                            includeInProjection = true,
+                            recurrence = action.recurrence,
+                            accountId = action.accountId,
+                            categoryId = action.categoryId,
+                            counterparty = action.counterparty,
+                            notes = action.notes,
+                        ),
+                    )
+                }
+                updateDraft(turnId, draftIndex) { it.copy(confirming = false, confirmed = true) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    onExpired()
+                    return@launch
+                }
+                updateDraft(turnId, draftIndex) {
+                    it.copy(confirming = false, error = e.message)
+                }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                updateDraft(turnId, draftIndex) {
+                    it.copy(confirming = false, error = failure.message)
+                }
+            }
+        }
+    }
+
+    private fun updateDraft(
+        turnId: Long,
+        draftIndex: Int,
+        transform: (AskDraftState) -> AskDraftState,
+    ) = _state.update { state ->
+        state.copy(
+            turns = state.turns.map { turn ->
+                if (turn.id != turnId) turn
+                else turn.copy(
+                    drafts = turn.drafts.mapIndexed { index, draft ->
+                        if (index == draftIndex) transform(draft) else draft
+                    },
+                )
+            },
+        )
+    }
+
     companion object {
+        private const val MAX_ATTACHMENTS = 4
+        private const val MAX_ATTACHMENT_BASE64_CHARS = 7_000_000
+        private val ALLOWED_MEDIA_TYPES = setOf("image/png", "image/jpeg", "image/webp", "application/pdf")
+
         fun factory(api: FeatureApi, onExpired: () -> Unit = {}): ViewModelProvider.Factory =
             viewModelFactory { initializer { AskViewModel(api, onExpired) } }
     }
@@ -830,6 +1046,7 @@ data class ReceiptsUiState(
     val analyzing: Boolean = false,
     val creating: Boolean = false,
     val result: AIOCRDto? = null,
+    val direction: String = "expense",
     val created: Boolean = false,
     val error: String? = null,
     val requestId: String? = null,
@@ -872,6 +1089,10 @@ class ReceiptsViewModel(
 
     fun selectAccount(id: String) = _state.update { it.copy(accountId = id, validationError = null) }
 
+    fun setDirection(value: String) = _state.update {
+        it.copy(direction = if (value == "income") "income" else "expense", validationError = null)
+    }
+
     fun analyze(imageBase64: String) {
         if (_state.value.analyzing) return
         viewModelScope.launch {
@@ -888,7 +1109,13 @@ class ReceiptsViewModel(
             }
             try {
                 val receipt = api.aiOcr(AIOCRRequest(imageBase64))
-                _state.update { it.copy(analyzing = false, result = receipt) }
+                _state.update {
+                    it.copy(
+                        analyzing = false,
+                        result = receipt,
+                        direction = if (receipt.direction == "income") "income" else "expense",
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -926,11 +1153,16 @@ class ReceiptsViewModel(
                 it.copy(creating = true, validationError = null, error = null, requestId = null)
             }
             try {
+                val signedAmount = if (current.direction == "income") {
+                    abs(receipt.amountMinor)
+                } else {
+                    -abs(receipt.amountMinor)
+                }
                 api.createTransaction(
                     TransactionCreateRequest(
                         accountId = accountId!!,
                         date = receipt.date.trim(),
-                        amountMinor = -abs(receipt.amountMinor),
+                        amountMinor = signedAmount,
                         currency = normalizeCurrency(receipt.currency),
                         counterparty = receipt.merchant.trim().takeIf { it.isNotEmpty() },
                         description = "Receipt",

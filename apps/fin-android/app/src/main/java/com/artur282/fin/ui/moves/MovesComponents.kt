@@ -76,6 +76,7 @@ internal fun MoveFormDialog(
     accounts: List<AccountEntity>,
     categories: List<CategoryEntity>,
     onAccountChange: (String) -> Unit,
+    onCurrencyChange: (String) -> Unit,
     onDateChange: (String) -> Unit,
     onAmountChange: (String) -> Unit,
     onCategoryChange: (String?) -> Unit,
@@ -87,26 +88,51 @@ internal fun MoveFormDialog(
     onDelete: (() -> Unit)?,
 ) {
     val selectableAccounts = accounts.filter { it.archivedAt == null || it.id == form.accountId }
-    val accountName = selectableAccounts.firstOrNull { it.id == form.accountId }
+    val currencies = selectableAccounts.map { it.currency }.distinct().sorted().let { list ->
+        val selected = form.currency.ifBlank {
+            selectableAccounts.firstOrNull { it.id == form.accountId }?.currency.orEmpty()
+        }
+        if (selected.isNotBlank() && selected !in list) listOf(selected) + list else list
+    }
+    val selectedCurrency = form.currency.ifBlank {
+        selectableAccounts.firstOrNull { it.id == form.accountId }?.currency.orEmpty()
+    }
+    val accountsForCurrency = selectableAccounts.filter { it.currency == selectedCurrency }
+        .ifEmpty { selectableAccounts }
+    val accountName = accountsForCurrency.firstOrNull { it.id == form.accountId }
         ?.let { "${it.name} · ${it.currency}" }
         ?: "Select account"
     val categoryName = form.categoryId
         ?.let { id -> categories.firstOrNull { it.id == id }?.name }
         ?: "No category"
-    val accountCurrency = selectableAccounts.firstOrNull { it.id == form.accountId }
+    val accountCurrency = accountsForCurrency.firstOrNull { it.id == form.accountId }
         ?.currency
-        ?: "EUR"
+        ?: selectedCurrency.ifBlank { "EUR" }
 
     SenalDialog(
         title = if (form.id == null) "New move" else "Edit move",
         onDismiss = onDismiss,
     ) {
         ChoiceField(
+            label = "Currency",
+            value = selectedCurrency.ifBlank { "Select currency" },
+            options = currencies.map { it to it },
+            onSelect = { value -> if (value != null) onCurrencyChange(value) },
+            enabled = !form.saving && currencies.isNotEmpty(),
+        )
+        Spacer(Modifier.height(4.dp))
+        SenalLabel(
+            "Each expense can use any currency you hold; the account list matches it.",
+            color = Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        ChoiceField(
             label = "Account",
             value = accountName,
-            options = selectableAccounts.map { it.id to "${it.name} · ${it.currency}" },
+            options = accountsForCurrency.map { it.id to "${it.name} · ${it.currency}" },
             onSelect = { id -> id?.let(onAccountChange) },
-            enabled = !form.saving,
+            enabled = !form.saving && accountsForCurrency.isNotEmpty(),
         )
         Spacer(Modifier.height(12.dp))
 

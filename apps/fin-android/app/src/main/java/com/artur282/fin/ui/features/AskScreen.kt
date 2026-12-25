@@ -1,5 +1,9 @@
 package com.artur282.fin.ui.features
 
+import android.util.Base64
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,16 +15,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.artur282.fin.data.api.AIProposedActionDto
 import com.artur282.fin.domain.Money
 import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
@@ -29,9 +42,52 @@ import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Signal
 
+private const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
 @Composable
 fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var localError by remember { mutableStateOf<String?>(null) }
+    var pickerMime by remember { mutableStateOf<String?>(null) }
+    val pickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) {
+            try {
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                if (bytes == null || bytes.isEmpty()) {
+                    localError = "Could not read the selected file"
+                } else if (bytes.size > MAX_ATTACHMENT_BYTES) {
+                    localError = "Attachment is larger than 5 MiB"
+                } else {
+                    val resolvedType = context.contentResolver.getType(uri)
+                        ?.replace("image/jpg", "image/jpeg")
+                    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                        ?: "attachment"
+                    val fallbackType = when {
+                        name.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
+                        name.endsWith(".png", ignoreCase = true) -> "image/png"
+                        name.endsWith(".webp", ignoreCase = true) -> "image/webp"
+                        else -> "image/jpeg"
+                    }
+                    localError = null
+                    viewModel.addAttachment(
+                        filename = name,
+                        mediaType = resolvedType ?: fallbackType,
+                        dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                    )
+                }
+            } catch (e: Exception) {
+                localError = e.message ?: "Could not read the selected file"
+            }
+        }
+    }
+    LaunchedEffect(pickerMime) {
+        val mime = pickerMime
+        if (mime != null) {
+            pickerMime = null
+            pickerLauncher.launch(mime)
+        }
+    }
 
     Column(
         modifier = modifier
@@ -42,16 +98,33 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
             title = "AI Ask",
-            subtitle = "Questions over your ledger (read-only)",
+            subtitle = "Chat over your ledger with attachments and drafts",
             onBack = onBack,
         )
         Spacer(Modifier.height(16.dp))
+
+        if (state.turns.isNotEmpty()) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                SenalMicroButton(
+                    text = "New chat",
+                    onClick = viewModel::newChat,
+                    enabled = !state.asking,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        state.turns.forEach { turn ->
+            AskTurnCard(turn = turn, viewModel = viewModel)
+            Spacer(Modifier.height(12.dp))
+        }
+
         SenalCard {
-            SenalSectionTitle("Ask")
+            SenalSectionTitle("Message")
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "AI answers are suggestions built from real ledger tools; citations show the " +
-                    "transactions and aggregates used.",
+                text = "Ask about your ledger or attach a receipt, invoice or transfer proof. " +
+                    "Drafts are suggestions and only create records after you confirm them.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )
@@ -59,8 +132,8 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
             SenalTextField(
                 value = state.question,
                 onValueChange = viewModel::onQuestionChange,
-                label = "Question",
-                placeholder = "How much did I spend on groceries this month?",
+                label = "Message",
+                placeholder = "Register a $12 expense at Bodega today",
                 enabled = !state.asking,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -68,87 +141,276 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
                 Spacer(Modifier.height(6.dp))
                 Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
             }
+            localError?.let { message ->
+                Spacer(Modifier.height(6.dp))
+                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            }
+            if (state.attachments.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                SenalLabel("Attachments (" + state.attachments.size + "/4)", color = Muted)
+                state.attachments.forEachIndexed { index, attachment ->
+                    Spacer(Modifier.height(4.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = attachment.filename,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Ink,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SenalMicroButton(
+                            text = "Remove",
+                            onClick = { viewModel.removeAttachment(index) },
+                            enabled = !state.asking,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "Up to 4 images or PDFs, 5 MiB each.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SenalButton(
+                    text = "Attach image",
+                    onClick = { pickerMime = "image/*" },
+                    enabled = !state.asking && state.attachments.size < 4,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                SenalButton(
+                    text = "Attach PDF",
+                    onClick = { pickerMime = "application/pdf" },
+                    enabled = !state.asking && state.attachments.size < 4,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             SenalButton(
-                text = if (state.asking) "Asking" else "Ask AI",
+                text = if (state.asking) "Sending" else "Send",
                 onClick = viewModel::ask,
                 enabled = !state.asking,
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        Spacer(Modifier.height(12.dp))
-        state.error?.let { message ->
-            SenalErrorCard(message = message, requestId = state.requestId, onRetry = viewModel::ask)
-            Spacer(Modifier.height(12.dp))
-        }
+        Spacer(Modifier.height(32.dp))
+    }
+}
 
-        state.result?.let { result ->
-            SenalCard {
+@Composable
+private fun AskTurnCard(turn: AskTurn, viewModel: AskViewModel) {
+    SenalCard(background = com.artur282.fin.ui.theme.LightGray) {
+        SenalLabel("You", color = Muted)
+        if (turn.question.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(text = turn.question, style = MaterialTheme.typography.bodyMedium, color = Ink)
+        }
+        turn.attachments.forEach { attachment ->
+            Spacer(Modifier.height(4.dp))
+            SenalLabel("Attachment: " + attachment.filename, color = Muted)
+        }
+        if (turn.pending) {
+            Spacer(Modifier.height(6.dp))
+            SenalLabel("Asking", color = Muted)
+        }
+    }
+    turn.error?.let { message ->
+        Spacer(Modifier.height(8.dp))
+        SenalErrorCard(message = message, requestId = turn.requestId)
+    }
+    turn.answer?.let { result ->
+        Spacer(Modifier.height(8.dp))
+        SenalCard {
+            SenalLabel(
+                result.provider + " · " + result.model + " · " +
+                    result.usage.totalTokens.toString() + " tokens",
+                color = Muted,
+            )
+            if (result.insufficientData) {
+                Spacer(Modifier.height(8.dp))
+                SenalLabel("INSUFFICIENT DATA", color = Signal)
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = result.answer,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink,
+            )
+            if (result.contextSummary.isNotBlank()) {
+                Spacer(Modifier.height(12.dp))
+                SenalLabel("Context", color = Muted)
+                Spacer(Modifier.height(2.dp))
+                FeatureHint(result.contextSummary)
+            }
+            if (result.toolsUsed.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                SenalLabel("Tools used: " + result.toolsUsed.joinToString(", "), color = Muted)
+            }
+            if (result.citations.aggregateIds.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
                 SenalLabel(
-                    result.provider + " · " + result.model + " · " +
-                        result.usage.totalTokens.toString() + " tokens",
+                    "Cited aggregates: " + result.citations.aggregateIds.joinToString(", "),
                     color = Muted,
                 )
-                if (result.insufficientData) {
-                    Spacer(Modifier.height(8.dp))
-                    SenalLabel("INSUFFICIENT DATA", color = Signal)
-                }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = result.answer,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Ink,
-                )
-                if (result.contextSummary.isNotBlank()) {
-                    Spacer(Modifier.height(12.dp))
-                    SenalLabel("Context", color = Muted)
-                    Spacer(Modifier.height(2.dp))
-                    FeatureHint(result.contextSummary)
-                }
-                if (result.toolsUsed.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    SenalLabel("Tools used: " + result.toolsUsed.joinToString(", "), color = Muted)
-                }
-                if (result.citations.aggregateIds.isNotEmpty()) {
-                    Spacer(Modifier.height(8.dp))
-                    SenalLabel(
-                        "Cited aggregates: " + result.citations.aggregateIds.joinToString(", "),
-                        color = Muted,
-                    )
-                }
             }
-            if (result.citedTransactions.isNotEmpty()) {
-                Spacer(Modifier.height(12.dp))
-                SenalCard {
-                    SenalSectionTitle("Cited transactions")
-                    Spacer(Modifier.height(4.dp))
-                    SenalDivider()
-                    result.citedTransactions.forEachIndexed { index, tx ->
-                        if (index > 0) SenalDivider()
-                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                            Row(Modifier.fillMaxWidth()) {
-                                Text(
-                                    text = tx.counterparty ?: tx.description ?: "Transaction",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = Ink,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                Text(
-                                    text = Money.signed(tx.amountMinor, tx.currency),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (tx.amountMinor < 0) Signal else Ink,
-                                )
-                            }
-                            Spacer(Modifier.height(2.dp))
-                            SenalLabel(
-                                tx.date + (tx.description?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""),
-                                color = Muted,
+        }
+        if (turn.drafts.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            turn.drafts.forEachIndexed { index, draft ->
+                DraftCard(
+                    draft = draft,
+                    onConfirm = { viewModel.confirmDraft(turn.id, index) },
+                    onDismiss = { viewModel.dismissDraft(turn.id, index) },
+                )
+                if (index < turn.drafts.lastIndex) Spacer(Modifier.height(8.dp))
+            }
+        }
+        if (result.citedTransactions.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            SenalCard {
+                SenalSectionTitle("Cited transactions")
+                Spacer(Modifier.height(4.dp))
+                SenalDivider()
+                result.citedTransactions.forEachIndexed { index, tx ->
+                    if (index > 0) SenalDivider()
+                    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                        Row(Modifier.fillMaxWidth()) {
+                            Text(
+                                text = tx.counterparty ?: tx.description ?: "Transaction",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Ink,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = Money.signed(tx.amountMinor, tx.currency),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (tx.amountMinor < 0) Signal else Ink,
                             )
                         }
+                        Spacer(Modifier.height(2.dp))
+                        SenalLabel(
+                            tx.date + (tx.description?.takeIf { it.isNotBlank() }?.let { " · " + it } ?: ""),
+                            color = Muted,
+                        )
                     }
                 }
             }
         }
-        Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun DraftCard(
+    draft: AskDraftState,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val action = draft.action
+    SenalCard {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            SenalSectionTitle(draftTitle(action))
+            SenalLabel(
+                if (draft.confirmed) "CONFIRMED" else if (draft.dismissed) "DISMISSED" else "DRAFT",
+                color = if (draft.confirmed) com.artur282.fin.ui.theme.Positive else Muted,
+            )
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = action.amountFormatted.ifBlank { Money.signed(action.amountMinor, action.currency) },
+            style = MaterialTheme.typography.titleLarge,
+            color = Ink,
+        )
+        Spacer(Modifier.height(8.dp))
+        action.accountName?.takeIf { it.isNotBlank() }?.let {
+            SenalKeyValueRow(label = "Account", value = it)
+            SenalDivider()
+        }
+        action.date?.takeIf { it.isNotBlank() }?.let {
+            SenalKeyValueRow(label = "Date", value = it)
+            SenalDivider()
+        }
+        action.categoryName?.takeIf { it.isNotBlank() }?.let {
+            SenalKeyValueRow(label = "Category", value = it)
+            SenalDivider()
+        }
+        if (action.kind == "create_planned_event") {
+            SenalKeyValueRow(
+                label = "Recurrence",
+                value = action.recurrence.ifBlank { "none" },
+            )
+            SenalDivider()
+        }
+        val detail = when (action.kind) {
+            "create_planned_event" -> action.name ?: action.counterparty ?: action.notes
+            else -> action.counterparty ?: action.description ?: action.notes
+        }
+        detail?.takeIf { it.isNotBlank() }?.let {
+            SenalKeyValueRow(label = "Detail", value = it)
+            SenalDivider()
+        }
+        if (action.duplicateTransactions.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "Possible duplicate already in your ledger",
+                style = MaterialTheme.typography.bodySmall,
+                color = Signal,
+            )
+            action.duplicateTransactions.forEach { duplicate ->
+                Spacer(Modifier.height(2.dp))
+                SenalLabel(
+                    (duplicate.counterparty ?: duplicate.description ?: "Transaction") + " · " +
+                        duplicate.date + " · " + Money.signed(duplicate.amountMinor, duplicate.currency),
+                    color = Signal,
+                )
+            }
+        }
+        draft.error?.let { message ->
+            Spacer(Modifier.height(6.dp))
+            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+        }
+        if (draft.confirmed) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (action.kind == "create_planned_event") "Scheduled." else "Registered.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = com.artur282.fin.ui.theme.Positive,
+            )
+        } else if (draft.dismissed) {
+            Spacer(Modifier.height(8.dp))
+            SenalLabel("Dismissed", color = Muted)
+        } else {
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SenalButton(
+                    text = if (draft.confirming) "Saving" else "Confirm",
+                    onClick = onConfirm,
+                    enabled = !draft.confirming,
+                    modifier = Modifier.weight(1f),
+                )
+                SenalButton(
+                    text = "Dismiss",
+                    onClick = onDismiss,
+                    enabled = !draft.confirming,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+private fun draftTitle(action: AIProposedActionDto): String {
+    val recurring = action.kind == "create_planned_event" && action.recurrence != "none"
+    return when {
+        recurring -> "Recurring " + action.direction + " draft"
+        action.kind == "create_planned_event" -> "Planned " + action.direction + " draft"
+        action.direction == "income" -> "Income draft"
+        else -> "Expense draft"
     }
 }

@@ -101,10 +101,14 @@ fun LoginScreen(
         }
 
         SenalCard {
-            SenalSectionTitle("Sign in")
+            SenalSectionTitle(if (state.registerMode) "Create owner account" else "Sign in")
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Access and refresh tokens are stored encrypted on this device and never logged.",
+                text = if (state.registerMode) {
+                    "One-time setup for this personal instance. Tokens are stored encrypted on this device."
+                } else {
+                    "Access and refresh tokens are stored encrypted on this device and never logged."
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = Muted,
             )
@@ -136,10 +140,28 @@ fun LoginScreen(
                 label = "Password",
                 isPassword = true,
                 keyboardType = KeyboardType.Password,
-                imeAction = ImeAction.Done,
+                imeAction = if (state.registerMode) ImeAction.Next else ImeAction.Done,
                 enabled = !state.submitting,
                 onSubmit = submit,
             )
+
+            if (state.registerMode) {
+                Spacer(Modifier.height(12.dp))
+                SenalTextField(
+                    value = state.defaultCurrency,
+                    onValueChange = viewModel::onDefaultCurrencyChange,
+                    label = "Default currency",
+                    placeholder = "USD, EUR or USDC",
+                    enabled = !state.submitting,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "3-10 character code. Only a default for reports and new accounts; " +
+                        "each expense can use another currency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+            }
 
             if (state.error != null) {
                 Spacer(Modifier.height(12.dp))
@@ -156,11 +178,42 @@ fun LoginScreen(
 
             Spacer(Modifier.height(20.dp))
             SenalButton(
-                text = if (state.submitting) "Signing in" else "Sign in",
+                text = when {
+                    state.registerMode && state.submitting -> "Creating account"
+                    state.registerMode -> "Create account"
+                    state.submitting -> "Signing in"
+                    else -> "Sign in"
+                },
                 onClick = submit,
                 enabled = !state.submitting,
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(10.dp))
+            if (state.registerMode) {
+                SenalButton(
+                    text = "Back to sign in",
+                    onClick = viewModel::backToLogin,
+                    enabled = !state.submitting,
+                    variant = com.artur282.fin.ui.components.SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                if (state.registrationStatus?.registrationOpen != false) {
+                    SenalButton(
+                        text = "Create owner account",
+                        onClick = viewModel::prepareRegister,
+                        enabled = !state.submitting && !state.checkingRegistration,
+                        variant = com.artur282.fin.ui.components.SenalButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                } else if (state.registrationStatus?.registrationOpen == false) {
+                    Text(
+                        text = "Personal instance · registration is closed because the owner account already exists.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+            }
         }
 
         Spacer(Modifier.height(16.dp))

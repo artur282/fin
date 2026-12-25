@@ -42,7 +42,8 @@ import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
 private val PROVIDERS = listOf(
-    "mock", "openai", "anthropic", "gemini", "openrouter", "groq", "deepseek", "mistral", "together",
+    "mock", "opencode", "openai", "anthropic", "gemini", "openrouter", "groq", "deepseek",
+    "mistral", "together",
 )
 
 @Composable

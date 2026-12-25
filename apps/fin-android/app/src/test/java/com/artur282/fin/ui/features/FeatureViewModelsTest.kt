@@ -10,6 +10,7 @@ import com.artur282.fin.data.api.AIOCRDto
 import com.artur282.fin.data.api.AIOCRRequest
 import com.artur282.fin.data.api.AIProviderCreateRequest
 import com.artur282.fin.data.api.AIProviderDto
+import com.artur282.fin.data.api.AIProposedActionDto
 import com.artur282.fin.data.api.AIProviderTestDto
 import com.artur282.fin.data.api.AIQuestionRequest
 import com.artur282.fin.data.api.AIStatusDto
@@ -23,6 +24,7 @@ import com.artur282.fin.data.api.BudgetStatusDto
 import com.artur282.fin.data.api.BudgetSuggestionDto
 import com.artur282.fin.data.api.BudgetUpdateRequest
 import com.artur282.fin.data.api.CategoryDto
+import com.artur282.fin.data.api.CategoryCreateRequest
 import com.artur282.fin.data.api.FeatureApi
 import com.artur282.fin.data.api.ForecastDto
 import com.artur282.fin.data.api.GoalCreateRequest
@@ -39,6 +41,10 @@ import com.artur282.fin.data.api.SubscriptionDetectionDto
 import com.artur282.fin.data.api.SubscriptionDto
 import com.artur282.fin.data.api.TransactionCreateRequest
 import com.artur282.fin.data.api.TransactionDto
+import com.artur282.fin.data.api.UserDto
+import com.artur282.fin.data.api.AccountCreateRequest
+import com.artur282.fin.data.api.PlannedEventCreateRequestDto
+import com.artur282.fin.data.api.PlannedEventDto
 import com.artur282.fin.testing.FakeProfileStore
 import com.artur282.fin.ui.reports.ReportsViewModel
 import java.time.LocalDate
@@ -90,6 +96,11 @@ private class FakeFeatureApi : FeatureApi {
         suggestedCategoryConfidence = 95,
     )
     var createdTransaction: TransactionCreateRequest? = null
+    var createdPlannedEvent: PlannedEventCreateRequestDto? = null
+    var createdAccount: AccountCreateRequest? = null
+    var updatedPreferredLanguage: String? = null
+    var updatedBaseCurrency: String? = null
+    var updatedOnboarding: Boolean? = null
     var inferResult = ImportMappingInferDto(
         mapping = ImportMappingDto(delimiter = ";", dateColumn = "date", amountColumn = "amount"),
         source = "rules",
@@ -110,7 +121,35 @@ private class FakeFeatureApi : FeatureApi {
     val updatedStatuses = mutableListOf<Pair<String, String>>()
 
     override suspend fun categories(): List<CategoryDto> = categoryList
+    override suspend fun createCategory(request: CategoryCreateRequest): CategoryDto {
+        return CategoryDto(id = "cat-new", name = request.name, kind = request.kind, bucket = request.bucket)
+    }
+    override suspend fun updateCategory(id: String, name: String, kind: String, bucket: String?): CategoryDto {
+        return CategoryDto(id = id, name = name, kind = kind, bucket = bucket)
+    }
+    override suspend fun deleteCategory(id: String) { deleted += id }
     override suspend fun accounts(): List<AccountDto> = accountList
+    override suspend fun createAccount(request: AccountCreateRequest): AccountDto {
+        createdAccount = request
+        return AccountDto(id = "acc-new", name = request.name, type = request.type, currency = request.currency)
+    }
+    override suspend fun updateMe(
+        preferredLanguage: String?,
+        baseCurrency: String?,
+        onboardingCompleted: Boolean?,
+    ): UserDto {
+        updatedPreferredLanguage = preferredLanguage
+        updatedBaseCurrency = baseCurrency
+        updatedOnboarding = onboardingCompleted
+        return UserDto(
+            id = "user-1",
+            email = "qa@example.com",
+            baseCurrency = baseCurrency ?: "EUR",
+            createdAt = "2026-12-25T00:00:00Z",
+            preferredLanguage = preferredLanguage ?: "en",
+            onboardingCompleted = onboardingCompleted ?: true,
+        )
+    }
     override suspend fun budgets(): List<BudgetDto> = budgetList
     override suspend fun budgetStatus(month: String?, period: String?): List<BudgetStatusDto> = budgetStatusList
     override suspend fun budgetSuggestions(months: Int): List<BudgetSuggestionDto> = suggestionList
@@ -170,6 +209,17 @@ private class FakeFeatureApi : FeatureApi {
     override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto {
         createdTransaction = request
         return TransactionDto(id = "tx-1", accountId = request.accountId, date = request.date, amountMinor = request.amountMinor, currency = request.currency)
+    }
+    override suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto): PlannedEventDto {
+        createdPlannedEvent = request
+        return PlannedEventDto(
+            id = "pe-1",
+            name = request.name,
+            date = request.date,
+            direction = request.direction,
+            amountMinor = request.amountMinor,
+            currency = request.currency,
+        )
     }
 }
 
@@ -327,6 +377,45 @@ class FeatureViewModelsTest {
     }
 
     @Test
+    fun categoriesCreateValidateAndDelete() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        val food = CategoryDto(id = "cat-food", name = "Food", kind = "expense", bucket = "needs")
+        api.categoryList = listOf(food)
+        val vm = CategoriesViewModel(api)
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(1, vm.state.value.categories.size)
+
+        vm.openCreate()
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("Category name is required", vm.state.value.validationError)
+
+        vm.onNameChange("Snacks")
+        vm.onKindChange("expense")
+        vm.onBucketChange("wants")
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("Category added", vm.state.value.notice)
+        assertNull(vm.state.value.form)
+
+        vm.openEdit(food)
+        assertEquals("Food", vm.state.value.form?.name)
+        assertEquals("needs", vm.state.value.form?.bucket)
+        vm.onNameChange("Groceries")
+        vm.onBucketChange("savings")
+        vm.save()
+        advanceUntilIdle()
+        assertEquals("Category updated", vm.state.value.notice)
+
+        vm.requestDelete(food)
+        vm.confirmDelete()
+        advanceUntilIdle()
+        assertTrue(api.deleted.contains("cat-food"))
+        assertFalse(vm.state.value.categories.any { it.id == "cat-food" })
+    }
+
+    @Test
     fun askRequiresQuestionAndShowsAnswer() = runTest(dispatcher) {
         val api = FakeFeatureApi()
         val vm = AskViewModel(api)
@@ -338,8 +427,109 @@ class FeatureViewModelsTest {
         vm.ask()
         advanceUntilIdle()
         assertEquals("How much did I spend?", api.askRequest?.question)
-        assertEquals("answer", vm.state.value.result?.answer)
+        assertEquals("answer", vm.state.value.turns.single().answer?.answer)
         assertFalse(vm.state.value.asking)
+    }
+
+    @Test
+    fun askThreadSendsHistoryAndConfirmsTransactionAndPlannedDrafts() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        val vm = AskViewModel(api)
+        vm.onQuestionChange("First question")
+        vm.ask()
+        advanceUntilIdle()
+        val first = vm.state.value.turns.single()
+        assertNotNull(first.answer)
+
+        api.askResult = AIAnswerDto(
+            answer = "Review the draft",
+            provider = "opencode",
+            model = "deepseek-v4.1-flash",
+            proposedActions = listOf(
+                AIProposedActionDto(
+                    kind = "create_transaction",
+                    direction = "expense",
+                    amountMinor = -1200,
+                    amountFormatted = "-12.00 USD",
+                    currency = "usd",
+                    accountId = "acc-1",
+                    accountName = "Cash",
+                    date = "2026-12-25",
+                    counterparty = "Bodega",
+                    categoryId = "cat-1",
+                ),
+                AIProposedActionDto(
+                    kind = "create_planned_event",
+                    direction = "income",
+                    amountMinor = 50000,
+                    amountFormatted = "500.00 USD",
+                    currency = "USD",
+                    accountId = "acc-1",
+                    date = "2027-01-01",
+                    name = "Salary",
+                    recurrence = "monthly",
+                ),
+            ),
+        )
+        vm.addAttachment("transfer.png", "image/png", "aGVsbG8=")
+        vm.addAttachment("bad.txt", "text/plain", "aGVsbG8=")
+        assertEquals("Attach an image (PNG, JPEG, WebP) or a PDF.", vm.state.value.validationError)
+        vm.addAttachment("receipt.png", "image/png", "aGVsbG8=")
+        vm.ask()
+        advanceUntilIdle()
+        val request = api.askRequest
+        assertNotNull(request)
+        assertEquals("", request?.question)
+        assertEquals(2, request?.attachments?.size)
+        assertEquals(2, request?.history?.size)
+        val turn = vm.state.value.turns.last()
+        assertEquals(2, turn.drafts.size)
+
+        vm.confirmDraft(turn.id, 0)
+        advanceUntilIdle()
+        assertEquals(-1200L, api.createdTransaction?.amountMinor)
+        assertEquals("USD", api.createdTransaction?.currency)
+        assertEquals("acc-1", api.createdTransaction?.accountId)
+        assertTrue(vm.state.value.turns.last().drafts[0].confirmed)
+
+        vm.confirmDraft(turn.id, 1)
+        advanceUntilIdle()
+        assertEquals("Salary", api.createdPlannedEvent?.name)
+        assertEquals(50000L, api.createdPlannedEvent?.amountMinor)
+        assertEquals("income", api.createdPlannedEvent?.direction)
+        assertEquals("monthly", api.createdPlannedEvent?.recurrence)
+        assertTrue(vm.state.value.turns.last().drafts[1].confirmed)
+
+        vm.newChat()
+        assertEquals(0, vm.state.value.turns.size)
+    }
+
+    @Test
+    fun askDraftCanBeDismissedWithoutWriting() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        api.askResult = AIAnswerDto(
+            answer = "Draft",
+            proposedActions = listOf(
+                AIProposedActionDto(
+                    kind = "create_transaction",
+                    direction = "expense",
+                    amountMinor = -1200,
+                    currency = "USD",
+                    accountId = "acc-1",
+                    date = "2026-12-25",
+                ),
+            ),
+        )
+        val vm = AskViewModel(api)
+        vm.onQuestionChange("Register lunch")
+        vm.ask()
+        advanceUntilIdle()
+        val turn = vm.state.value.turns.single()
+        vm.dismissDraft(turn.id, 0)
+        assertTrue(vm.state.value.turns.single().drafts.single().dismissed)
+        vm.confirmDraft(turn.id, 0)
+        advanceUntilIdle()
+        assertNull(api.createdTransaction)
     }
 
     @Test
@@ -401,6 +591,17 @@ class FeatureViewModelsTest {
         assertEquals("acc-1", req?.accountId)
         assertTrue(vm.state.value.created)
         assertEquals("Transaction created", vm.state.value.notice)
+
+        api.createdTransaction = null
+        api.ocrResult = api.ocrResult.copy(amountMinor = 15000, direction = "income")
+        vm.analyze("base64")
+        advanceUntilIdle()
+        assertEquals("income", vm.state.value.direction)
+        vm.setDirection("expense")
+        vm.setDirection("income")
+        vm.createTransaction()
+        advanceUntilIdle()
+        assertEquals(15000L, api.createdTransaction?.amountMinor)
     }
 
     @Test

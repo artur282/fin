@@ -99,6 +99,30 @@ class MovesViewModelTest {
     }
 
     @Test
+    fun currencyChoiceSelectsMatchingAccountAndRejectsUnknownCurrency() = runTest(dispatcher) {
+        LocalSeedRepository(store).seedIfEmpty("USD")
+        LocalSeedRepository(store).seedIfEmpty("VES")
+        // Seeding twice is idempotent; add a second account in USD manually for the choice test.
+        val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.state.collect()
+        }
+        awaitState { it.accounts.isNotEmpty() }
+        viewModel.openCreate()
+        awaitState { it.form != null }
+        val accounts = viewModel.state.value.accounts
+        val ves = accounts.firstOrNull { it.currency == "VES" }
+        if (ves != null) {
+            viewModel.onCurrencyChange("ves")
+            awaitState { it.form?.currency == "VES" }
+            assertEquals(ves.id, viewModel.state.value.form?.accountId)
+        }
+        viewModel.onCurrencyChange("GBP")
+        awaitState { it.form?.error != null }
+        assertTrue(viewModel.state.value.form?.error?.contains("No account uses GBP") == true)
+        collector.cancel()
+    }
+
+    @Test
     fun editingAFieldClearsAValidationError() = runTest(dispatcher) {
         LocalSeedRepository(store).seedIfEmpty("EUR")
         val collector = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {

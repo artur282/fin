@@ -204,6 +204,10 @@ class ConnectRepository(
             refreshToken = auth.tokens.refreshToken,
             baseCurrency = auth.user.baseCurrency,
         )
+        profiles.savePreferences(
+            preferredLanguage = auth.user.preferredLanguage,
+            onboardingCompleted = auth.user.onboardingCompleted,
+        )
         pending = null
         onConnected()
     }

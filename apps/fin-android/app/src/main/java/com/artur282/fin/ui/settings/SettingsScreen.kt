@@ -74,6 +74,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     localProfile: LocalProfile? = null,
     onChangeBaseCurrency: (String) -> String? = { null },
+    onChangeLanguage: (String) -> String? = { null },
+    onReplayOnboarding: () -> Unit = {},
+    preferences: PreferencesViewModel? = null,
     onConnectServer: () -> Unit = {},
 ) {
     val syncState = syncStatus?.state?.collectAsStateWithLifecycle()
@@ -89,7 +92,9 @@ fun SettingsScreen(
     val exportBackup = rememberBackupExportAction(backup, exportPassphrase)
     val pickBackup = rememberBackupRestoreAction(backup, restorePassphrase)
     val context = LocalContext.current
+    val preferenceState = preferences?.state?.collectAsStateWithLifecycle()?.value
     var showCurrencyDialog by remember { mutableStateOf(false) }
+    var showLanguageDialog by remember { mutableStateOf(false) }
 
     // Do not keep a typed passphrase in the fields after the flow succeeds.
     LaunchedEffect(backupState.notice) {
@@ -144,11 +149,37 @@ fun SettingsScreen(
                 Spacer(Modifier.height(8.dp))
                 SenalField(label = "Profile id", value = localProfile.profileId)
                 SenalDivider()
-                SenalKeyValueRow(label = "Base currency", value = localProfile.baseCurrency)
+                SenalKeyValueRow(
+                    label = "Preferred language",
+                    value = if (localProfile.preferredLanguage == "es") "Español" else "English",
+                )
+                SenalDivider()
+                SenalKeyValueRow(label = "Default currency", value = localProfile.baseCurrency)
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Default currency is used for reports and new accounts. It is never fixed: " +
+                        "each account or expense can use another currency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
                 Spacer(Modifier.height(12.dp))
                 SenalButton(
-                    text = "Change base currency",
+                    text = "Change default currency",
                     onClick = { showCurrencyDialog = true },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalButton(
+                    text = "Change preferred language",
+                    onClick = { showLanguageDialog = true },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalButton(
+                    text = "Run setup tour",
+                    onClick = onReplayOnboarding,
                     variant = SenalButtonVariant.Secondary,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -197,6 +228,70 @@ fun SettingsScreen(
             }
         }
         Spacer(Modifier.height(16.dp))
+
+        if (preferences != null && preferenceState != null && localProfile == null) {
+            SenalCard {
+                SenalSectionTitle("Preferences")
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Language is used for AI answers; default currency is used for reports and " +
+                        "new accounts. It is never fixed: each account or expense can use another currency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(12.dp))
+                ChoiceFieldForSettings(
+                    label = "Preferred language",
+                    value = if (preferenceState.language == "es") "Español" else "English",
+                    options = listOf("en" to "English", "es" to "Español"),
+                    onSelect = { value -> if (value != null) preferences.onLanguageChange(value) },
+                    enabled = !preferenceState.saving,
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Other Fin screens are still in English for now.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                Spacer(Modifier.height(12.dp))
+                SenalTextField(
+                    value = preferenceState.currency,
+                    onValueChange = preferences::onCurrencyChange,
+                    label = "Default currency",
+                    placeholder = "USD, EUR or USDC",
+                    enabled = !preferenceState.saving,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "3-10 character code. Only a default; each expense can use another currency.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                )
+                preferenceState.error?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
+                }
+                preferenceState.notice?.let { message ->
+                    Spacer(Modifier.height(8.dp))
+                    Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Positive)
+                }
+                Spacer(Modifier.height(12.dp))
+                SenalButton(
+                    text = if (preferenceState.saving) "Saving" else "Save preferences",
+                    onClick = preferences::save,
+                    enabled = !preferenceState.saving,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+                SenalButton(
+                    text = "Run setup tour",
+                    onClick = onReplayOnboarding,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         if (fxRates != null) {
             FxRatesCard(fxRates, showPending = localProfile == null)
@@ -511,6 +606,83 @@ fun SettingsScreen(
             },
         )
     }
+
+    if (showLanguageDialog && localProfile != null) {
+        LanguageDialog(
+            current = localProfile.preferredLanguage,
+            onDismiss = { showLanguageDialog = false },
+            onSave = { raw ->
+                val failure = onChangeLanguage(raw)
+                if (failure == null) showLanguageDialog = false
+                failure
+            },
+        )
+    }
+}
+
+@Composable
+private fun LanguageDialog(
+    current: String,
+    onDismiss: () -> Unit,
+    onSave: (String) -> String?,
+) {
+    var draft by remember(current) { mutableStateOf(if (current == "es") "es" else "en") }
+    var error by remember(current) { mutableStateOf<String?>(null) }
+
+    SenalDialog(title = "Preferred language", onDismiss = onDismiss) {
+        Text(
+            text = "Used for AI answers. Other Fin screens are still in English for now.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+        ChoiceFieldForSettings(
+            label = "Preferred language",
+            value = if (draft == "es") "Español" else "English",
+            options = listOf("en" to "English", "es" to "Español"),
+            onSelect = { value ->
+                if (value != null) {
+                    draft = value
+                    error = null
+                }
+            },
+            enabled = true,
+        )
+        error?.let { message ->
+            Spacer(Modifier.height(8.dp))
+            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
+        }
+        Spacer(Modifier.height(16.dp))
+        SenalButton(
+            text = "Save",
+            onClick = { error = onSave(draft) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+        SenalButton(
+            text = "Cancel",
+            onClick = onDismiss,
+            variant = SenalButtonVariant.Secondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ChoiceFieldForSettings(
+    label: String,
+    value: String,
+    options: List<Pair<String?, String>>,
+    onSelect: (String?) -> Unit,
+    enabled: Boolean,
+) {
+    com.artur282.fin.ui.moves.ChoiceField(
+        label = label,
+        value = value,
+        options = options,
+        onSelect = onSelect,
+        enabled = enabled,
+    )
 }
 
 @Composable
@@ -522,10 +694,10 @@ private fun BaseCurrencyDialog(
     var draft by remember(current) { mutableStateOf(current) }
     var error by remember(current) { mutableStateOf<String?>(null) }
 
-    SenalDialog(title = "Base currency", onDismiss = onDismiss) {
+    SenalDialog(title = "Default currency", onDismiss = onDismiss) {
         Text(
-            text = "Local reports and budgets use this currency. Accounts keep their own " +
-                "currency; add FX rates below to convert foreign rows into it.",
+            text = "Used for reports and new accounts. It is never fixed: each account or expense can use " +
+                "another currency; add FX rates below to convert foreign rows into it.",
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
@@ -536,8 +708,8 @@ private fun BaseCurrencyDialog(
                 draft = it
                 error = null
             },
-            label = "Base currency",
-            placeholder = "EUR",
+            label = "Default currency",
+            placeholder = "USD, EUR or USDC",
         )
         error?.let { message ->
             Spacer(Modifier.height(8.dp))

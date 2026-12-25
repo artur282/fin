@@ -98,6 +98,48 @@ class FinApiClientTest {
         assertEquals(false, report.appliedRates.single().reciprocal)
     }
 
+    @Test
+    fun registrationStatusAndUpdateMeParseOnboardingPreferences() = runTest {
+        val seen = mutableListOf<Pair<String, String>>()
+        val engine = MockEngine { request ->
+            seen += request.url.encodedPath to request.method.value
+            when (request.url.encodedPath) {
+                "/v1/auth/registration-status" -> respondJson(
+                    """{"registration_open":true,"single_user":true}""",
+                )
+                "/v1/me" -> respondJson(
+                    """
+                    {"id":"u1","email":"qa@example.com","base_currency":"USD",
+                     "created_at":"2026-12-25T00:00:00Z","preferred_language":"es",
+                     "onboarding_completed":true}
+                    """.trimIndent(),
+                )
+                else -> respondJson("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val client = FinApiClient(FakeTokens(), engine)
+
+        val status = client.registrationStatus("http://test.local")
+        val user = client.updateMe(
+            preferredLanguage = "es",
+            baseCurrency = "USD",
+            onboardingCompleted = true,
+        )
+
+        assertTrue(status.registrationOpen)
+        assertTrue(status.singleUser)
+        assertEquals("es", user.preferredLanguage)
+        assertEquals("USD", user.baseCurrency)
+        assertTrue(user.onboardingCompleted)
+        assertEquals(
+            listOf(
+                "/v1/auth/registration-status" to "GET",
+                "/v1/me" to "PATCH",
+            ),
+            seen,
+        )
+    }
+
     private fun MockRequestHandleScope.respondJson(
         content: String,
         status: HttpStatusCode = HttpStatusCode.OK,

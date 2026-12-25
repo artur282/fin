@@ -111,9 +111,14 @@ internal fun AccountFormDialog(
         SenalTextField(
             value = form.currency,
             onValueChange = onCurrencyChange,
-            label = "Currency (3 letters)",
-            placeholder = "EUR",
+            label = "Currency (3-10 letters or digits)",
+            placeholder = "USD, EUR or USDC",
             enabled = !form.saving,
+        )
+        Spacer(Modifier.height(4.dp))
+        SenalLabel(
+            "Defaults to your default currency; change it for this account. Each expense uses its account currency.",
+            color = Muted,
         )
         Spacer(Modifier.height(12.dp))
 

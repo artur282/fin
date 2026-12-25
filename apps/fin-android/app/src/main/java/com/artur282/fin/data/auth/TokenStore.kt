@@ -52,7 +52,13 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
     /** The local profile, or null when this install is on a server session. */
     override fun localProfile(): LocalProfile? {
         val id = prefs.getString(KEY_LOCAL_PROFILE_ID, null) ?: return null
-        return LocalProfile(profileId = id, baseCurrency = baseCurrency())
+        return LocalProfile(
+            profileId = id,
+            baseCurrency = baseCurrency(),
+            preferredLanguage = prefs.getString(KEY_LOCAL_LANGUAGE, null) ?: LocalProfile.DEFAULT_LANGUAGE,
+            // Profiles created before the tour existed are treated as complete.
+            onboardingCompleted = prefs.getBoolean(KEY_LOCAL_ONBOARDING, true),
+        )
     }
 
     override fun saveLocalProfile(profile: LocalProfile) {
@@ -60,6 +66,8 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
             .putString(KEY_MODE, LocalProfile.MODE_LOCAL)
             .putString(KEY_LOCAL_PROFILE_ID, profile.profileId)
             .putString(KEY_BASE_CURRENCY, profile.baseCurrency)
+            .putString(KEY_LOCAL_LANGUAGE, profile.preferredLanguage)
+            .putBoolean(KEY_LOCAL_ONBOARDING, profile.onboardingCompleted)
             .apply()
     }
 
@@ -69,11 +77,31 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
             .remove(KEY_LOCAL_PROFILE_ID)
             .remove(KEY_MODE)
             .remove(KEY_BASE_CURRENCY)
+            .remove(KEY_LOCAL_LANGUAGE)
+            .remove(KEY_LOCAL_ONBOARDING)
             .apply()
     }
 
     override fun baseCurrency(): String =
         prefs.getString(KEY_BASE_CURRENCY, null) ?: LocalProfile.DEFAULT_BASE_CURRENCY
+
+    override fun preferredLanguage(): String =
+        prefs.getString(KEY_PREFERRED_LANGUAGE, null) ?: LocalProfile.DEFAULT_LANGUAGE
+
+    override fun onboardingCompleted(): Boolean =
+        prefs.getBoolean(KEY_ONBOARDING, true)
+
+    override fun savePreferences(
+        preferredLanguage: String?,
+        baseCurrency: String?,
+        onboardingCompleted: Boolean?,
+    ) {
+        val editor = prefs.edit()
+        if (preferredLanguage != null) editor.putString(KEY_PREFERRED_LANGUAGE, preferredLanguage)
+        if (baseCurrency != null) editor.putString(KEY_BASE_CURRENCY, baseCurrency)
+        if (onboardingCompleted != null) editor.putBoolean(KEY_ONBOARDING, onboardingCompleted)
+        editor.apply()
+    }
 
     override fun saveLogin(
         baseUrl: String,
@@ -116,6 +144,10 @@ class TokenStore(context: Context) : TokenSource, ProfileStore {
         const val KEY_MODE = "profile_mode"
         const val KEY_LOCAL_PROFILE_ID = "local_profile_id"
         const val KEY_BASE_CURRENCY = "base_currency"
+        const val KEY_LOCAL_LANGUAGE = "local_language"
+        const val KEY_LOCAL_ONBOARDING = "local_onboarding_completed"
+        const val KEY_PREFERRED_LANGUAGE = "preferred_language"
+        const val KEY_ONBOARDING = "onboarding_completed"
         const val KEY_BASE_URL = "base_url"
         const val KEY_EMAIL = "email"
         const val KEY_ACCESS_TOKEN = "access_token"

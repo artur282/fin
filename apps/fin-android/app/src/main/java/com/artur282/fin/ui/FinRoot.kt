@@ -46,6 +46,8 @@ import com.artur282.fin.ui.features.AskScreen
 import com.artur282.fin.ui.features.AskViewModel
 import com.artur282.fin.ui.features.BudgetsScreen
 import com.artur282.fin.ui.features.BudgetsViewModel
+import com.artur282.fin.ui.features.CategoriesScreen
+import com.artur282.fin.ui.features.CategoriesViewModel
 import com.artur282.fin.ui.features.FeatureIds
 import com.artur282.fin.ui.features.ForecastScreen
 import com.artur282.fin.ui.features.ForecastViewModel
@@ -69,10 +71,13 @@ import com.artur282.fin.ui.login.LoginViewModel
 import com.artur282.fin.ui.moves.MovesScreen
 import com.artur282.fin.ui.moves.MovesViewModel
 import com.artur282.fin.ui.moves.TransactionDetailScreen
+import com.artur282.fin.ui.onboarding.OnboardingScreen
+import com.artur282.fin.ui.onboarding.OnboardingViewModel
 import com.artur282.fin.ui.reports.ReportsScreen
 import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.BackupViewModel
 import com.artur282.fin.ui.settings.FxRatesViewModel
+import com.artur282.fin.ui.settings.PreferencesViewModel
 import com.artur282.fin.ui.settings.SettingsScreen
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
@@ -83,12 +88,56 @@ import com.artur282.fin.ui.welcome.WelcomeViewModel
 fun FinRoot(container: AppContainer) {
     when (val current = container.session.state.collectAsStateWithLifecycle().value) {
         SessionState.SignedIn -> SessionViewModels {
-            key(MODE_SERVER) { MainShell(container, local = false) }
+            var onboardingDone by remember {
+                mutableStateOf(container.tokenStore.onboardingCompleted())
+            }
+            if (!onboardingDone) {
+                val onboardingViewModel: OnboardingViewModel = viewModel(
+                    factory = OnboardingViewModel.factory(
+                        api = container.api,
+                        profiles = container.tokenStore,
+                        localProfiles = null,
+                        local = false,
+                        onComplete = { onboardingDone = true },
+                    ),
+                )
+                OnboardingScreen(onboardingViewModel)
+            } else {
+                key(MODE_SERVER) {
+                    MainShell(
+                        container,
+                        local = false,
+                        onReplayOnboarding = { onboardingDone = false },
+                    )
+                }
+            }
         }
         SessionState.Local -> SessionViewModels {
             // Repairs a first run that was killed between the profile and the seed.
             LaunchedEffect(Unit) { runCatching { container.localProfiles.ensureSeeded() } }
-            key(MODE_LOCAL) { MainShell(container, local = true) }
+            var onboardingDone by remember {
+                mutableStateOf(container.tokenStore.localProfile()?.onboardingCompleted != false)
+            }
+            if (!onboardingDone) {
+                val onboardingViewModel: OnboardingViewModel = viewModel(
+                    factory = OnboardingViewModel.factory(
+                        api = null,
+                        profiles = container.tokenStore,
+                        localProfiles = container.localProfiles,
+                        local = true,
+                        onComplete = { onboardingDone = true },
+                    ),
+                )
+                OnboardingScreen(onboardingViewModel)
+            } else {
+                key(MODE_LOCAL) {
+                    MainShell(
+                        container,
+                        local = true,
+                        onReplayOnboarding = { onboardingDone = false },
+                    )
+                }
+            }
         }
         is SessionState.SignedOut -> SessionViewModels {
             var showLogin by rememberSaveable { mutableStateOf(false) }
@@ -145,7 +194,11 @@ private class SessionViewModelOwner : ViewModelStoreOwner {
 }
 
 @Composable
-private fun MainShell(container: AppContainer, local: Boolean) {
+private fun MainShell(
+    container: AppContainer,
+    local: Boolean,
+    onReplayOnboarding: () -> Unit = {},
+) {
     var selectedTab by rememberSaveable { mutableStateOf(FinTab.HOME) }
     var details by rememberSaveable(stateSaver = DetailTargetStackSaver) {
         mutableStateOf(emptyList<DetailTarget>())
@@ -213,6 +266,14 @@ private fun MainShell(container: AppContainer, local: Boolean) {
     )
     val accountsState by accountsViewModel.state.collectAsStateWithLifecycle()
     val ledger: LedgerReader = if (local) container.localLedger else container.api
+    val preferencesViewModel: PreferencesViewModel? = if (local) {
+        null
+    } else {
+        viewModel(
+            key = "preferences-server",
+            factory = PreferencesViewModel.factory(container.api, container.tokenStore),
+        )
+    }
 
     val popDetail = { details = details.dropLast(1) }
     BackHandler(enabled = details.isNotEmpty()) { popDetail() }
@@ -361,6 +422,15 @@ private fun MainShell(container: AppContainer, local: Boolean) {
                                 result.onSuccess { localProfile = it }
                                 result.exceptionOrNull()?.message
                             },
+                            onChangeLanguage = { raw ->
+                                val result = runCatching {
+                                    container.localProfiles.changeLanguage(raw)
+                                }
+                                result.onSuccess { localProfile = it }
+                                result.exceptionOrNull()?.message
+                            },
+                            onReplayOnboarding = onReplayOnboarding,
+                            preferences = preferencesViewModel,
                             onConnectServer = { showConnect = true },
                         )
                     }
@@ -448,6 +518,12 @@ private fun FeatureDetail(container: AppContainer, feature: String, onBack: () -
                 factory = FrameworkViewModel.factory(container.api, onExpired),
             )
             FrameworkScreen(vm, onBack)
+        }
+        FeatureIds.CATEGORIES -> {
+            val vm: CategoriesViewModel = viewModel(
+                factory = CategoriesViewModel.factory(container.api, onExpired),
+            )
+            CategoriesScreen(vm, onBack)
         }
     }
 }

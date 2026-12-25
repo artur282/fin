@@ -39,6 +39,7 @@ private val AI_ENTRIES = listOf(
 private val DATA_ENTRIES = listOf(
     MoreEntry(FeatureIds.IMPORTS, "Imports", "CSV mapping, preview and commit"),
     MoreEntry(FeatureIds.FRAMEWORK, "Framework", "Parse a financial framework .md and apply it to the ledger"),
+    MoreEntry(FeatureIds.CATEGORIES, "Categories", "Create, rename, bucket or delete categories"),
 )
 
 @Composable

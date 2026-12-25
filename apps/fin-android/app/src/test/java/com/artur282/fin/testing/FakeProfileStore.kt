@@ -11,6 +11,8 @@ class FakeProfileStore(
     var session: Boolean = false,
     var local: LocalProfile? = null,
     var currency: String = LocalProfile.DEFAULT_BASE_CURRENCY,
+    var language: String = LocalProfile.DEFAULT_LANGUAGE,
+    var onboarding: Boolean = true,
 ) : ProfileStore {
 
     var clearCalls = 0
@@ -32,6 +34,20 @@ class FakeProfileStore(
     }
 
     override fun baseCurrency(): String = currency
+
+    override fun preferredLanguage(): String = language
+
+    override fun onboardingCompleted(): Boolean = onboarding
+
+    override fun savePreferences(
+        preferredLanguage: String?,
+        baseCurrency: String?,
+        onboardingCompleted: Boolean?,
+    ) {
+        if (preferredLanguage != null) language = preferredLanguage
+        if (baseCurrency != null) currency = baseCurrency
+        if (onboardingCompleted != null) onboarding = onboardingCompleted
+    }
 
     override fun saveLogin(
         baseUrl: String,

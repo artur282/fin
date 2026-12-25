@@ -84,8 +84,29 @@ class LocalProfileRepositoryTest {
         val failure = assertThrows(IllegalArgumentException::class.java) {
             repo.changeBaseCurrency("toolongcode1")
         }
-        assertEquals("Base currency must be a 3-10 character uppercase code", failure.message)
+        assertEquals("Default currency must be a 3-10 character uppercase code", failure.message)
         assertEquals(LocalProfile("profile-1", "JPY"), store.localProfile())
+    }
+
+    @Test
+    fun freshProfileStartsOnboardingAndCompletionStoresLanguageAndDefaultCurrency() = runTest {
+        val store = FakeProfileStore()
+        val repo = LocalProfileRepository(
+            profiles = store,
+            seed = LedgerSeeder { true },
+            newProfileId = { "profile-1" },
+        )
+        val fresh = repo.useOnThisDevice()
+        assertFalse(fresh.onboardingCompleted)
+        assertEquals("en", fresh.preferredLanguage)
+
+        repo.changeLanguage("es")
+        repo.changeBaseCurrency("usdc")
+        val done = repo.completeOnboarding("es", " usd ")
+        assertTrue(done.onboardingCompleted)
+        assertEquals("es", done.preferredLanguage)
+        assertEquals("USD", done.baseCurrency)
+        assertEquals(done, store.localProfile())
     }
 
     @Test
