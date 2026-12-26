@@ -273,7 +273,7 @@ function ServerSettings() {
 
         <ServerPreferencesCard />
 
-        <FxRatesCard />
+        <FxRatesCard baseCurrency={user?.base_currency} />
 
         <Card
           title="Devices"
@@ -641,7 +641,7 @@ function LocalSettings() {
           )}
         </Card>
 
-        <FxRatesCard />
+        <FxRatesCard baseCurrency={profile?.baseCurrency} />
 
         <BackupCard />
 
