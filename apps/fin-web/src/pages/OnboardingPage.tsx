@@ -349,6 +349,10 @@ export function OnboardingPage() {
   const needsApiKey = providerRequiresApiKey(provider);
   const existingProviders = providers !== null && providers.length > 0;
   const existingAccounts = accounts !== null && accounts.length > 0;
+  const providersPending =
+    loadingProviders || (providers === null && providersError === null);
+  const accountsPending =
+    mode !== "local" && (loadingAccounts || (accounts === null && accountsError === null));
 
   const aiSummary = existingProviders
     ? copy.done.aiExisting
@@ -396,7 +400,7 @@ export function OnboardingPage() {
         </Button>
       );
     } else if (stepIndex === 2) {
-      if (loadingProviders) {
+      if (providersPending) {
         primary = null;
       } else if (existingProviders) {
         primary = <Button onClick={() => goToStep(3)}>{copy.continue}</Button>;
@@ -414,7 +418,7 @@ export function OnboardingPage() {
             {copy.continue}
           </Button>
         );
-      } else if (loadingAccounts) {
+      } else if (accountsPending) {
         primary = null;
       } else if (existingAccounts || createdAccount) {
         primary = <Button onClick={() => goToStep(4)}>{copy.continue}</Button>;
@@ -442,7 +446,7 @@ export function OnboardingPage() {
   }
 
   function renderAiStep() {
-    if (loadingProviders) {
+    if (providersPending) {
       return <Spinner label={copy.ai.loading} />;
     }
     if (providersError) {
@@ -531,7 +535,7 @@ export function OnboardingPage() {
         </div>
       );
     }
-    if (loadingAccounts) {
+    if (accountsPending) {
       return <Spinner label={copy.account.loading} />;
     }
     if (accountsError) {

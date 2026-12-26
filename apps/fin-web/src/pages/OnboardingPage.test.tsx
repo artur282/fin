@@ -177,7 +177,7 @@ describe("OnboardingPage", () => {
     );
     expect(await screen.findByText("Add your first account")).toBeTruthy();
 
-    fireEvent.change(screen.getByLabelText("Account name"), {
+    fireEvent.change(await screen.findByLabelText("Account name"), {
       target: { value: "Banco" },
     });
     expect((screen.getByLabelText("Currency") as HTMLInputElement).value).toBe("USD");
@@ -230,7 +230,9 @@ describe("OnboardingPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Skip for now" }));
     expect(await screen.findByText("Add your first account")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Create account and continue" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Create account and continue" }),
+    );
     expect(await screen.findByRole("alert")).toHaveProperty(
       "textContent",
       "Enter an account name.",
