@@ -611,7 +611,7 @@ const CREATE_FIELDS: Record<string, readonly string[]> = {
   ],
   budget: ["category_id", "period", "amount_minor", "currency", "rollover"],
   goal: ["name", "target_minor", "currency", "target_date", "account_id"],
-  fx_rate: ["from_currency", "to_currency", "rate_date", "rate_micros"],
+  fx_rate: ["from_currency", "to_currency", "rate_date", "rate_micros", "source"],
 };
 
 /** Update schemas accept the create fields; accounts also take `archived`. */
@@ -823,6 +823,7 @@ const FX_RATE_KEYS = [
   "to_currency",
   "rate_date",
   "rate_micros",
+  "source",
   "version",
   "created_at",
   "updated_at",

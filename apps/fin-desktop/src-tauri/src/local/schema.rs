@@ -27,6 +27,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 4,
         sql: MIGRATION_4,
     },
+    Migration {
+        version: 5,
+        sql: MIGRATION_5,
+    },
 ];
 
 const MIGRATION_1: &str = r#"
@@ -296,4 +300,10 @@ ALTER TABLE conflicts_new RENAME TO conflicts;
 
 CREATE INDEX ix_conflicts_pending ON conflicts(resolved_at, created_at);
 CREATE INDEX ix_conflicts_entity_id ON conflicts(entity, entity_id);
+"#;
+
+/// The source label of an FX rate (`manual`, `open.er-api.com`, ...), matching
+/// the server model. Existing rows keep the manual default.
+const MIGRATION_5: &str = r#"
+ALTER TABLE fx_rates ADD COLUMN source TEXT NOT NULL DEFAULT 'manual';
 "#;

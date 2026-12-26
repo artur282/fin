@@ -1973,11 +1973,50 @@ fn fx_rates_export_with_deterministic_order_and_round_trip() {
             keys.sort_unstable();
             assert_eq!(
                 keys,
-                vec!["from_currency", "rate_date", "rate_micros", "to_currency"],
+                vec![
+                    "from_currency",
+                    "rate_date",
+                    "rate_micros",
+                    "source",
+                    "to_currency"
+                ],
                 "the fx_rate create payload matches FxRateCreate"
             );
         }
     }
+}
+
+#[test]
+fn fx_rate_backup_preserves_the_online_source() {
+    let source = TempDir::new("backup-fx-source");
+    let mut store = local_store(&source, "EUR");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: fx_rate_entity(),
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-06",
+                "rate_micros": 1_085_000_i64,
+                "source": "open.er-api.com"
+            }),
+        })
+        .expect("the online rate must write");
+    let export = store.export_backup("0.7.0").expect("export");
+    assert_eq!(
+        export.document["fx_rates"][0]["source"],
+        json!("open.er-api.com")
+    );
+    let contents = serde_json::to_string(&export.document).expect("encode");
+    let target = TempDir::new("backup-fx-source-target");
+    let mut restored = local_store(&target, "EUR");
+    restored.restore_backup(&contents).expect("restore");
+    let rows = restored
+        .list_active(fx_rate_entity())
+        .expect("restored fx rates");
+    assert_eq!(rows[0]["source"], json!("open.er-api.com"));
 }
 
 #[test]
@@ -2140,6 +2179,24 @@ fn fx_rate_backup_rows_are_validated_with_their_paths() {
                 document["fx_rates"][0]["deleted_at"] = json!("2026-12-10T00:00:00.000Z");
             }),
             "fx_rates[0].deleted_at",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["source"] = json!("");
+            }),
+            "fx_rates[0].source",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["source"] = json!("x".repeat(41));
+            }),
+            "fx_rates[0].source",
+        ),
+        (
+            invalid(|document| {
+                document["fx_rates"][0]["source"] = json!(7);
+            }),
+            "fx_rates[0].source",
         ),
         (
             invalid(|document| {

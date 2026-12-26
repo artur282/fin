@@ -140,6 +140,7 @@ function fxRateRow(overrides: Row = {}): Row {
     to_currency: "EUR",
     rate_date: "2026-12-01",
     rate_micros: 900_000,
+    source: "manual",
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -1097,6 +1098,7 @@ describe("local profile routing", () => {
         to_currency: "EUR",
         rate_date: "2026-12-01",
         rate_micros: 900_000,
+        source: "manual",
         version: 1,
         created_at: MIRROR_STAMP,
         updated_at: MIRROR_STAMP,
@@ -1107,6 +1109,7 @@ describe("local profile routing", () => {
         to_currency: "EUR",
         rate_date: "2026-12-02",
         rate_micros: 950_000,
+        source: "manual",
         version: 1,
         created_at: "2026-12-02T08:00:00.000Z",
         updated_at: MIRROR_STAMP,
@@ -1118,6 +1121,7 @@ describe("local profile routing", () => {
       to_currency: "GBP",
       rate_date: "2026-12-03",
       rate_micros: 1_250_000,
+      source: "open.er-api.com",
     });
     expect(callOf(invoke, "local_create")?.[1]).toEqual({
       entity: "fx_rate",
@@ -1126,6 +1130,7 @@ describe("local profile routing", () => {
         to_currency: "GBP",
         rate_date: "2026-12-03",
         rate_micros: 1_250_000,
+        source: "open.er-api.com",
       },
     });
     expect(created).toEqual({
@@ -1134,18 +1139,23 @@ describe("local profile routing", () => {
       to_currency: "GBP",
       rate_date: "2026-12-03",
       rate_micros: 1_250_000,
+      source: "open.er-api.com",
       version: 1,
       created_at: MIRROR_STAMP,
       updated_at: MIRROR_STAMP,
     });
 
-    const updated = await api.updateFxRate(FX_RATE_ID, { rate_micros: 925_000 });
+    const updated = await api.updateFxRate(FX_RATE_ID, {
+      rate_micros: 925_000,
+      source: "online",
+    });
     expect(callOf(invoke, "local_update")?.[1]).toEqual({
       entity: "fx_rate",
       entityId: FX_RATE_ID,
-      payload: { rate_micros: 925_000 },
+      payload: { rate_micros: 925_000, source: "online" },
     });
     expect(updated.rate_micros).toBe(925_000);
+    expect(updated.source).toBe("online");
     expect(updated.version).toBe(2);
 
     await expect(api.deleteFxRate(FX_RATE_ID)).resolves.toBeUndefined();

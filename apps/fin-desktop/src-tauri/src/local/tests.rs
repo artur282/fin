@@ -2079,8 +2079,8 @@ fn migration_four_adds_fx_rates_and_rebuilds_the_entity_checks() {
     let store = LocalStore::open(dir.db()).expect("the version three database must upgrade");
     assert_eq!(
         store.schema_version().expect("schema version"),
-        4,
-        "migration four must be applied"
+        i64::from(SCHEMA_VERSION),
+        "migrations through five must be applied"
     );
     assert_eq!(store.last_seq().expect("cursor"), 12);
     assert_eq!(store.count_active(Entity::Account).expect("accounts"), 1);
@@ -2235,6 +2235,121 @@ fn migration_four_adds_fx_rates_and_rebuilds_the_entity_checks() {
         6,
         "the rebuilt indexes must exist: {indexes:?}"
     );
+}
+
+#[test]
+fn migration_five_adds_fx_rate_source_defaulting_to_manual() {
+    let dir = TempDir::new("upgrade-v4");
+    {
+        let conn = Connection::open(dir.db()).expect("the fixture must open");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                applied_at TEXT NOT NULL
+            ) STRICT;",
+        )
+        .expect("the migration ledger must exist");
+        for (index, migration) in schema::MIGRATIONS.iter().take(4).enumerate() {
+            conn.execute_batch(migration.sql)
+                .expect("the version four DDL must apply");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                rusqlite::params![
+                    i64::from(migration.version),
+                    format!("2026-12-0{}T00:00:00.000Z", index + 1)
+                ],
+            )
+            .expect("the migration row must be recorded");
+        }
+        conn.execute(
+            "INSERT INTO fx_rates
+                (id, from_currency, to_currency, rate_date, rate_micros, version,
+                 created_at, updated_at)
+             VALUES (?1, 'EUR', 'USD', '2026-12-01', 1085000, 1,
+                     '2026-12-01T00:00:00.000Z', '2026-12-02T00:00:00.000Z')",
+            [FX_RATE_ID],
+        )
+        .expect("the v4 fx rate must be writable without source");
+    }
+
+    let store = LocalStore::open(dir.db()).expect("the version four database must upgrade");
+    assert_eq!(store.schema_version().expect("schema version"), 5);
+    let rows = store.list_active(fx_rate_entity()).expect("fx_rates");
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["rate_micros"], json!(1_085_000_i64));
+    assert_eq!(
+        rows[0]["source"],
+        json!("manual"),
+        "existing rates default to the manual source"
+    );
+}
+
+#[test]
+fn local_fx_rate_source_roundtrips_and_validates() {
+    let dir = TempDir::new("write-fx-rate-source");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let entity = fx_rate_entity();
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Create,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({
+                "from_currency": "EUR",
+                "to_currency": "USD",
+                "rate_date": "2026-12-01",
+                "rate_micros": 1_085_000_i64,
+                "source": "open.er-api.com"
+            }),
+        })
+        .expect("a create with source must write");
+    assert_eq!(created.version, 1);
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["source"], json!("open.er-api.com"));
+    let pending = store
+        .pending_for_entity(entity, FX_RATE_ID)
+        .expect("pending lookup")
+        .expect("the create must be queued");
+    assert_eq!(pending.payload["source"], json!("open.er-api.com"));
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity,
+            op: MutationOp::Update,
+            entity_id: FX_RATE_ID.to_string(),
+            payload: json!({ "source": "manual", "rate_micros": 1_090_000_i64 }),
+        })
+        .expect("a source patch must write");
+    let row = store
+        .entity_json(entity, FX_RATE_ID)
+        .expect("read")
+        .expect("the row must exist");
+    assert_eq!(row["source"], json!("manual"));
+    assert_eq!(row["rate_micros"], json!(1_090_000_i64));
+
+    for source in [json!(""), json!("x".repeat(41)), json!(5)] {
+        let error = store
+            .apply_local_write(LocalWriteRequest {
+                entity,
+                op: MutationOp::Create,
+                entity_id: "0194f0a0-0000-7000-8000-0000000000f1".to_string(),
+                payload: json!({
+                    "from_currency": "USD",
+                    "to_currency": "EUR",
+                    "rate_date": "2026-12-02",
+                    "rate_micros": 900_000_i64,
+                    "source": source
+                }),
+            })
+            .expect_err("an invalid source must be rejected");
+        assert!(
+            error.to_string().contains("source"),
+            "the error must name source, got {error}"
+        );
+    }
 }
 
 #[test]

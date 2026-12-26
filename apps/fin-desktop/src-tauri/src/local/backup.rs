@@ -200,12 +200,13 @@ const GOAL_FIELDS: [&str; 9] = [
     "updated_at",
 ];
 /// The server `*Out` projection of an fx rate.
-const FX_RATE_FIELDS: [&str; 8] = [
+const FX_RATE_FIELDS: [&str; 9] = [
     "id",
     "from_currency",
     "to_currency",
     "rate_date",
     "rate_micros",
+    "source",
     "version",
     "created_at",
     "updated_at",
@@ -1096,12 +1097,19 @@ fn fx_rate_row(row: &Row<'_>) -> Result<Value> {
         return Err(row.fail("from_currency", "must differ from to_currency"));
     }
     positive(row, "rate_micros")?;
+    let source = row
+        .optional_string("source")?
+        .unwrap_or_else(|| "manual".to_string());
+    if source.is_empty() || source.chars().count() > 40 {
+        return Err(row.fail("source", "must be 1-40 characters"));
+    }
     Ok(json!({
         "id": row.id,
         "from_currency": from_currency,
         "to_currency": to_currency,
         "rate_date": row.date("rate_date")?,
         "rate_micros": row.integer("rate_micros")?,
+        "source": source,
         "created_at": row.timestamp("created_at")?,
         "updated_at": row.timestamp("updated_at")?,
     }))

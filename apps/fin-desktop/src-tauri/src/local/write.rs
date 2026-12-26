@@ -315,6 +315,20 @@ fn validate_fx_rate_document(document: &Map<String, Value>) -> Result<()> {
             ))
         }
     }
+    match document.get("source") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(value)) if !value.is_empty() && value.chars().count() <= 40 => {}
+        Some(Value::String(_)) => {
+            return Err(StoreError::InvalidPayload(
+                "source must be 1-40 characters".to_string(),
+            ))
+        }
+        Some(_) => {
+            return Err(StoreError::InvalidPayload(
+                "source must be a string".to_string(),
+            ))
+        }
+    }
     Ok(())
 }
 

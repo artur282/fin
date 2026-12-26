@@ -286,6 +286,7 @@ fn apply_fx_rate(
             fields.to_currency,
             fields.rate_date,
             fields.rate_micros,
+            fields.source,
             change.version,
             fields.created_at,
             fields.updated_at,
@@ -431,6 +432,8 @@ struct FxRateFields {
     to_currency: String,
     rate_date: String,
     rate_micros: i64,
+    #[serde(default = "default_source")]
+    source: String,
     #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
@@ -580,14 +583,15 @@ WHERE excluded.version >= goals.version
 
 const FX_RATE_UPSERT: &str = "
 INSERT INTO fx_rates
-    (id, from_currency, to_currency, rate_date, rate_micros, version,
+    (id, from_currency, to_currency, rate_date, rate_micros, source, version,
      created_at, updated_at, deleted_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 ON CONFLICT(id) DO UPDATE SET
     from_currency = excluded.from_currency,
     to_currency = excluded.to_currency,
     rate_date = excluded.rate_date,
     rate_micros = excluded.rate_micros,
+    source = excluded.source,
     version = excluded.version,
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
