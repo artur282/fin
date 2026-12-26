@@ -23,11 +23,14 @@ use std::str::FromStr;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
-    BackupCounts, BootstrapSnapshot, Conflict, ConnectHttpClient, CredentialError, CredentialStore,
-    Entity, KeyringCredentialStore, LocalStore, LocalWrite, LocalWriteRequest, LoginResponse,
-    LoginTokens, LoginUser, MutationOp, Profile, StoreError, StoredServerCredentials, SyncApi,
-    SyncError, SyncHttpClient, SyncRunner, SyncSummary, DEFAULT_BASE_CURRENCY, LIST_LIMIT,
-    NOT_LOCAL_PROFILE_MESSAGE, CREDENTIALS_NOT_SAVED_NOTICE, WRONG_PASSPHRASE_MESSAGE,
+    chat_with_provider, probe_provider, AiChatError, AiChatRequest, AiChatResponse,
+    AiHttpClient, AiMessage, AiSecretError, AiSecretStore, BackupCounts, BootstrapSnapshot, Conflict,
+    ConnectHttpClient, CredentialError, CredentialStore, Entity, KeyringAiSecretStore,
+    KeyringCredentialStore, LocalStore, LocalWrite, LocalWriteRequest, LoginResponse,
+    LoginTokens, LoginUser, MutationOp, Profile, ReqwestAiHttpClient, StoreError,
+    StoredServerCredentials, SyncApi, SyncError, SyncHttpClient, SyncRunner, SyncSummary,
+    DEFAULT_BASE_CURRENCY, LIST_LIMIT, NOT_LOCAL_PROFILE_MESSAGE, CREDENTIALS_NOT_SAVED_NOTICE,
+    WRONG_PASSPHRASE_MESSAGE,
 };
 use serde::ser::Serializer;
 use serde::Serialize;
@@ -287,6 +290,8 @@ pub enum CommandError {
     CredentialsUnavailable(String),
     /// The server rejected the stored refresh token; the keyring was cleared.
     SessionExpired,
+    /// A local AI provider secret or chat request failed safely.
+    Ai(String),
 }
 
 impl fmt::Display for CommandError {
@@ -326,7 +331,18 @@ impl fmt::Display for CommandError {
             CommandError::SessionExpired => {
                 write!(formatter, "the server session has expired; sign in again")
             }
+            CommandError::Ai(message) => write!(formatter, "{message}"),
         }
+    }
+}
+
+impl CommandError {
+    fn from_ai_secret(error: AiSecretError) -> Self {
+        CommandError::Ai(error.to_string())
+    }
+
+    fn from_ai_chat(error: AiChatError) -> Self {
+        CommandError::Ai(error.to_string())
     }
 }
 
@@ -380,6 +396,8 @@ impl From<CredentialError> for CommandError {
 pub struct LocalState {
     store: Option<Arc<Mutex<LocalStore>>>,
     credentials: Arc<dyn CredentialStore>,
+    ai_secrets: Arc<dyn AiSecretStore>,
+    ai_http: Arc<dyn AiHttpClient>,
 }
 
 impl LocalState {
@@ -394,9 +412,26 @@ impl LocalState {
         store: LocalStore,
         credentials: Arc<dyn CredentialStore>,
     ) -> Self {
+        Self::new_with_ai(
+            store,
+            credentials,
+            Arc::new(KeyringAiSecretStore::new()),
+            Arc::new(ReqwestAiHttpClient::new()),
+        )
+    }
+
+    /// Wraps a store with explicit credential and AI seams, for tests.
+    pub fn new_with_ai(
+        store: LocalStore,
+        credentials: Arc<dyn CredentialStore>,
+        ai_secrets: Arc<dyn AiSecretStore>,
+        ai_http: Arc<dyn AiHttpClient>,
+    ) -> Self {
         Self {
             store: Some(Arc::new(Mutex::new(store))),
             credentials,
+            ai_secrets,
+            ai_http,
         }
     }
 
@@ -405,7 +440,48 @@ impl LocalState {
         Self {
             store: None,
             credentials: Arc::new(KeyringCredentialStore::new()),
+            ai_secrets: Arc::new(KeyringAiSecretStore::new()),
+            ai_http: Arc::new(ReqwestAiHttpClient::new()),
         }
+    }
+
+    /// Stores one local AI provider key in the OS keyring.
+    pub fn save_ai_secret(&self, provider_id: &str, api_key: &str) -> Result<(), CommandError> {
+        self.ai_secrets
+            .save(provider_id, api_key)
+            .map_err(CommandError::from_ai_secret)
+    }
+
+    /// Removes one local AI provider key; an absent entry succeeds.
+    pub fn delete_ai_secret(&self, provider_id: &str) -> Result<(), CommandError> {
+        self.ai_secrets
+            .delete(provider_id)
+            .map_err(CommandError::from_ai_secret)
+    }
+
+    /// Runs one provider chat request with the keyring-held secret.
+    pub fn ai_chat(&self, request: &AiChatRequest) -> Result<AiChatResponse, CommandError> {
+        chat_with_provider(self.ai_secrets.as_ref(), self.ai_http.as_ref(), request)
+            .map_err(CommandError::from_ai_chat)
+    }
+
+    /// Proves reachability and key validity with a one-token chat.
+    pub fn ai_probe(
+        &self,
+        provider_id: &str,
+        provider: &str,
+        model: &str,
+        base_url: Option<&str>,
+    ) -> Result<String, CommandError> {
+        probe_provider(
+            self.ai_secrets.as_ref(),
+            self.ai_http.as_ref(),
+            provider_id,
+            provider,
+            model,
+            base_url,
+        )
+        .map_err(CommandError::from_ai_chat)
     }
 
     /// Fails before any network work when the database never opened.
@@ -1115,6 +1191,54 @@ pub fn local_restore_backup(
     passphrase: Option<String>,
 ) -> Result<RestoreReportView, CommandError> {
     state.restore_backup_with_passphrase(&contents, passphrase.as_deref())
+}
+
+/// `local_ai_save_secret`: stores one AI provider API key in the OS keyring.
+#[tauri::command(async)]
+pub fn local_ai_save_secret(
+    state: tauri::State<'_, LocalState>,
+    provider_id: String,
+    api_key: String,
+) -> Result<(), CommandError> {
+    state.save_ai_secret(&provider_id, &api_key)
+}
+
+/// `local_ai_delete_secret`: removes one AI provider API key from the keyring.
+#[tauri::command(async)]
+pub fn local_ai_delete_secret(
+    state: tauri::State<'_, LocalState>,
+    provider_id: String,
+) -> Result<(), CommandError> {
+    state.delete_ai_secret(&provider_id)
+}
+
+/// `local_ai_chat`: one provider chat request, run off the UI thread.
+#[tauri::command]
+pub async fn local_ai_chat(
+    state: tauri::State<'_, LocalState>,
+    request: AiChatRequest,
+) -> Result<AiChatResponse, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || state.ai_chat(&request))
+        .await
+        .map_err(|error| CommandError::Ai(format!("the AI task did not finish: {error}")))?
+}
+
+/// `local_ai_probe`: minimal chat proving provider reachability and key validity.
+#[tauri::command]
+pub async fn local_ai_probe(
+    state: tauri::State<'_, LocalState>,
+    provider_id: String,
+    provider: String,
+    model: String,
+    base_url: Option<String>,
+) -> Result<String, CommandError> {
+    let state = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        state.ai_probe(&provider_id, &provider, &model, base_url.as_deref())
+    })
+    .await
+    .map_err(|error| CommandError::Ai(format!("the AI probe task did not finish: {error}")))?
 }
 
 #[cfg(test)]
@@ -3632,5 +3756,102 @@ mod tests {
             .expect("the delete must replace the update");
         assert_eq!(pending.op, MutationOp::Delete);
         assert_eq!(pending.base_version, 1);
+    }
+
+    struct FakeAiHttp {
+        requests: Mutex<Vec<(String, String, serde_json::Value)>>,
+    }
+
+    impl AiHttpClient for FakeAiHttp {
+        fn post_json(
+            &self,
+            provider: &str,
+            url: &str,
+            _headers: Vec<(String, String)>,
+            body: &serde_json::Value,
+        ) -> Result<fin_desktop_local::AiHttpResponse, AiChatError> {
+            self.requests.lock().expect("requests lock").push((
+                provider.to_string(),
+                url.to_string(),
+                body.clone(),
+            ));
+            Ok(fin_desktop_local::AiHttpResponse {
+                status: 200,
+                body: json!({
+                    "choices": [{
+                        "message": { "content": "ok" },
+                        "finish_reason": "stop"
+                    }],
+                    "usage": { "prompt_tokens": 2, "completion_tokens": 1 }
+                })
+                .to_string(),
+            })
+        }
+    }
+
+    #[test]
+    fn local_ai_commands_store_secrets_and_call_the_provider_bridge() {
+        let dir = TempDir::new("ai-commands");
+        let store = LocalStore::open(dir.db()).expect("open");
+        let secrets = Arc::new(fin_desktop_local::MemoryAiSecretStore::new());
+        let http = Arc::new(FakeAiHttp {
+            requests: Mutex::new(Vec::new()),
+        });
+        let state = LocalState::new_with_ai(
+            store,
+            Arc::new(MemoryCredentialStore::new()),
+            secrets.clone(),
+            http.clone(),
+        );
+        state
+            .save_ai_secret("local-1", "sk-secret-value")
+            .expect("save must reach the keyring seam");
+        assert!(secrets.has_secret("local-1"));
+
+        let request = AiChatRequest {
+            provider_id: "local-1".to_string(),
+            provider: "openai".to_string(),
+            model: "gpt-test".to_string(),
+            base_url: None,
+            messages: vec![AiMessage {
+                role: "user".to_string(),
+                content: "Hello".to_string(),
+                images: Vec::new(),
+            }],
+            max_tokens: Some(16),
+            temperature: None,
+            response_schema: None,
+        };
+        let response = state.ai_chat(&request).expect("chat must run");
+        assert_eq!(response.text, "ok");
+        assert_eq!(response.usage.total_tokens, 3);
+        {
+            let captured = http.requests.lock().expect("requests lock");
+            assert_eq!(captured.len(), 1);
+            assert_eq!(captured[0].0, "openai");
+            assert_eq!(captured[0].1, "https://api.openai.com/v1/chat/completions");
+            assert_eq!(captured[0].2["model"], json!("gpt-test"));
+        }
+
+        assert_eq!(
+            state
+                .ai_probe("local-1", "openai", "gpt-test", None)
+                .expect("probe must run"),
+            "gpt-test responded"
+        );
+        let unavailable = LocalState::new_with_ai(
+            LocalStore::open(dir.db()).expect("reopen"),
+            Arc::new(MemoryCredentialStore::new()),
+            Arc::new(fin_desktop_local::MemoryAiSecretStore::unavailable()),
+            http.clone(),
+        );
+        let error = unavailable
+            .save_ai_secret("local-1", "sk-other")
+            .expect_err("unavailable keyring must be typed");
+        assert!(error.to_string().contains("OS keyring is unavailable"));
+        assert!(!error.to_string().contains("sk-other"));
+
+        state.delete_ai_secret("local-1").expect("delete");
+        assert!(!secrets.has_secret("local-1"));
     }
 }

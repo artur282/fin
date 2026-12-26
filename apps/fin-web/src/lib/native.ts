@@ -589,3 +589,98 @@ export async function nativeUpdateReadyVersion(): Promise<string | null> {
   const value = await requireBridge()("update_ready_version");
   return typeof value === "string" && value.length > 0 ? value : null;
 }
+
+// --- local AI provider bridge ---------------------------------------------
+
+/** One image attached to a local AI chat message. */
+export interface NativeAiImage {
+  media_type: string;
+  data_base64: string;
+}
+
+/** One chat message sent to the native provider transport. */
+export interface NativeAiMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+  images?: NativeAiImage[];
+}
+
+/** The request shape the Rust bridge expects (snake_case fields). */
+export interface NativeAiChatRequest {
+  provider_id: string;
+  provider: string;
+  model: string;
+  base_url?: string | null;
+  messages: NativeAiMessage[];
+  max_tokens?: number;
+  temperature?: number;
+  response_schema?: unknown;
+}
+
+/** Token usage reported by the provider. */
+export interface NativeAiUsage {
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+}
+
+/** The provider answer returned by the native bridge. */
+export interface NativeAiChatResponse {
+  provider: string;
+  model: string;
+  text: string;
+  usage: NativeAiUsage;
+  finish_reason: string | null;
+}
+
+/** Stores one provider API key in the OS keyring; the key never returns. */
+export async function nativeAiSaveSecret(
+  providerId: string,
+  apiKey: string,
+): Promise<void> {
+  await requireBridge()("local_ai_save_secret", { providerId, apiKey });
+}
+
+/** Removes one provider API key from the OS keyring. */
+export async function nativeAiDeleteSecret(providerId: string): Promise<void> {
+  await requireBridge()("local_ai_delete_secret", { providerId });
+}
+
+/** Runs one provider chat request through the native HTTP bridge. */
+export async function nativeAiChat(
+  request: NativeAiChatRequest,
+): Promise<NativeAiChatResponse> {
+  const raw = (await requireBridge()("local_ai_chat", { request })) as {
+    provider: string;
+    model: string;
+    text: string;
+    usage?: Partial<NativeAiUsage>;
+    finish_reason?: string | null;
+  };
+  return {
+    provider: raw.provider,
+    model: raw.model,
+    text: raw.text,
+    usage: {
+      input_tokens: raw.usage?.input_tokens ?? 0,
+      output_tokens: raw.usage?.output_tokens ?? 0,
+      total_tokens: raw.usage?.total_tokens ?? 0,
+    },
+    finish_reason: raw.finish_reason ?? null,
+  };
+}
+
+/** Runs the minimal chat that proves provider reachability and key validity. */
+export async function nativeAiProbe(
+  providerId: string,
+  provider: string,
+  model: string,
+  baseUrl: string | null,
+): Promise<string> {
+  return (await requireBridge()("local_ai_probe", {
+    providerId,
+    provider,
+    model,
+    baseUrl,
+  })) as string;
+}

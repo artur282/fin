@@ -26,6 +26,7 @@
 //! - Auth tokens are never stored here.
 #![forbid(unsafe_code)]
 
+mod ai;
 mod apply;
 mod backup;
 mod bootstrap;
@@ -43,6 +44,12 @@ mod sync;
 mod tests;
 mod write;
 
+pub use ai::{
+    chat_with_provider, probe_provider, AiChatError, AiChatRequest, AiChatResponse, AiHttpClient,
+    AiHttpResponse, AiImage, AiMessage, AiSecretError, AiSecretStore, AiUsage,
+    KeyringAiSecretStore, MemoryAiSecretStore, ReqwestAiHttpClient, AI_KEYRING_PREFIX,
+    AI_KEYRING_SERVICE, AI_SECRET_UNAVAILABLE_MESSAGE, MAX_AI_SECRET_LENGTH,
+};
 pub use apply::{BatchOutcome, RemoteChange};
 pub use backup::{
     decrypt_backup_envelope, encrypt_backup_envelope, encrypt_backup_envelope_random, BackupCounts,

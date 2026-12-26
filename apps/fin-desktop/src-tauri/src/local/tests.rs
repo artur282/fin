@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::*;
 
+mod ai;
 mod backup;
 mod connect;
 mod encryption;

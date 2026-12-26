@@ -40,6 +40,10 @@ fn main() {
             commands::local_restore_session,
             commands::local_refresh_session,
             commands::local_clear_credentials,
+            commands::local_ai_save_secret,
+            commands::local_ai_delete_secret,
+            commands::local_ai_chat,
+            commands::local_ai_probe,
             update_ready_version,
         ])
         .setup(|app| {
