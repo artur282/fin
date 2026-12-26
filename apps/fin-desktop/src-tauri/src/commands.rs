@@ -24,7 +24,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use fin_desktop_local::{
     chat_with_provider, probe_provider, AiChatError, AiChatRequest, AiChatResponse,
-    AiHttpClient, AiMessage, AiSecretError, AiSecretStore, BackupCounts, BootstrapSnapshot, Conflict,
+    AiHttpClient, AiSecretError, AiSecretStore, BackupCounts, BootstrapSnapshot, Conflict,
     ConnectHttpClient, CredentialError, CredentialStore, Entity, KeyringAiSecretStore,
     KeyringCredentialStore, LocalStore, LocalWrite, LocalWriteRequest, LoginResponse,
     LoginTokens, LoginUser, MutationOp, Profile, ReqwestAiHttpClient, StoreError,
@@ -3813,7 +3813,7 @@ mod tests {
             provider: "openai".to_string(),
             model: "gpt-test".to_string(),
             base_url: None,
-            messages: vec![AiMessage {
+            messages: vec![fin_desktop_local::AiMessage {
                 role: "user".to_string(),
                 content: "Hello".to_string(),
                 images: Vec::new(),
