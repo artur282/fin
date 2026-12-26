@@ -98,7 +98,7 @@ export function OnboardingPage() {
   }, [language]);
 
   useEffect(() => {
-    if (stepIndex !== 2 || mode === "local") {
+    if (stepIndex !== 2) {
       return undefined;
     }
     let active = true;
@@ -125,7 +125,7 @@ export function OnboardingPage() {
     return () => {
       active = false;
     };
-  }, [stepIndex, mode]);
+  }, [stepIndex]);
 
   useEffect(() => {
     if (stepIndex !== 3 || mode === "local") {
@@ -350,14 +350,11 @@ export function OnboardingPage() {
   const existingProviders = providers !== null && providers.length > 0;
   const existingAccounts = accounts !== null && accounts.length > 0;
 
-  const aiSummary =
-    mode === "local"
-      ? copy.done.aiUnavailable
-      : existingProviders
-        ? copy.done.aiExisting
-        : savedProvider
-          ? copy.done.aiConfigured
-          : copy.done.aiSkipped;
+  const aiSummary = existingProviders
+    ? copy.done.aiExisting
+    : savedProvider
+      ? copy.done.aiConfigured
+      : copy.done.aiSkipped;
 
   const accountSummary =
     mode === "local"
@@ -399,13 +396,7 @@ export function OnboardingPage() {
         </Button>
       );
     } else if (stepIndex === 2) {
-      if (mode === "local") {
-        primary = (
-          <Button disabled={busy} onClick={() => goToStep(3)}>
-            {copy.continue}
-          </Button>
-        );
-      } else if (loadingProviders) {
+      if (loadingProviders) {
         primary = null;
       } else if (existingProviders) {
         primary = <Button onClick={() => goToStep(3)}>{copy.continue}</Button>;
@@ -451,14 +442,6 @@ export function OnboardingPage() {
   }
 
   function renderAiStep() {
-    if (mode === "local") {
-      return (
-        <div className="space-y-2 border-2 border-[#111] p-4">
-          <p className="text-sm font-bold text-[#111]">{copy.ai.localTitle}</p>
-          <p className="text-xs leading-relaxed text-[#5f5f5f]">{copy.ai.localDescription}</p>
-        </div>
-      );
-    }
     if (loadingProviders) {
       return <Spinner label={copy.ai.loading} />;
     }

@@ -151,4 +151,31 @@ describe("AISettingsPage", () => {
     const option = screen.getByRole("option", { name: "OpenAI" }) as HTMLOptionElement;
     expect(option.disabled).toBe(true);
   });
+
+  it("defaults to OpenCode with an enabled API key field in local mode", async () => {
+    mocks.aiStatus.mockResolvedValue({
+      available: false,
+      providers: 0,
+      master_key: true,
+      local: true,
+    });
+    mocks.aiProviders.mockResolvedValue([]);
+    renderPage();
+
+    expect(await screen.findByText(/Keys are stored in the OS keyring on this device/)).toBeTruthy();
+    expect(await screen.findByText(/Ask runs on this device/)).toBeTruthy();
+    expect((screen.getByLabelText("Provider") as HTMLSelectElement).value).toBe("opencode");
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe(
+      "deepseek-v4.1-flash",
+    );
+    const keyField = screen.getByLabelText("API key") as HTMLInputElement;
+    expect(keyField.disabled).toBe(false);
+    expect(keyField.type).toBe("password");
+    expect(screen.queryByText("Master key")).toBeNull();
+    expect(screen.queryByText(/FIN_MASTER_KEY/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Provider"), { target: { value: "openai" } });
+    expect((screen.getByLabelText("Model") as HTMLInputElement).value).toBe("gpt-4.1-mini");
+    expect((screen.getByLabelText("API key") as HTMLInputElement).disabled).toBe(false);
+  });
 });

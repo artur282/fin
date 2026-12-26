@@ -16,6 +16,7 @@ import {
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { AI_PROVIDERS, providerLabel, providerRequiresApiKey } from "../lib/ai";
 import { formatDateTime } from "../lib/format";
+import { defaultModelFor } from "../lib/onboarding";
 import { queryKeys, useAIProviders, useAIStatus } from "../lib/queries";
 import type {
   AIProvider,
@@ -33,7 +34,13 @@ interface ProviderForm {
 }
 
 function emptyForm(): ProviderForm {
-  return { provider: "mock", model: "mock", api_key: "", base_url: "", enabled: true };
+  return {
+    provider: "opencode",
+    model: defaultModelFor("opencode"),
+    api_key: "",
+    base_url: "",
+    enabled: true,
+  };
 }
 
 function ProviderCard({
@@ -169,6 +176,7 @@ export function AISettingsPage() {
   const status = statusQuery.data;
   const providers = providersQuery.data ?? [];
   const masterKeyMissing = status?.master_key === false;
+  const isLocal = status?.local === true;
   const needsApiKey = providerRequiresApiKey(form.provider);
 
   const queryError = statusQuery.error ?? providersQuery.error ?? null;
@@ -178,7 +186,7 @@ export function AISettingsPage() {
     setForm((previous) => ({
       ...previous,
       provider: next,
-      model: next === "mock" ? "mock" : previous.model === "mock" ? "" : previous.model,
+      model: defaultModelFor(next),
       api_key: next === "mock" ? "" : previous.api_key,
     }));
   }
@@ -249,7 +257,11 @@ export function AISettingsPage() {
     <>
       <PageHeader
         title="AI settings"
-        description="Configure the providers used by Ask and receipt OCR. Keys are encrypted on the server and never returned."
+        description={
+          isLocal
+            ? "Configure the providers used by Ask. Keys are stored in the OS keyring on this device and never returned."
+            : "Configure the providers used by Ask and receipt OCR. Keys are encrypted on the server and never returned."
+        }
         actions={
           <Link to="/settings" className="inline-flex min-h-6 items-center pointer-coarse:min-h-11 text-[11px] font-bold uppercase tracking-[0.06em] text-[#c7261b] underline decoration-2 underline-offset-4 hover:text-[#111]">
             Back to settings
@@ -275,11 +287,16 @@ export function AISettingsPage() {
       <div className="space-y-4">
         <Card
           title="Availability"
-          description="Fin keeps working without a provider; Ask and receipt OCR are optional."
+          description={
+            isLocal
+              ? "Fin keeps working without a provider; Ask is optional on this device."
+              : "Fin keeps working without a provider; Ask and receipt OCR are optional."
+          }
         >
           <p className="mb-4 text-xs text-slate-500">
-            Receipt and scanned-PDF OCR require a vision-capable provider (OpenAI, Anthropic,
-            Gemini, OpenRouter, OpenCode or the mock provider).
+            {isLocal
+              ? "Ask runs on this device with the configured provider. No server is required."
+              : "Receipt and scanned-PDF OCR require a vision-capable provider (OpenAI, Anthropic, Gemini, OpenRouter, OpenCode or the mock provider)."}
           </p>
           {statusQuery.isPending ? (
             <Spinner label="Checking AI availability" />
@@ -302,16 +319,18 @@ export function AISettingsPage() {
                   </dt>
                   <dd className="mt-1 text-sm text-slate-900">{status.providers}</dd>
                 </div>
-                <div>
-                  <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
-                    Master key
-                  </dt>
-                  <dd className="mt-1">
-                    <Badge tone={status.master_key ? "success" : "warning"}>
-                      {status.master_key ? "Configured" : "Missing"}
-                    </Badge>
-                  </dd>
-                </div>
+                {!isLocal ? (
+                  <div>
+                    <dt className="text-xs font-medium uppercase tracking-wide text-slate-500">
+                      Master key
+                    </dt>
+                    <dd className="mt-1">
+                      <Badge tone={status.master_key ? "success" : "warning"}>
+                        {status.master_key ? "Configured" : "Missing"}
+                      </Badge>
+                    </dd>
+                  </div>
+                ) : null}
               </dl>
               {masterKeyMissing ? (
                 <p className="mt-4 rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -362,7 +381,11 @@ export function AISettingsPage() {
 
         <Card
           title="Add provider"
-          description="The API stores the key encrypted and never returns it."
+          description={
+            isLocal
+              ? "The key is stored in the OS keyring on this device and never returned."
+              : "The API stores the key encrypted and never returns it."
+          }
         >
           <form className="grid gap-3 sm:grid-cols-2" onSubmit={handleSubmit}>
             <SelectField
@@ -402,7 +425,9 @@ export function AISettingsPage() {
               onChange={(event) => setForm({ ...form, api_key: event.target.value })}
               hint={
                 needsApiKey
-                  ? "Encrypted on the server. It is never returned by the API and is cleared here after saving."
+                  ? isLocal
+                    ? "Stored in the OS keyring on this device. It is never returned and is cleared here after saving."
+                    : "Encrypted on the server. It is never returned by the API and is cleared here after saving."
                   : "The mock provider does not use an API key."
               }
             />

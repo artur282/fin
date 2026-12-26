@@ -39,6 +39,7 @@ import {
   type NativeProfile,
   type NativeStatus,
 } from "./native";
+import { handleLocalAiRequest } from "./local-ai";
 import {
   isReportMonth,
   localAccountBalances,
@@ -181,6 +182,17 @@ export async function offlineRequest(
   // the fallback changes no profile mode, only the runtime data source.
   const local = await localMode();
   const mirror = local || localFallbackActive();
+
+  if (local && (pathname === "/v1/ai" || pathname.startsWith("/v1/ai/"))) {
+    const profile = await requireLocalProfile();
+    return handleLocalAiRequest({
+      pathname,
+      method,
+      body: options.body,
+      profile,
+      read: (path, init) => offlineRequest(path, init),
+    });
+  }
 
   const feature = onlineOnlyFeature(pathname, mirror);
   if (feature !== null) {

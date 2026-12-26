@@ -513,6 +513,8 @@ export interface AIStatus {
   available: boolean;
   providers: number;
   master_key: boolean;
+  /** True when the providers live in the desktop local profile, not a server. */
+  local?: boolean;
 }
 
 export interface AIProvider {

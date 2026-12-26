@@ -203,6 +203,47 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     regex: /^Goal "(.+)" created\.$/i,
     replace: (m) => `Meta "${m[1]}" creada.`,
   },
+  {
+    regex: /^Online rate (.+) → (.+) loaded for (\d{4}-\d{2}-\d{2})\.$/i,
+    replace: (m) => `Tipo en línea ${m[1]} → ${m[2]} cargado para ${m[3]}.`,
+  },
+  {
+    regex: /^Online rates for (.+) \((\d{4}-\d{2}-\d{2})\): (\d+) created, (\d+) updated, (\d+) skipped\.$/i,
+    replace: (m) =>
+      `Tipos en línea para ${m[1]} (${m[2]}): ${m[3]} creados, ${m[4]} actualizados, ${m[5]} omitidos.`,
+  },
+  {
+    regex: /^No other currencies to update from (.+)\.$/i,
+    replace: (m) => `No hay otras monedas para actualizar desde ${m[1]}.`,
+  },
+  {
+    regex: /^No online rates are available for (.+) \((.+)\)\.$/i,
+    replace: (m) => `No hay tipos en línea disponibles para ${m[1]} (${m[2]}).`,
+  },
+  {
+    regex: /^No online rates are available for (.+)\.$/i,
+    replace: (m) => `No hay tipos en línea disponibles para ${m[1]}.`,
+  },
+  {
+    regex: /^No online rate is available for (.+) → (.+)\.$/i,
+    replace: (m) => `No hay tipo en línea disponible para ${m[1]} → ${m[2]}.`,
+  },
+  {
+    regex: /^(.+) rejected the API key$/i,
+    replace: (m) => `${m[1]} rechazó la clave API`,
+  },
+  {
+    regex: /^(.+) rate limit reached$/i,
+    replace: (m) => `${m[1]} alcanzó el límite de solicitudes`,
+  },
+  {
+    regex: /^(.+) is unavailable$/i,
+    replace: (m) => `${m[1]} no está disponible`,
+  },
+  {
+    regex: /^Could not reach (.+)\.$/i,
+    replace: (m) => `No se pudo conectar con ${m[1]}.`,
+  },
 ];
 
 function translateCore(core: string): string {

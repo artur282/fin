@@ -641,6 +641,18 @@ function LocalSettings() {
           )}
         </Card>
 
+        <Card
+          title="AI providers"
+          description="Ask uses your own provider. The API key is stored in the OS keyring on this device and never shown again."
+        >
+          <Link
+            to="/settings/ai"
+            className="inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white"
+          >
+            Manage AI providers
+          </Link>
+        </Card>
+
         <FxRatesCard baseCurrency={profile?.baseCurrency} />
 
         <BackupCard />

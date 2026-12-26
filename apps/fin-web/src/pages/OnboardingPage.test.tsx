@@ -300,7 +300,7 @@ describe("OnboardingPage", () => {
     expect(screen.getByText("Connect your AI provider")).toBeTruthy();
   });
 
-  it("runs the local-device flow with localStorage state and no AI call", async () => {
+  it("runs the local-device flow with localStorage state and local AI setup", async () => {
     mocks.mode = "local";
     mocks.user = {
       ...baseUser,
@@ -327,16 +327,31 @@ describe("OnboardingPage", () => {
       ...mocks.profile,
       baseCurrency: "USD",
     });
-    expect(await screen.findByText("AI needs a server connection")).toBeTruthy();
-    expect(mocks.aiProviders).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    expect(await screen.findByText("Connect your AI provider")).toBeTruthy();
+    expect(mocks.aiProviders).toHaveBeenCalled();
+    expect(screen.queryByText("AI needs a server connection")).toBeNull();
+    const model = (await screen.findByLabelText("Model")) as HTMLInputElement;
+    expect(model.value).toBe("deepseek-v4.1-flash");
+    fireEvent.change(screen.getByLabelText("API key"), {
+      target: { value: "oc_local_key" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save and continue" }));
+    await waitFor(() =>
+      expect(mocks.createAIProvider).toHaveBeenCalledWith({
+        provider: "opencode",
+        model: "deepseek-v4.1-flash",
+        enabled: true,
+        api_key: "oc_local_key",
+      }),
+    );
 
     expect(await screen.findByText("Starter account ready")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
 
     expect(await screen.findByText("You're ready to use Fin")).toBeTruthy();
-    expect(screen.getByText("Needs a server connection")).toBeTruthy();
+    expect(screen.getByText("Configured")).toBeTruthy();
     expect(screen.getByText("Starter Cash account ready")).toBeTruthy();
+    expect(screen.queryByText("Needs a server connection")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Finish setup" }));
 
     await waitFor(() =>

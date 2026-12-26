@@ -157,8 +157,6 @@ export interface OnboardingCopy {
     save: string;
     saving: string;
     skip: string;
-    localTitle: string;
-    localDescription: string;
     modelRequired: string;
     apiKeyRequired: string;
     baseUrlInvalid: string;
@@ -191,7 +189,6 @@ export interface OnboardingCopy {
     aiConfigured: string;
     aiExisting: string;
     aiSkipped: string;
-    aiUnavailable: string;
     accountCreated: (name: string) => string;
     accountExisting: (count: number) => string;
     accountSkipped: string;
@@ -267,15 +264,12 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       providerLabel: "Provider",
       modelLabel: "Model",
       apiKeyLabel: "API key",
-      apiKeyHint: "Encrypted on the server and never shown again.",
+      apiKeyHint: "Stored securely and never shown again.",
       baseUrlLabel: "Base URL (optional)",
       baseUrlHint: "Leave empty for the provider default.",
       save: "Save and continue",
       saving: "Saving…",
       skip: "Skip for now",
-      localTitle: "AI needs a server connection",
-      localDescription:
-        "This device-only ledger keeps all data offline. Connect a server from Settings to add an AI provider and API key.",
       modelRequired: "Model is required.",
       apiKeyRequired: "API key is required for this provider.",
       baseUrlInvalid: "Base URL must start with http:// or https://.",
@@ -317,7 +311,6 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       aiConfigured: "Configured",
       aiExisting: "Already configured",
       aiSkipped: "Skipped",
-      aiUnavailable: "Needs a server connection",
       accountCreated: (name) => `${name} created`,
       accountExisting: (count) => `${count} account${count === 1 ? "" : "s"} ready`,
       accountSkipped: "Skipped",
@@ -385,15 +378,12 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       providerLabel: "Proveedor",
       modelLabel: "Modelo",
       apiKeyLabel: "Clave API",
-      apiKeyHint: "Se cifra en el servidor y no se vuelve a mostrar.",
+      apiKeyHint: "Se guarda de forma segura y no se vuelve a mostrar.",
       baseUrlLabel: "URL base (opcional)",
       baseUrlHint: "Dejala vacía para usar la del proveedor.",
       save: "Guardar y continuar",
       saving: "Guardando…",
       skip: "Omitir por ahora",
-      localTitle: "La IA necesita conexión con un servidor",
-      localDescription:
-        "Este libro solo vive en este dispositivo y mantiene todo sin conexión. Conectá un servidor desde Ajustes para agregar un proveedor de IA y su clave API.",
       modelRequired: "El modelo es obligatorio.",
       apiKeyRequired: "La clave API es obligatoria para este proveedor.",
       baseUrlInvalid: "La URL base debe empezar con http:// o https://.",
@@ -435,7 +425,6 @@ export const ONBOARDING_COPY: Record<LanguageCode, OnboardingCopy> = {
       aiConfigured: "Configurado",
       aiExisting: "Ya configurado",
       aiSkipped: "Omitido",
-      aiUnavailable: "Requiere conexión con un servidor",
       accountCreated: (name) => `${name} creada`,
       accountExisting: (count) => `${count} cuenta${count === 1 ? "" : "s"} lista${count === 1 ? "" : "s"}`,
       accountSkipped: "Omitida",

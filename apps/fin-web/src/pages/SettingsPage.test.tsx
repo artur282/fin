@@ -590,6 +590,13 @@ describe("SettingsPage in local mode", () => {
     expect(screen.getByLabelText("Default currency")).toBeTruthy();
     expect(screen.getByText("Connect to a server")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign out" })).toBeTruthy();
+    expect(screen.getByText("AI providers")).toBeTruthy();
+    expect(
+      screen.getByText(/The API key is stored in the OS keyring on this device/),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Manage AI providers" }).getAttribute("href"),
+    ).toBe("/settings/ai");
 
     expect(screen.queryByText("Devices")).toBeNull();
     expect(screen.queryByText("Your data")).toBeNull();

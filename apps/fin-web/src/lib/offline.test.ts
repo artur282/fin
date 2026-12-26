@@ -154,6 +154,10 @@ interface FakeMirror {
   bootstrapped?: boolean;
   /** The device profile the bridge reports; absent means a first run. */
   profile?: { mode: "local" | "server"; base_currency?: string } | null;
+  /** Local AI seam: keyring secrets and provider transport. */
+  aiSecrets?: Map<string, string>;
+  aiChat?: (request: Record<string, unknown>) => unknown;
+  aiProbe?: () => unknown;
 }
 
 type InvokeMock = ReturnType<
@@ -239,6 +243,26 @@ function installBridge(mirror: FakeMirror): InvokeMock {
         const version = Number(rows[index].version) + 1;
         rows[index] = { ...rows[index], version, deleted_at: MIRROR_STAMP };
         return { entityId, mutationId: "mutation-" + counter, version };
+      }
+      case "local_ai_save_secret": {
+        mirror.aiSecrets?.set(String(args?.providerId ?? ""), String(args?.apiKey ?? ""));
+        return undefined;
+      }
+      case "local_ai_delete_secret": {
+        mirror.aiSecrets?.delete(String(args?.providerId ?? ""));
+        return undefined;
+      }
+      case "local_ai_chat": {
+        if (!mirror.aiChat) {
+          throw new Error("no fake local_ai_chat configured");
+        }
+        return await mirror.aiChat((args?.request as Record<string, unknown>) ?? {});
+      }
+      case "local_ai_probe": {
+        if (!mirror.aiProbe) {
+          throw new Error("no fake local_ai_probe configured");
+        }
+        return await mirror.aiProbe();
       }
       default:
         throw new Error("unexpected command " + command);
@@ -914,6 +938,96 @@ describe("local profile routing", () => {
     });
   });
 
+  it("serves local AI status, providers and ask without HTTP in a local profile", async () => {
+    localStorage.clear();
+    const secrets = new Map<string, string>();
+    const invoke = installBridge({
+      rows: { account: [accountRow()] },
+      profile: { mode: "local" },
+      aiSecrets: secrets,
+      aiProbe: () => "gpt-4.1-mini responded",
+      aiChat: async (request) => ({
+        provider: request.provider,
+        model: request.model,
+        text: JSON.stringify({
+          answer: "Draft ready",
+          insufficient_data: false,
+          citations: { transaction_ids: [], aggregate_ids: [] },
+          proposed_actions: [],
+        }),
+        usage: { input_tokens: 3, output_tokens: 2, total_tokens: 5 },
+        finish_reason: "stop",
+      }),
+    });
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(api.aiStatus()).resolves.toEqual({
+      available: false,
+      providers: 0,
+      master_key: true,
+      local: true,
+    });
+    const openai = await api.createAIProvider({
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      api_key: "sk-secret",
+      enabled: true,
+    });
+    expect(openai.id).toMatch(/^local-/);
+    expect(secrets.get(openai.id)).toBe("sk-secret");
+    expect(callOf(invoke, "local_ai_save_secret")?.[1]).toEqual({
+      providerId: openai.id,
+      apiKey: "sk-secret",
+    });
+    expect(localStorage.getItem(`fin:local-ai-providers:profile-1`) ?? "").not.toContain(
+      "sk-secret",
+    );
+
+    await expect(api.testAIProvider(openai.id)).resolves.toEqual({
+      provider: "openai",
+      ok: true,
+      message: "gpt-4.1-mini responded",
+    });
+    expect(callOf(invoke, "local_ai_probe")?.[1]).toEqual({
+      providerId: openai.id,
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      baseUrl: null,
+    });
+
+    const mock = await api.createAIProvider({
+      provider: "mock",
+      model: "mock",
+      enabled: true,
+    });
+    await expect(api.aiStatus()).resolves.toMatchObject({
+      available: true,
+      providers: 2,
+      local: true,
+    });
+    await expect(api.aiProviders()).resolves.toHaveLength(2);
+    const answer = await api.askAI({ question: "What is this?", provider_id: mock.id });
+    expect(answer).toMatchObject({
+      answer: "(mock) What is this?",
+      provider: "mock",
+      proposed_actions: [],
+    });
+
+    await api.updateAIProvider(openai.id, { enabled: false });
+    await api.deleteAIProvider(mock.id);
+    await expect(api.aiProviders()).resolves.toHaveLength(1);
+    await expect(api.aiStatus()).resolves.toMatchObject({
+      available: false,
+      providers: 0,
+    });
+    await api.deleteAIProvider(openai.id);
+    expect(callOf(invoke, "local_ai_delete_secret")?.[1]).toEqual({
+      providerId: openai.id,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it("keeps the HTTP client online when the profile is a server profile", async () => {
     const invoke = installBridge({ rows: {}, profile: { mode: "server" } });
     const fetchMock = vi.fn(async () => new Response(JSON.stringify([])));
@@ -1505,9 +1619,6 @@ describe("local profile routing", () => {
     );
     await expect(api.imports()).rejects.toThrow(
       "Importing is not available in a device-only profile yet.",
-    );
-    await expect(api.aiStatus()).rejects.toThrow(
-      "AI assistance is not available in a device-only profile yet.",
     );
     await expect(api.exportData()).rejects.toThrow(
       "Data export is not available in a device-only profile yet.",
