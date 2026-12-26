@@ -22,9 +22,28 @@ Android and the desktop app show two choices:
   refused while live transactions exist), and edits coalesce into the pending outbox
   mutation.
 - FX rates: both profiles have an **FX rates** card in Settings to list, add and delete
-  manual per-user rates. Android (Room schema v3) and desktop (SQLite schema v4) mirror
-  `fx_rates` alongside the other six entities; local backups include optional
-  `fx_rates`.
+  per-user rates. Rates carry a `source` label (default `manual`; desktop local mirror
+  schema v5 and backups preserve it). The card also offers an explicit **Fetch online
+  rate** for one pair and **Update online rates** for the base currency, using the free,
+  keyless `open.er-api.com` endpoint (`/v6/latest/<base>`); only the base currency code is
+  sent, the rate date is the provider's UTC update date, and the result is saved as a
+  normal rate with source `open.er-api.com`. Nothing is fetched in the background.
+  Android (Room schema v3) and desktop (SQLite schema v5) mirror `fx_rates` alongside the
+  other six entities; local backups include optional `fx_rates`.
+- Desktop local **Ask** (the default view at `/`): configure a provider and API key in
+  **Settings → AI providers**. Provider metadata (provider, model, optional base URL,
+  enabled flag, last use/error) lives in localStorage under
+  `fin:local-ai-providers:<profileId>`; API keys live only in the OS keyring under the
+  `fin-desktop` service (`ai-provider:<id>`) with no plaintext fallback. Ask builds a
+  bounded read-only context from the local ledger (`/v1/accounts`, balances, categories,
+  recent transactions, monthly report, budget status, subscriptions, goals, FX rates) and
+  calls the provider directly from the Rust bridge (OpenAI-compatible providers, Anthropic
+  and Gemini; `mock` works offline). Answers validate citations against that context and
+  return draft `create_transaction` actions with duplicate warnings; the user still
+  confirms/discards each draft. JPEG/PNG/WebP images are supported; PDF attachments are
+  rejected locally. Server-only AI endpoints (receipt OCR, monthly summary, anomalies,
+  categorization, framework parsing) say they are unavailable locally and never ask for a
+  server. In a local profile the sync bar and server-only navigation items are hidden.
 - Monthly reports and budget status, computed on the device with the same rules as the
   server. Foreign-currency rows convert to the selected currency using the latest rate on
   or before each transaction date (direct pair then reciprocal, integer micros, rounding
@@ -42,11 +61,13 @@ Android and the desktop app show two choices:
 
 ## What needs a server
 
-Forecast, CSV/PDF imports (including scanned-PDF OCR fallback), the AI assistant, receipt
-OCR, full server export, device management, password reset/email verification and
-subscription detection are server features. In local mode the app says so and points to
-Settings (or shows a server-required notice, for example on `/receipts`) instead of
-failing silently. The local backup is a separate local feature.
+Forecast, CSV/PDF imports (including scanned-PDF OCR fallback), receipt OCR, AI monthly
+summaries/anomalies/categorization/framework parsing, full server export, device
+management, password reset/email verification and subscription detection are server
+features. Desktop local Ask and the online FX lookup work without a server; Android local
+mode keeps Ask server-only. In local mode unavailable features say they are not available
+on this device and never ask the user to connect to a server (the local backup is a
+separate local feature).
 
 ## Connecting a server later
 
@@ -250,7 +271,11 @@ native local mode. The service worker only lets the installed app shell load off
   Android.
 - Local backups are replace-only, not a merge. Server profiles keep using the server
   export.
-- Forecast, imports, AI and OCR remain server-only in local mode.
+- Forecast, imports, receipt OCR and the server-only AI endpoints (monthly summary,
+  anomalies, categorization, framework parsing) remain server-only in local mode. Desktop
+  local Ask works with the user's provider key in the OS keyring; Android Ask remains
+  server-mode only. Online FX lookup requires internet access and the provider
+  (`open.er-api.com`) being reachable; offline entry remains manual.
 - PWA offline support is the app shell only; browser local data still requires the
   desktop native local mode.
 

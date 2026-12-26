@@ -16,12 +16,24 @@ shared consistently by the API and the offline clients.
 
 ## Decision
 
-- **Manual per-user rates.** A user stores rates in the `fx_rates` table (migration
-  `c4f1a9d2b7e6`) with `from_currency`, `to_currency`, `rate_date` and `rate_micros`.
-  The currencies must differ and `rate_micros` must be positive; the rate means
+- **Per-user rates with an optional source label.** A user stores rates in the
+  `fx_rates` table (migration `c4f1a9d2b7e6`) with `from_currency`, `to_currency`,
+  `rate_date` and `rate_micros`, plus a `source` label (default `manual`; for example
+  `open.er-api.com` for online lookups). The currencies must differ and `rate_micros`
+  must be positive; the rate means
   `1 from_currency = rate_micros / 1_000_000 to_currency`. Rates are exposed through
   `/v1/fx-rates` CRUD,
   the shared mutation service, sync push/pull/bootstrap, `/v1/export` and local backups.
+  Desktop local mirror schema v5 adds `source TEXT NOT NULL DEFAULT 'manual'` to
+  `fx_rates` and preserves it through writes and backups.
+- **Explicit online lookup, never automatic.** The Settings FX card can fetch
+  `https://open.er-api.com/v6/latest/<base>` (free, keyless, CORS-enabled) for one pair
+  or for every currency in accounts and existing rates. Only the base currency code is
+  sent; the returned decimal rates are rounded once to integer micros, and the rate date
+  is the UTC date of the provider's `time_last_update_utc`. Online rows are saved as
+  ordinary per-user rates with `source = "open.er-api.com"` through the same API/local
+  endpoints, creating or updating the same pair and date. Users can still enter any
+  manual rate; offline conversion keeps the manual/as-of rules above.
 - **Integer micros only.** Rates and conversions use integer arithmetic, never floats.
   Direct conversion is `amount_minor * rate_micros / 1_000_000`; reciprocal conversion is
   `amount_minor * 1_000_000 / rate_micros`; both round half away from zero with integer
@@ -37,22 +49,26 @@ shared consistently by the API and the offline clients.
   responses; when no conversion happens the new fields stay at zero/empty and the note
   keeps the legacy single-currency wording. Existing clients that ignore the additive
   fields keep working.
-- **Clients mirror the rules.** Android (Room schema v3) and desktop (SQLite schema v4)
+- **Clients mirror the rules.** Android (Room schema v3) and desktop (SQLite schema v5)
   mirror `fx_rates` with the same outbox and sync path; the web client and the offline
   local ledger convert in TypeScript with BigInt integer parity. The CLI adds
   `fin fx list|add|remove`; the web Settings page manages rates and Reports/Forecast
   offer currency selectors and show the conversion metadata. Local profiles in Android
   and desktop compute report and budget conversion with the same as-of rule; forecast
-  remains server-only in local mode. Backups include optional `fx_rates`.
+  remains server-only in local mode. Desktop schema v5 and backups preserve each rate's
+  `source` label. Backups include optional `fx_rates`.
 
 ## Consequences
 
 - Cross-currency totals are reproducible and auditable: every converted report names the
   rates and dates it applied, and a missing rate stays visible instead of being silently
   estimated.
-- Rate entry is manual. There is no automatic rate provider, historical import or
-  cross-pair triangulation beyond direct/reciprocal lookup; adding new rates changes
-  results only where the new rate is the latest effective rate on or before a row's date.
+- Rate entry is manual or an explicit online lookup; there is no background rate sync,
+  historical import or cross-pair triangulation beyond direct/reciprocal lookup. Online
+  availability still depends on internet access and `open.er-api.com`, and an existing
+  manual rate is never overwritten unless its pair/date matches the fetched quote and the
+  user triggers the update. Adding new rates changes results only where the new rate is
+  the latest effective rate on or before a row's date.
 - Stored rates are user data: they sync, export and restore like the other financial
   entities and need the same local backup discipline.
 - Database encryption at rest is implemented for the local Android and desktop ledgers in

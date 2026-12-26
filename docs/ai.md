@@ -190,6 +190,35 @@ success, replace `FIN_MASTER_KEY` with the new value, restart the API and remove
 `FIN_MASTER_KEY_NEW`; the old key no longer decrypts the rotated provider
 secrets.
 
+## Local desktop profile (#95)
+
+A device-only desktop profile does not need a server for **Ask**:
+
+- **Settings → AI providers** lists/creates/patches/removes providers and runs the
+  same Test button. Provider metadata (provider, model, optional base URL, enabled
+  flag, last use/error) lives in localStorage under `fin:local-ai-providers:<profileId>`;
+  API keys live only in the OS keyring (`fin-desktop` / `ai-provider:<id>`). Saving a key
+  never returns it to the page, and a missing/locked keyring is a typed error with no
+  plaintext fallback.
+- The offline request layer serves `/v1/ai/status`, `/v1/ai/providers*` and
+  `/v1/ai/ask` locally, so the page keeps using the API client and never asks to connect
+  to a server. Other AI endpoints (OCR, summaries, anomalies, categorization, framework
+  parsing) report that they are unavailable in a device-only profile.
+- Ask builds a bounded read-only context from the local ledger (accounts and balances,
+  categories, last 20 transactions, current-month report, budget status, active
+  subscriptions, goals and FX rates). The desktop bridge calls the provider directly
+  (OpenAI-compatible providers including OpenCode's session header, Anthropic and Gemini;
+  deterministic `mock` works offline), with keys read from the keyring and provider
+  errors mapped to safe messages that never echo bodies or keys.
+- Citations are validated against the real rows and drafts support
+  `create_transaction` (account/category/currency/date validation, signed amount,
+  duplicate warnings); nothing is written until the user confirms. History is sent for
+  follow-ups. JPEG/PNG/WebP image attachments are supported; PDF attachments return a
+  local-unsupported message.
+- **Ask is the default view at `/`**; the dashboard lives at `/dashboard`. In local mode
+  the sync bar and server-only navigation items are hidden, and unavailable features say
+  they are not available on this device instead of requesting a server.
+
 ## Security
 
 - `FIN_MASTER_KEY` is base64 32 bytes, from the environment, never committed.
