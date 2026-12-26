@@ -107,7 +107,9 @@ function LocalizedRoutes() {
           <Route path="/welcome" element={<WelcomePage />} />
           <Route element={<RequireAuth />}>
             <Route path="/onboarding" element={<OnboardingPage />} />
-            <Route index element={<DashboardPage />} />
+            <Route index element={<AskPage />} />
+            <Route path="/dashboard" element={<DashboardPage />} />
+            <Route path="/ask" element={<Navigate to="/" replace />} />
             <Route path="/accounts" element={<AccountsPage />} />
             <Route path="/categories" element={<CategoriesPage />} />
             <Route path="/transactions" element={<TransactionsPage />} />
@@ -121,7 +123,6 @@ function LocalizedRoutes() {
             <Route path="/forecast" element={<ForecastPage />} />
             <Route path="/imports" element={<ImportsPage />} />
             <Route path="/conflicts" element={<ConflictsPage />} />
-            <Route path="/ask" element={<AskPage />} />
             <Route path="/settings/ai" element={<AISettingsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
           </Route>

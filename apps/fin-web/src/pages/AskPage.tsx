@@ -558,7 +558,7 @@ export function AskPage() {
       {status && !status.available ? (
         <Card
           title="Ask is disabled"
-          description="No AI provider is available for this account."
+          description="No AI provider is configured."
         >
           <EmptyState
             title="AI is not available"
@@ -576,7 +576,7 @@ export function AskPage() {
         <div className="space-y-4">
           <Card
             title="Message"
-            description="The API builds a bounded context from balances, reports, budgets, forecasts, subscriptions and recent transactions. Nothing is written without your confirmation."
+            description="Fin builds a bounded context from balances, reports, budgets, forecasts, subscriptions and recent transactions. Nothing is written without your confirmation."
           >
             <form className="space-y-3" onSubmit={handleSubmit}>
               <TextAreaField

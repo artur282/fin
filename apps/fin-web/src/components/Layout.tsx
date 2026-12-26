@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Navigate, Outlet, useLocation } from "react-router-dom";
 
-import { useAuth } from "../lib/auth";
+import { useAuth, type AuthMode } from "../lib/auth";
 import { nativeAvailable } from "../lib/native";
 import { needsOnboarding } from "../lib/onboarding";
 import { SyncBar } from "./SyncBar";
@@ -12,12 +12,13 @@ interface NavItem {
   to: string;
   label: string;
   end: boolean;
-  /** Router-only pages the desktop shell alone can render. */
-  nativeOnly?: boolean;
+  /** Router-only pages only a desktop server profile can render. */
+  serverOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: "/", label: "Dashboard", end: true },
+  { to: "/", label: "Ask", end: true },
+  { to: "/dashboard", label: "Dashboard", end: false },
   { to: "/accounts", label: "Accounts", end: false },
   { to: "/categories", label: "Categories", end: false },
   { to: "/transactions", label: "Transactions", end: false },
@@ -30,23 +31,24 @@ const NAV_ITEMS: NavItem[] = [
   { to: "/plan", label: "Plan", end: false },
   { to: "/framework", label: "Framework", end: false },
   { to: "/imports", label: "Imports", end: false },
-  { to: "/ask", label: "Ask", end: false },
-  { to: "/conflicts", label: "Conflicts", end: false, nativeOnly: true },
+  { to: "/conflicts", label: "Conflicts", end: false, serverOnly: true },
   { to: "/settings", label: "Settings", end: false },
 ];
 
-/** Conflicts only exist in the desktop shell, so the browser nav is unchanged. */
-function visibleNavItems(): NavItem[] {
-  return NAV_ITEMS.filter((item) => !item.nativeOnly || nativeAvailable());
+/** Conflicts only exist for a desktop server profile. */
+function visibleNavItems(mode: AuthMode): NavItem[] {
+  return NAV_ITEMS.filter(
+    (item) => !item.serverOnly || (nativeAvailable() && mode === "server"),
+  );
 }
 
-const PRIMARY_MOBILE = new Set(["/", "/transactions", "/budgets", "/reports", "/ask"]);
+const PRIMARY_MOBILE = new Set(["/", "/dashboard", "/transactions", "/budgets", "/reports"]);
 const MOBILE_LABELS: Record<string, string> = {
-  "/": "Home",
+  "/": "Ask",
+  "/dashboard": "Home",
   "/transactions": "Moves",
   "/budgets": "Budgets",
   "/reports": "Reports",
-  "/ask": "Ask",
 };
 
 function desktopNavClass(isActive: boolean): string {
@@ -120,13 +122,13 @@ export function RequireAuth() {
 }
 
 export function AppShell() {
-  const { user, signOut } = useAuth();
+  const { user, mode, signOut } = useAuth();
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
-  const navItems = visibleNavItems();
+  const navItems = visibleNavItems(mode);
 
   const restoreFocusRef = useRef(false);
 
@@ -272,8 +274,8 @@ export function AppShell() {
             </div>
           </header>
 
-          <SyncBar />
-              <UpdateBanner />
+          {mode !== "local" ? <SyncBar /> : null}
+          <UpdateBanner />
 
           <main
             id="main"

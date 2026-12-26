@@ -45,7 +45,7 @@ function errorFrom(caught: unknown): OcrErrorInfo {
   return describeOcrError(caught, describeError(caught));
 }
 
-function ReceiptsServerOnly() {
+function ReceiptsLocalOnly() {
   return (
     <>
       <PageHeader
@@ -53,12 +53,12 @@ function ReceiptsServerOnly() {
         description="Read a receipt image with a vision-capable AI provider, check the extracted fields and save it as a transaction."
       />
       <Card
-        title="Server required"
-        description="Receipt OCR runs through the AI gateway on a server."
+        title="Local profile"
+        description="Receipt OCR is not available in a device-only profile yet."
       >
         <EmptyState
-          title="Receipts need a server"
-          description="Receipt OCR needs a server. Connect Fin to a server to use it."
+          title="Receipt OCR is not available in local mode"
+          description="This device-only profile keeps working without receipt OCR. You can still add moves manually."
           action={
             <Link className={linkButtonClass} to="/settings">
               Open settings
@@ -73,7 +73,7 @@ function ReceiptsServerOnly() {
 export function ReceiptsPage() {
   const { mode } = useAuth();
   if (mode === "local") {
-    return <ReceiptsServerOnly />;
+    return <ReceiptsLocalOnly />;
   }
   return <ServerReceiptsPage />;
 }

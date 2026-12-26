@@ -313,8 +313,9 @@ describe("ReceiptsPage", () => {
     mocks.mode = "local";
     renderPage();
 
-    expect(screen.getByText("Receipts need a server")).toBeTruthy();
-    expect(screen.getByText(/Connect Fin to a server to use it\./)).toBeTruthy();
+    expect(screen.getByText("Receipt OCR is not available in local mode")).toBeTruthy();
+    expect(screen.getByText(/keeps working without receipt OCR/)).toBeTruthy();
+    expect(screen.queryByText(/Connect Fin to a server/)).toBeNull();
     expect(screen.queryByLabelText("Receipt image")).toBeNull();
     expect(mocks.accounts).not.toHaveBeenCalled();
     expect(mocks.ocrReceipt).not.toHaveBeenCalled();

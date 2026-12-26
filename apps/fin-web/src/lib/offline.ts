@@ -166,9 +166,6 @@ export async function localRequestActive(): Promise<boolean> {
   return offlineActive();
 }
 
-/** The connect-a-server suffix for a feature that needs the API. */
-const SERVER_SUFFIX = " Connect Fin to a server to use it.";
-
 /**
  * Serves one API request from the mirror, or throws an {@link OfflineError}.
  * The caller checks {@link localRequestActive} first; this function assumes the
@@ -182,13 +179,14 @@ export async function offlineRequest(
   const method = (options.method ?? "GET").toUpperCase();
   // A local profile and the server-session fallback both read the device copy;
   // the fallback changes no profile mode, only the runtime data source.
-  const mirror = (await localMode()) || localFallbackActive();
+  const local = await localMode();
+  const mirror = local || localFallbackActive();
 
   const feature = onlineOnlyFeature(pathname, mirror);
   if (feature !== null) {
     throw new OfflineError(
-      mirror
-        ? `${feature} needs a server.${SERVER_SUFFIX}`
+      mirror && local
+        ? `${feature} is not available in a device-only profile yet.`
         : `${feature} is only available online.${ONLINE_SUFFIX}`,
     );
   }

@@ -4,9 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { TauriGlobal } from "../lib/native";
 
+const authState = vi.hoisted(() => ({
+  mode: "browser" as "browser" | "local" | "server",
+}));
+
 vi.mock("../lib/auth", () => ({
   useAuth: () => ({
     status: "authenticated",
+    mode: authState.mode,
     user: {
       id: "0194f0a0-0000-7000-8000-000000000001",
       email: "demo@example.com",
@@ -43,6 +48,7 @@ function renderShell(path = "/budgets") {
 }
 
 const browserNavLabels = [
+  "Ask",
   "Dashboard",
   "Accounts",
   "Categories",
@@ -56,16 +62,17 @@ const browserNavLabels = [
   "Plan",
   "Framework",
   "Imports",
-  "Ask",
   "Settings",
 ];
 
 describe("Layout navigation", () => {
   beforeEach(() => {
+    authState.mode = "browser";
     delete window.__TAURI__;
   });
 
   afterEach(() => {
+    authState.mode = "browser";
     cleanup();
     delete window.__TAURI__;
   });
@@ -83,15 +90,22 @@ describe("Layout navigation", () => {
 
     const mobilePrimary = screen.getByRole("navigation", { name: "Primary mobile" });
     expect(within(mobilePrimary).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Ask",
       "Home",
       "Moves",
       "Budgets",
       "Reports",
-      "Ask",
     ]);
+    expect(
+      within(mainNav).getByRole("link", { name: "Ask" }).getAttribute("href"),
+    ).toBe("/");
+    expect(
+      within(mainNav).getByRole("link", { name: "Dashboard" }).getAttribute("href"),
+    ).toBe("/dashboard");
   });
 
-  it("adds the Conflicts item to the desktop nav only with the native bridge", async () => {
+  it("adds the Conflicts item to a desktop server nav only with the native bridge", async () => {
+    authState.mode = "server";
     installBridge(
       vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(
         async () => ({ pending: 0, conflicts: 0, last_seq: 0, bootstrap_done: true }),
@@ -131,6 +145,7 @@ describe("Layout navigation", () => {
   });
 
   it("adds the Conflicts item to the mobile menu with the native bridge", async () => {
+    authState.mode = "server";
     installBridge(
       vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(
         async () => ({ pending: 0, conflicts: 0, last_seq: 0, bootstrap_done: true }),
@@ -147,5 +162,21 @@ describe("Layout navigation", () => {
     expect(within(mobileMain).getAllByRole("link")).toHaveLength(
       browserNavLabels.length + 1,
     );
+  });
+
+  it("hides sync and conflicts in a local desktop profile", async () => {
+    authState.mode = "local";
+    const invoke = installBridge(
+      vi.fn<(command: string, args?: Record<string, unknown>) => Promise<unknown>>(
+        async () => ({ pending: 2, conflicts: 1, last_seq: 0, bootstrap_done: false }),
+      ),
+    );
+    renderShell();
+
+    const mainNav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(mainNav).queryByRole("link", { name: "Conflicts" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Offline sync" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sync now" })).toBeNull();
+    expect(invoke.mock.calls.filter((call) => call[0] === "local_status")).toHaveLength(0);
   });
 });

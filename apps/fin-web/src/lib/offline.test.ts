@@ -1479,7 +1479,7 @@ describe("local profile routing", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("keeps the connect-a-server message in fallback mode", async () => {
+  it("keeps an online-only message in fallback mode", async () => {
     setOnline(true);
     installBridge({ rows: {}, profile: { mode: "server" } });
     const fetchMock = vi.fn();
@@ -1487,39 +1487,39 @@ describe("local profile routing", () => {
 
     setLocalFallback(true);
     await expect(api.forecast(6)).rejects.toThrow(
-      "Forecasting needs a server. Connect Fin to a server to use it.",
+      "Forecasting is only available online. Connect to the internet and try again.",
     );
     await expect(api.me()).rejects.toThrow(
-      "Account settings needs a server. Connect Fin to a server to use it.",
+      "Account settings is only available online. Connect to the internet and try again.",
     );
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("answers server-only features with a connect-a-server message", async () => {
+  it("answers unavailable features in a device-only profile without asking for a server", async () => {
     const invoke = installBridge({ rows: {}, profile: { mode: "local" } });
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(api.forecast(6)).rejects.toThrow(
-      "Forecasting needs a server. Connect Fin to a server to use it.",
+      "Forecasting is not available in a device-only profile yet.",
     );
     await expect(api.imports()).rejects.toThrow(
-      "Importing needs a server. Connect Fin to a server to use it.",
+      "Importing is not available in a device-only profile yet.",
     );
     await expect(api.aiStatus()).rejects.toThrow(
-      "AI assistance needs a server. Connect Fin to a server to use it.",
+      "AI assistance is not available in a device-only profile yet.",
     );
     await expect(api.exportData()).rejects.toThrow(
-      "Data export needs a server. Connect Fin to a server to use it.",
+      "Data export is not available in a device-only profile yet.",
     );
     await expect(api.devices()).rejects.toThrow(
-      "Device management needs a server. Connect Fin to a server to use it.",
+      "Device management is not available in a device-only profile yet.",
     );
     await expect(api.me()).rejects.toThrow(
-      "Account settings needs a server. Connect Fin to a server to use it.",
+      "Account settings is not available in a device-only profile yet.",
     );
     await expect(api.detectSubscriptions()).rejects.toThrow(
-      "Subscription detection needs a server. Connect Fin to a server to use it.",
+      "Subscription detection is not available in a device-only profile yet.",
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(callOf(invoke, "local_list")).toBeNull();
