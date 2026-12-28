@@ -162,3 +162,50 @@ async def test_ask_reports_invalid_tool_arguments_without_failing(
     assert body["insufficient_data"] is True
     assert body["answer"] == "Missing data."
     assert any("invalid tool arguments" in message.content for message in seen[1])
+
+
+async def test_list_subscriptions_tool_includes_direction(
+    ai_client: httpx.AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    headers = await auth_headers(ai_client, email="ask-tools-subs@example.com")
+    created = await ai_client.post(
+        "/v1/subscriptions",
+        json={
+            "merchant": "Employer",
+            "amount_minor": 100000,
+            "currency": "EUR",
+            "cadence": "monthly",
+            "next_renewal": "2027-01-01",
+            "status": "confirmed",
+            "direction": "income",
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201, created.text
+    await _add_provider(ai_client, headers)
+    seen: list[list[Any]] = []
+    payloads = [
+        {
+            "answer": "",
+            "insufficient_data": False,
+            "citations": {"transaction_ids": [], "aggregate_ids": []},
+            "tool_calls": [{"name": "list_subscriptions", "arguments": {}}],
+        },
+        {
+            "answer": "Your subscription is income.",
+            "insufficient_data": False,
+            "citations": {"transaction_ids": [], "aggregate_ids": ["month.net"]},
+            "tool_calls": [],
+        },
+    ]
+    monkeypatch.setattr(ai_gateway, "_call_provider", _scripted(payloads, seen))
+
+    response = await ai_client.post(
+        "/v1/ai/ask", json={"question": "List subscriptions"}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["tools_used"] == ["list_subscriptions"]
+    tool_payload = json.loads(seen[1][-1].content)
+    result = tool_payload["tool_results"][0]["result"]
+    assert result["subscriptions"][0]["direction"] == "income"

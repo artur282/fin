@@ -54,6 +54,24 @@ async def _list(client: httpx.AsyncClient, headers: dict[str, str], **params: ob
     return response.json()
 
 
+async def _create_subscription(
+    client: httpx.AsyncClient, headers: dict[str, str], **overrides: object
+) -> dict:
+    payload: dict[str, object] = {
+        "merchant": "Netflix",
+        "amount_minor": 1299,
+        "currency": "EUR",
+        "cadence": "monthly",
+        "next_renewal": "2027-01-15",
+        "status": "confirmed",
+        "confidence": 100,
+    }
+    payload.update(overrides)
+    response = await client.post("/v1/subscriptions", json=payload, headers=headers)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
 async def test_subscriptions_require_auth(client: httpx.AsyncClient) -> None:
     missing = str(uuid4())
 
@@ -62,6 +80,18 @@ async def test_subscriptions_require_auth(client: httpx.AsyncClient) -> None:
     assert response.json()["error"]["code"] == "unauthorized"
 
     response = await client.post("/v1/subscriptions/detect")
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"
+
+    response = await client.post(
+        "/v1/subscriptions",
+        json={
+            "merchant": "Netflix",
+            "amount_minor": 1299,
+            "currency": "EUR",
+            "next_renewal": "2027-01-15",
+        },
+    )
     assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthorized"
 
@@ -97,6 +127,7 @@ async def test_detects_monthly_subscription(client: httpx.AsyncClient) -> None:
     assert subscription["amount_minor"] == 1299
     assert subscription["currency"] == "EUR"
     assert subscription["cadence"] == "monthly"
+    assert subscription["direction"] == "expense"
     assert subscription["status"] == "detected"
     assert subscription["confidence"] == 100
     assert subscription["version"] == 1
@@ -524,6 +555,7 @@ async def test_detection_appends_sync_changes(client: httpx.AsyncClient) -> None
     assert change["op"] == "create"
     assert change["payload"]["merchant"] == "Netflix"
     assert change["payload"]["status"] == "detected"
+    assert change["payload"]["direction"] == "expense"
     assert change["payload"]["deleted_at"] is None
 
     response = await client.get("/v1/sync/bootstrap", headers=headers)
@@ -660,3 +692,132 @@ async def test_detection_skips_spanish_essential_categories(client: httpx.AsyncC
     assert summary["detected"] == 1
     items = await _list(client, headers)
     assert [item["merchant"] for item in items] == ["Spotify"]
+
+
+async def test_create_subscription_defaults_direction_and_accepts_income(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    expense = await _create_subscription(client, headers)
+    assert expense["merchant"] == "Netflix"
+    assert expense["direction"] == "expense"
+    assert expense["status"] == "confirmed"
+    assert expense["currency"] == "EUR"
+    assert expense["amount_minor"] == 1299
+    assert expense["version"] == 1
+
+    income = await _create_subscription(
+        client,
+        headers,
+        merchant="Salary",
+        amount_minor=250000,
+        next_renewal="2027-01-01",
+        direction="income",
+    )
+    assert income["direction"] == "income"
+    assert income["amount_minor"] == 250000
+
+    items = await _list(client, headers)
+    assert {item["merchant"]: item["direction"] for item in items} == {
+        "Netflix": "expense",
+        "Salary": "income",
+    }
+
+
+async def test_patch_subscription_direction_and_rejects_invalid(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    created = await _create_subscription(client, headers)
+    subscription_id = created["id"]
+
+    response = await client.patch(
+        f"/v1/subscriptions/{subscription_id}",
+        json={"direction": "income"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    flipped = response.json()
+    assert flipped["direction"] == "income"
+    assert flipped["version"] == 2
+
+    response = await client.patch(
+        f"/v1/subscriptions/{subscription_id}",
+        json={"direction": "expense"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["direction"] == "expense"
+    assert response.json()["version"] == 3
+
+    invalid = await client.post(
+        "/v1/subscriptions",
+        json={
+            "merchant": "Bad",
+            "amount_minor": 1000,
+            "currency": "EUR",
+            "next_renewal": "2027-01-15",
+            "direction": "transfer",
+        },
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["error"]["code"] == "invalid_input"
+
+    invalid_patch = await client.patch(
+        f"/v1/subscriptions/{subscription_id}",
+        json={"direction": "transfer"},
+        headers=headers,
+    )
+    assert invalid_patch.status_code == 400
+    assert invalid_patch.json()["error"]["code"] == "invalid_input"
+
+
+async def test_sync_pull_payload_includes_subscription_direction(
+    client: httpx.AsyncClient,
+) -> None:
+    headers = await auth_headers(client)
+    pushed_id = str(uuid4())
+    pushed = await client.post(
+        "/v1/sync/push",
+        json={
+            "mutations": [
+                {
+                    "mutation_id": str(uuid4()),
+                    "entity": "subscription",
+                    "entity_id": pushed_id,
+                    "op": "create",
+                    "base_version": 0,
+                    "payload": {
+                        "merchant": "Bonus",
+                        "amount_minor": 50000,
+                        "currency": "EUR",
+                        "cadence": "monthly",
+                        "next_renewal": "2027-01-01",
+                        "status": "confirmed",
+                        "confidence": 100,
+                        "direction": "income",
+                    },
+                }
+            ]
+        },
+        headers=headers,
+    )
+    assert pushed.status_code == 200, pushed.text
+    assert len(pushed.json()["applied"]) == 1
+
+    await _create_subscription(client, headers)
+
+    response = await client.get("/v1/sync/pull", params={"since": 0}, headers=headers)
+    assert response.status_code == 200, response.text
+    changes = [
+        change for change in response.json()["changes"] if change["entity"] == "subscription"
+    ]
+    payloads = {change["payload"]["merchant"]: change["payload"] for change in changes}
+    assert payloads["Bonus"]["direction"] == "income"
+    assert payloads["Netflix"]["direction"] == "expense"
+
+    bootstrap = await client.get("/v1/sync/bootstrap", headers=headers)
+    assert bootstrap.status_code == 200, bootstrap.text
+    boot = {item["merchant"]: item["direction"] for item in bootstrap.json()["subscriptions"]}
+    assert boot == {"Bonus": "income", "Netflix": "expense"}

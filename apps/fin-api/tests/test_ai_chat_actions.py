@@ -6,6 +6,7 @@ import base64
 import io
 import json
 from collections.abc import AsyncIterator, Callable
+from datetime import date, timedelta
 from typing import Any
 from uuid import uuid4
 
@@ -20,7 +21,7 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from fin_api.models import AIUsage, PlannedEvent
+from fin_api.models import AIUsage, PlannedEvent, User
 from fin_api.services import ai_gateway
 from tests.helpers import (
     auth_headers,
@@ -81,6 +82,7 @@ def _action(
     category_id: str | None = None,
     name: str | None = None,
     recurrence: str | None = None,
+    period: str | None = None,
 ) -> dict[str, Any]:
     return {
         "kind": kind,
@@ -94,6 +96,7 @@ def _action(
         "category_id": category_id,
         "name": name,
         "recurrence": recurrence,
+        "period": period,
         "notes": None,
     }
 
@@ -518,3 +521,308 @@ async def test_ask_attachment_validation_errors(
 
     empty = await ai_client.post("/v1/ai/ask", json={}, headers=headers)
     assert empty.status_code == 400
+
+
+async def test_ask_finalizes_subscription_goal_and_budget_drafts(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-plan-drafts@example.com")
+    account = await create_account(
+        ai_client, headers, name="Wallet", currency="USD", opening_balance_minor=25000
+    )
+    category = await create_category(ai_client, headers, name="Comida", kind="expense")
+    target_date = (date.today() + timedelta(days=180)).isoformat()
+    await _add_provider(ai_client, headers)
+    captured: list[dict[str, Any]] = []
+
+    async def fake(
+        settings: Any,
+        row: Any,
+        messages: Any,
+        *,
+        model: Any,
+        response_schema: Any,
+        max_tokens: Any,
+    ) -> ChatResponse:
+        captured.append({"messages": messages, "schema": response_schema})
+        return ChatResponse(
+            provider=row.provider,
+            model=model or row.model,
+            text=json.dumps(
+                {
+                    "answer": "Preparé los borradores.",
+                    "insufficient_data": False,
+                    "citations": {"transaction_ids": [], "aggregate_ids": []},
+                    "tool_calls": [],
+                    "proposed_actions": [
+                        _action(
+                            kind="create_subscription",
+                            direction="expense",
+                            amount_minor=1299,
+                            currency="USD",
+                            account_id=None,
+                            date="2027-01-15",
+                            counterparty="Netflix",
+                            description=None,
+                            name=None,
+                            recurrence="monthly",
+                        ),
+                        _action(
+                            kind="create_goal",
+                            direction="expense",
+                            amount_minor=200000,
+                            currency="USD",
+                            account_id=account["id"],
+                            date=target_date,
+                            counterparty=None,
+                            description="Ahorro para vacaciones",
+                            name="Vacation",
+                        ),
+                        _action(
+                            kind="create_budget",
+                            direction="expense",
+                            amount_minor=50000,
+                            currency="USD",
+                            account_id=None,
+                            date=None,
+                            counterparty=None,
+                            description=None,
+                            category_id=category["id"],
+                            name="Weekly food",
+                            period="week",
+                        ),
+                    ],
+                }
+            ),
+            usage=_usage(30),
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", fake)
+    response = await ai_client.post(
+        "/v1/ai/ask",
+        json={"question": "Registrá Netflix, una meta y un presupuesto"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    actions = response.json()["proposed_actions"]
+    assert len(actions) == 3
+    subscription, goal, budget = actions
+
+    assert subscription["kind"] == "create_subscription"
+    assert subscription["direction"] == "expense"
+    assert subscription["amount_minor"] == -1299
+    assert subscription["amount_formatted"] == "-12.99 USD"
+    assert subscription["currency"] == "USD"
+    assert subscription["account_id"] is None
+    assert subscription["account_name"] is None
+    assert subscription["date"] == "2027-01-15"
+    assert subscription["counterparty"] == "Netflix"
+    assert subscription["name"] == "Netflix"
+    assert subscription["recurrence"] == "monthly"
+    assert subscription["period"] is None
+    assert subscription["duplicate_transactions"] == []
+
+    assert goal["kind"] == "create_goal"
+    assert goal["direction"] == "expense"
+    assert goal["amount_minor"] == 200000
+    assert goal["amount_formatted"] == "2,000.00 USD"
+    assert goal["account_id"] == account["id"]
+    assert goal["account_name"] == "Wallet"
+    assert goal["date"] == target_date
+    assert goal["counterparty"] is None
+    assert goal["name"] == "Vacation"
+    assert goal["recurrence"] is None
+    assert goal["category_id"] is None
+
+    assert budget["kind"] == "create_budget"
+    assert budget["direction"] == "expense"
+    assert budget["amount_minor"] == 50000
+    assert budget["amount_formatted"] == "500.00 USD"
+    assert budget["period"] == "week"
+    assert budget["category_id"] == category["id"]
+    assert budget["category_name"] == "Comida"
+    assert budget["name"] == "Weekly food"
+    assert budget["date"] is None
+    assert budget["account_id"] is None
+    assert budget["recurrence"] is None
+    assert budget["duplicate_transactions"] == []
+
+    schema = captured[0]["schema"]
+    assert set(schema["properties"]["proposed_actions"]["items"]["properties"]["kind"]["enum"]) == {
+        "create_transaction",
+        "create_planned_event",
+        "create_subscription",
+        "create_goal",
+        "create_budget",
+    }
+    assert "period" in schema["properties"]["proposed_actions"]["items"]["properties"]
+
+
+async def test_ask_clamps_planning_draft_defaults_and_invalid_references(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-plan-edges@example.com")
+    account = await create_account(ai_client, headers, name="Wallet", currency="USD")
+    income_category = await create_category(ai_client, headers, name="Salary", kind="income")
+    await _add_provider(ai_client, headers)
+
+    async def fake(
+        settings: Any,
+        row: Any,
+        messages: Any,
+        *,
+        model: Any,
+        response_schema: Any,
+        max_tokens: Any,
+    ) -> ChatResponse:
+        return ChatResponse(
+            provider=row.provider,
+            model=model or row.model,
+            text=json.dumps(
+                {
+                    "answer": "Preparé los borradores.",
+                    "insufficient_data": False,
+                    "citations": {"transaction_ids": [], "aggregate_ids": []},
+                    "tool_calls": [],
+                    "proposed_actions": [
+                        _action(
+                            kind="create_subscription",
+                            direction="income",
+                            amount_minor=5000,
+                            currency="USD",
+                            account_id=None,
+                            date="2027-01-15",
+                            counterparty="Employer",
+                            name=None,
+                            recurrence="none",
+                        ),
+                        _action(
+                            kind="create_goal",
+                            direction="expense",
+                            amount_minor=100000,
+                            currency="EUR",
+                            account_id=account["id"],
+                            date="2027-06-01",
+                            counterparty=None,
+                            description=None,
+                            name="Trip",
+                        ),
+                        _action(
+                            kind="create_budget",
+                            direction="income",
+                            amount_minor=25000,
+                            currency="USD",
+                            account_id=None,
+                            date=None,
+                            counterparty=None,
+                            description=None,
+                            category_id=income_category["id"],
+                            name="Budget",
+                            period=None,
+                        ),
+                    ],
+                }
+            ),
+            usage=_usage(30),
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", fake)
+    response = await ai_client.post(
+        "/v1/ai/ask", json={"question": "Planificá mi mes"}, headers=headers
+    )
+    assert response.status_code == 200, response.text
+    actions = response.json()["proposed_actions"]
+    assert len(actions) == 3
+    subscription, goal, budget = actions
+
+    assert subscription["kind"] == "create_subscription"
+    assert subscription["direction"] == "income"
+    assert subscription["amount_minor"] == 5000
+    assert subscription["amount_formatted"] == "50.00 USD"
+    assert subscription["recurrence"] == "monthly"
+
+    assert goal["kind"] == "create_goal"
+    assert goal["amount_minor"] == 100000
+    assert goal["amount_formatted"] == "1,000.00 EUR"
+    assert goal["account_id"] is None
+    assert goal["account_name"] is None
+
+    assert budget["kind"] == "create_budget"
+    assert budget["direction"] == "expense"
+    assert budget["period"] == "month"
+    assert budget["category_id"] is None
+    assert budget["category_name"] is None
+
+
+async def test_build_context_includes_goals_and_subscription_direction(
+    ai_client: httpx.AsyncClient, db: AsyncEngine
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-plan-context@example.com")
+    account = await create_account(
+        ai_client, headers, name="Savings", currency="USD", opening_balance_minor=25000
+    )
+    target_date = (date.today() + timedelta(days=180)).isoformat()
+    goal_response = await ai_client.post(
+        "/v1/goals",
+        json={
+            "name": "Vacation",
+            "target_minor": 200000,
+            "currency": "USD",
+            "target_date": target_date,
+            "account_id": account["id"],
+            "priority": 10,
+        },
+        headers=headers,
+    )
+    assert goal_response.status_code == 201, goal_response.text
+    goal = goal_response.json()
+    subscription_response = await ai_client.post(
+        "/v1/subscriptions",
+        json={
+            "merchant": "Employer",
+            "amount_minor": 100000,
+            "currency": "USD",
+            "cadence": "monthly",
+            "next_renewal": (date.today() + timedelta(days=11)).isoformat(),
+            "status": "confirmed",
+            "direction": "income",
+        },
+        headers=headers,
+    )
+    assert subscription_response.status_code == 201, subscription_response.text
+
+    async with AsyncSession(db) as session:
+        user = await session.scalar(
+            select(User).where(User.email == "chat-plan-context@example.com")
+        )
+        assert user is not None
+        context, aggregates, _ = await ai_gateway.build_context(session, user)
+
+    assert context["goals"] == [
+        {
+            "goal_id": goal["id"],
+            "name": "Vacation",
+            "target_minor": 200000,
+            "target_formatted": "2,000.00 USD",
+            "currency": "USD",
+            "target_date": target_date,
+            "priority": 10,
+            "progress_minor": 25000,
+            "progress_formatted": "250.00 USD",
+        }
+    ]
+    assert aggregates[f"goal.{goal['id']}.progress"] == {
+        "label": "Goal progress: Vacation",
+        "amount_minor": 25000,
+        "currency": "USD",
+        "amount_formatted": "250.00 USD",
+    }
+    assert aggregates[f"goal.{goal['id']}.target"] == {
+        "label": "Goal target: Vacation",
+        "amount_minor": 200000,
+        "currency": "USD",
+        "amount_formatted": "2,000.00 USD",
+    }
+    assert context["subscriptions"][0]["direction"] == "income"

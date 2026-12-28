@@ -1,4 +1,4 @@
-"""Subscriptions routes: listing, detection, update and delete."""
+"""Subscriptions routes: listing, creation, detection, update and delete."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from py_core.errors import AppError, ErrorCode
+from py_core.ids import uuid7
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,7 @@ from fin_api.entities import subscription_payload
 from fin_api.models import Subscription
 from fin_api.mutations import apply_mutation
 from fin_api.schemas import (
+    SubscriptionCreate,
     SubscriptionDetectionSummary,
     SubscriptionOut,
     SubscriptionStatus,
@@ -63,6 +65,27 @@ async def list_subscriptions(
         statement.order_by(Subscription.next_renewal.asc(), Subscription.id.asc())
     )
     return [SubscriptionOut.model_validate(subscription_payload(row)) for row in rows]
+
+
+@router.post("/subscriptions", response_model=SubscriptionOut, status_code=status.HTTP_201_CREATED)
+async def create_subscription(
+    request: SubscriptionCreate,
+    principal: Principal = Depends(get_principal),
+    session: AsyncSession = Depends(get_session),
+    mutation_id: UUID | None = Depends(idempotency_key),
+) -> SubscriptionOut:
+    outcome = await apply_mutation(
+        session,
+        user_id=principal.user_id,
+        entity_name="subscription",
+        entity_id=uuid7(),
+        op="create",
+        base_version=0,
+        payload=request.model_dump(mode="json"),
+        mutation_id=mutation_id,
+    )
+    await session.commit()
+    return SubscriptionOut.model_validate(outcome.payload)
 
 
 @router.post("/subscriptions/detect", response_model=SubscriptionDetectionSummary)

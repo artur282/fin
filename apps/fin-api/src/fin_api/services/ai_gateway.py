@@ -29,6 +29,7 @@ from fin_api.models import (
     AIProvider,
     Category,
     CategoryRule,
+    Goal,
     Subscription,
     Transaction,
     User,
@@ -53,6 +54,7 @@ from fin_api.services.balances import account_balance
 from fin_api.services.budgets import budget_status
 from fin_api.services.normalization import normalize_counterparty
 from fin_api.services.periods import parse_month, utc_today
+from fin_api.services.planning import goal_progress
 from fin_api.services.reports import forecast, monthly_report
 
 _ANSWER_SCHEMA: dict[str, Any] = {
@@ -95,23 +97,30 @@ recent_transactions, category_totals, budget_status, list_subscriptions and fore
 
 You can help the user record money by returning proposed_actions drafts. You never execute
 writes yourself; the user confirms each draft in the app. Return proposed_actions when the
-user asks to register, create, add or record an expense or income transaction, or a recurring
-monthly/planned income or expense. Use only account_id and category_id values present in the
-provided data (accounts and categories); never invent ids. Transaction actions require an
-account_id whose currency matches the action currency and a date (YYYY-MM-DD); use as_of for
-"today" or "hoy". direction is "income" for money received (salary, received bank transfers,
-refunds) and "expense" for money spent (purchases, invoices, money sent). amount_minor is
-always the positive magnitude; direction carries the sign. For recurring events use
-kind create_planned_event, a short name, date as the first occurrence, and recurrence
-none|weekly|monthly|quarterly|yearly. If an attachment fact has direction "income", propose an
-income action; if "expense", propose an expense action. Use amount_formatted (major units) in
-prose; never convert amount_minor yourself. If no matching account exists or the request is
-ambiguous, ask the user instead of proposing an invalid action. Whenever your answer says you
-prepared, created, scheduled or proposed a draft ("borrador", "draft", "ready"), that draft
-MUST be present in proposed_actions; never claim a draft exists without returning it in the
-array. If the data does not answer a question and no action is proposed, set
-insufficient_data to true and explain what is missing. Do not give tax, legal or investment
-advice. Return JSON only."""
+user asks to register, create, add or record an expense or income transaction, a recurring
+monthly/planned income or expense, a subscription, a goal or a budget. Use only account_id,
+category_id and other id values present in the provided data (accounts, categories and goals);
+never invent ids. Transaction actions require an account_id whose currency matches the action
+currency and a date (YYYY-MM-DD); use as_of for "today" or "hoy". direction is "income" for
+money received (salary, received bank transfers, refunds) and "expense" for money spent
+(purchases, invoices, money sent). amount_minor is always the positive magnitude; direction
+carries the sign. For recurring events use kind create_planned_event, a short name, date as
+the first occurrence, and recurrence none|weekly|monthly|quarterly|yearly. For a subscription
+use kind create_subscription (recurring expense or income) with name or counterparty,
+direction income|expense, a positive amount_minor, currency, recurrence as the cadence
+weekly|monthly|quarterly|yearly, and date as the next renewal date. For a goal use kind
+create_goal with name, a positive target amount in amount_minor, currency, date as the target
+date, and optionally an account_id whose currency matches the goal currency. For a budget use
+kind create_budget with a positive amount_minor, currency, period week|month|quarter|year in
+the period field, and optionally a category_id of an expense category. If an attachment fact
+has direction "income", propose an income action; if "expense", propose an expense action.
+Use amount_formatted (major units) in prose; never convert amount_minor yourself. If no
+matching account exists or the request is ambiguous, ask the user instead of proposing an
+invalid action. Whenever your answer says you prepared, created, scheduled or proposed a
+draft ("borrador", "draft", "ready"), that draft MUST be present in proposed_actions; never
+claim a draft exists without returning it in the array. If the data does not answer a
+question and no action is proposed, set insufficient_data to true and explain what is
+missing. Do not give tax, legal or investment advice. Return JSON only."""
 
 _CATEGORIZE_SYSTEM = """You suggest one expense category for a transaction. Choose only from the
 provided categories. Return JSON only. If none fits, return category_id null and confidence 0."""
@@ -338,6 +347,40 @@ async def build_context(
             "currency": item.currency,
         }
 
+    goals = list(
+        await session.scalars(
+            select(Goal)
+            .where(Goal.user_id == user.id, Goal.deleted_at.is_(None))
+            .order_by(Goal.created_at.asc(), Goal.id.asc())
+        )
+    )
+    goal_rows: list[dict[str, Any]] = []
+    for goal in goals:
+        progress = await goal_progress(session, user.id, goal)
+        goal_rows.append(
+            {
+                "goal_id": str(goal.id),
+                "name": goal.name,
+                "target_minor": goal.target_minor,
+                "target_formatted": format_minor(goal.target_minor, goal.currency),
+                "currency": goal.currency,
+                "target_date": goal.target_date.isoformat(),
+                "priority": goal.priority,
+                "progress_minor": progress,
+                "progress_formatted": format_minor(progress, goal.currency),
+            }
+        )
+        aggregates[f"goal.{goal.id}.progress"] = {
+            "label": f"Goal progress: {goal.name}",
+            "amount_minor": progress,
+            "currency": goal.currency,
+        }
+        aggregates[f"goal.{goal.id}.target"] = {
+            "label": f"Goal target: {goal.name}",
+            "amount_minor": goal.target_minor,
+            "currency": goal.currency,
+        }
+
     forecast_data = await forecast(session, user.id, 6, user.base_currency)
     forecast_payload = forecast_data.model_dump(mode="json")
     for month_item in forecast_payload["months"]:
@@ -378,6 +421,7 @@ async def build_context(
             "cadence": item.cadence,
             "next_renewal": item.next_renewal.isoformat(),
             "status": item.status,
+            "direction": item.direction,
         }
         for item in subscriptions
     ]
@@ -436,6 +480,7 @@ async def build_context(
         "categories": category_rows,
         "month": month_payload,
         "budgets": budget_rows,
+        "goals": goal_rows,
         "subscriptions": subscription_rows,
         "forecast": forecast_payload,
         "transactions": transaction_rows,
@@ -570,10 +615,20 @@ _PROPOSED_ACTION_SCHEMA: dict[str, Any] = {
         "category_id",
         "name",
         "recurrence",
+        "period",
         "notes",
     ],
     "properties": {
-        "kind": {"type": "string", "enum": ["create_transaction", "create_planned_event"]},
+        "kind": {
+            "type": "string",
+            "enum": [
+                "create_transaction",
+                "create_planned_event",
+                "create_subscription",
+                "create_goal",
+                "create_budget",
+            ],
+        },
         "direction": {"type": "string", "enum": ["income", "expense"]},
         "amount_minor": {"type": "integer"},
         "currency": {"type": "string"},
@@ -584,6 +639,7 @@ _PROPOSED_ACTION_SCHEMA: dict[str, Any] = {
         "category_id": {"type": ["string", "null"]},
         "name": {"type": ["string", "null"]},
         "recurrence": {"type": ["string", "null"]},
+        "period": {"type": ["string", "null"]},
         "notes": {"type": ["string", "null"]},
     },
 }
@@ -649,7 +705,13 @@ class _AskStepPayload(BaseModel):
 class _ProposedActionDraft(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    kind: Literal["create_transaction", "create_planned_event"]
+    kind: Literal[
+        "create_transaction",
+        "create_planned_event",
+        "create_subscription",
+        "create_goal",
+        "create_budget",
+    ]
     direction: Literal["income", "expense"]
     amount_minor: int = Field(gt=0, le=9_223_372_036_854_775_807)
     currency: str = Field(min_length=3, max_length=10)
@@ -660,6 +722,7 @@ class _ProposedActionDraft(BaseModel):
     category_id: str | None = None
     name: str | None = Field(default=None, max_length=120)
     recurrence: Literal["none", "weekly", "monthly", "quarterly", "yearly"] | None = None
+    period: Literal["week", "month", "quarter", "year"] | None = None
     notes: str | None = Field(default=None, max_length=2000)
 
 
@@ -893,6 +956,7 @@ async def _tool_list_subscriptions(
                 "cadence": row.cadence,
                 "next_renewal": row.next_renewal.isoformat(),
                 "status": row.status,
+                "direction": row.direction,
             }
             for row in rows
         ]
@@ -1051,7 +1115,7 @@ async def _finalize_proposed_actions(
                     ],
                 )
             )
-        else:
+        elif draft.kind == "create_planned_event":
             name = (draft.name or draft.counterparty or "").strip()
             if draft.date_value is None or not name:
                 continue
@@ -1073,6 +1137,88 @@ async def _finalize_proposed_actions(
                     recurrence=draft.recurrence or "none",
                     notes=draft.notes,
                     duplicate_transactions=[],
+                )
+            )
+        elif draft.kind == "create_subscription":
+            name = (draft.name or draft.counterparty or "").strip()
+            if draft.date_value is None or not name:
+                continue
+            cadence = (
+                draft.recurrence
+                if draft.recurrence in ("weekly", "monthly", "quarterly", "yearly")
+                else "monthly"
+            )
+            finalized.append(
+                AIProposedActionOut(
+                    kind="create_subscription",
+                    direction=draft.direction,
+                    amount_minor=signed_minor,
+                    amount_formatted=format_minor(signed_minor, currency),
+                    currency=currency,
+                    account_id=None,
+                    account_name=None,
+                    date=draft.date_value,
+                    counterparty=draft.counterparty,
+                    description=draft.description,
+                    category_id=None,
+                    category_name=None,
+                    name=name,
+                    recurrence=cadence,
+                    notes=draft.notes,
+                    duplicate_transactions=[],
+                )
+            )
+        elif draft.kind == "create_goal":
+            name = (draft.name or draft.counterparty or "").strip()
+            if draft.date_value is None or not name:
+                continue
+            goal_account = (
+                account if account is not None and account.currency.upper() == currency else None
+            )
+            finalized.append(
+                AIProposedActionOut(
+                    kind="create_goal",
+                    direction=draft.direction,
+                    amount_minor=draft.amount_minor,
+                    amount_formatted=format_minor(draft.amount_minor, currency),
+                    currency=currency,
+                    account_id=goal_account.id if goal_account else None,
+                    account_name=goal_account.name if goal_account else None,
+                    date=draft.date_value,
+                    counterparty=None,
+                    description=draft.description,
+                    category_id=None,
+                    category_name=None,
+                    name=name,
+                    recurrence=None,
+                    notes=draft.notes,
+                    duplicate_transactions=[],
+                )
+            )
+        elif draft.kind == "create_budget":
+            period = draft.period or "month"
+            budget_category = categories_by_id.get(draft.category_id or "")
+            if budget_category is not None and budget_category.kind != "expense":
+                budget_category = None
+            finalized.append(
+                AIProposedActionOut(
+                    kind="create_budget",
+                    direction="expense",
+                    amount_minor=draft.amount_minor,
+                    amount_formatted=format_minor(draft.amount_minor, currency),
+                    currency=currency,
+                    account_id=None,
+                    account_name=None,
+                    date=None,
+                    counterparty=None,
+                    description=None,
+                    category_id=budget_category.id if budget_category else None,
+                    category_name=budget_category.name if budget_category else None,
+                    name=draft.name,
+                    recurrence=None,
+                    notes=draft.notes,
+                    duplicate_transactions=[],
+                    period=period,
                 )
             )
     return finalized

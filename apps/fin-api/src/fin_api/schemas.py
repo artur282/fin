@@ -24,6 +24,7 @@ EntityName = Literal[
 ]
 SubscriptionCadence = Literal["weekly", "monthly", "quarterly", "yearly"]
 SubscriptionStatus = Literal["detected", "confirmed", "ignored", "cancelled"]
+SubscriptionDirection = Literal["expense", "income"]
 BudgetPeriod = Literal["week", "month", "quarter", "year"]
 CategoryBucket = Literal["needs", "wants", "savings"]
 AssetClass = Literal["fund", "etf", "stock", "crypto", "cash", "other"]
@@ -342,6 +343,7 @@ class SubscriptionCreate(APIModel):
     next_renewal: DateOnly
     status: SubscriptionStatus = "detected"
     confidence: int = Field(default=50, ge=0, le=100)
+    direction: SubscriptionDirection = "expense"
 
     _normalize_currency = field_validator("currency")(normalize_currency)
 
@@ -354,6 +356,7 @@ class SubscriptionUpdate(APIModel):
     next_renewal: DateOnly | None = None
     status: SubscriptionStatus | None = None
     confidence: int | None = Field(default=None, ge=0, le=100)
+    direction: SubscriptionDirection | None = None
 
     @field_validator("currency")
     @classmethod
@@ -370,6 +373,7 @@ class SubscriptionOut(BaseModel):
     next_renewal: DateOnly
     status: str
     confidence: int
+    direction: str = "expense"
     version: int
     created_at: datetime
     updated_at: datetime
@@ -794,7 +798,13 @@ class AIAskRequest(APIModel):
 
 
 class AIProposedActionOut(BaseModel):
-    kind: Literal["create_transaction", "create_planned_event"]
+    kind: Literal[
+        "create_transaction",
+        "create_planned_event",
+        "create_subscription",
+        "create_goal",
+        "create_budget",
+    ]
     direction: EventDirection
     amount_minor: int
     amount_formatted: str
@@ -810,6 +820,7 @@ class AIProposedActionOut(BaseModel):
     recurrence: EventRecurrence | None = None
     notes: str | None = None
     duplicate_transactions: list[TransactionOut] = Field(default_factory=list)
+    period: str | None = None
 
 
 class AIAskResponse(BaseModel):

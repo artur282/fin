@@ -263,9 +263,11 @@ class Subscription(Base, TimestampMixin, VersionMixin, SoftDeleteMixin):
     next_renewal: Mapped[date] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(12), nullable=False, default="detected")
     confidence: Mapped[int] = mapped_column(Integer, nullable=False, default=50)
+    direction: Mapped[str] = mapped_column(String(10), nullable=False, default="expense")
 
     __table_args__ = (
         Index("ix_subscriptions_user_status_renewal", "user_id", "status", "next_renewal"),
+        CheckConstraint("direction in ('expense', 'income')", name="direction_valid"),
         CheckConstraint(
             "cadence in ('weekly', 'monthly', 'quarterly', 'yearly')", name="cadence_valid"
         ),
