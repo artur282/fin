@@ -150,6 +150,7 @@ fn apply_category(
             fields.name,
             fields.kind,
             fields.color,
+            fields.bucket,
             change.version,
             fields.created_at,
             fields.updated_at,
@@ -181,6 +182,7 @@ fn apply_transaction(
             fields.notes,
             fields.source,
             fields.external_id,
+            fields.transfer_id,
             change.version,
             fields.created_at,
             fields.updated_at,
@@ -261,6 +263,7 @@ fn apply_goal(
             fields.currency,
             fields.target_date,
             fields.account_id,
+            fields.priority,
             change.version,
             fields.created_at,
             fields.updated_at,
@@ -339,6 +342,8 @@ struct CategoryFields {
     #[serde(default)]
     color: Option<String>,
     #[serde(default)]
+    bucket: Option<String>,
+    #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
     updated_at: Option<String>,
@@ -364,6 +369,8 @@ struct TransactionFields {
     source: String,
     #[serde(default)]
     external_id: Option<String>,
+    #[serde(default)]
+    transfer_id: Option<String>,
     #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
@@ -418,6 +425,8 @@ struct GoalFields {
     target_date: String,
     #[serde(default)]
     account_id: Option<String>,
+    #[serde(default = "default_priority")]
+    priority: i64,
     #[serde(default)]
     created_at: Option<String>,
     #[serde(default)]
@@ -466,6 +475,10 @@ fn default_period() -> String {
     "month".to_string()
 }
 
+fn default_priority() -> i64 {
+    100
+}
+
 const ACCOUNT_UPSERT: &str = "
 INSERT INTO accounts
     (id, name, type, currency, institution, opening_balance_minor,
@@ -487,13 +500,15 @@ WHERE excluded.version >= accounts.version
 
 const CATEGORY_UPSERT: &str = "
 INSERT INTO categories
-    (id, parent_id, name, kind, color, version, created_at, updated_at, deleted_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+    (id, parent_id, name, kind, color, bucket, version, created_at, updated_at,
+     deleted_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
 ON CONFLICT(id) DO UPDATE SET
     parent_id = excluded.parent_id,
     name = excluded.name,
     kind = excluded.kind,
     color = excluded.color,
+    bucket = excluded.bucket,
     version = excluded.version,
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
@@ -504,9 +519,9 @@ WHERE excluded.version >= categories.version
 const TRANSACTION_UPSERT: &str = "
 INSERT INTO transactions
     (id, account_id, date, amount_minor, currency, counterparty, description,
-     category_id, notes, source, external_id, version, created_at, updated_at,
-     deleted_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+     category_id, notes, source, external_id, transfer_id, version, created_at,
+     updated_at, deleted_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
 ON CONFLICT(id) DO UPDATE SET
     account_id = excluded.account_id,
     date = excluded.date,
@@ -518,6 +533,7 @@ ON CONFLICT(id) DO UPDATE SET
     notes = excluded.notes,
     source = excluded.source,
     external_id = excluded.external_id,
+    transfer_id = excluded.transfer_id,
     version = excluded.version,
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,
@@ -565,15 +581,16 @@ WHERE excluded.version >= budgets.version
 
 const GOAL_UPSERT: &str = "
 INSERT INTO goals
-    (id, name, target_minor, currency, target_date, account_id, version,
-     created_at, updated_at, deleted_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+    (id, name, target_minor, currency, target_date, account_id, priority,
+     version, created_at, updated_at, deleted_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
 ON CONFLICT(id) DO UPDATE SET
     name = excluded.name,
     target_minor = excluded.target_minor,
     currency = excluded.currency,
     target_date = excluded.target_date,
     account_id = excluded.account_id,
+    priority = excluded.priority,
     version = excluded.version,
     created_at = excluded.created_at,
     updated_at = excluded.updated_at,

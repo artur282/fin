@@ -153,7 +153,7 @@ fn the_base_currency_is_normalized_and_validated() {
         matches!(error, StoreError::InvalidPayload(_)),
         "unexpected error: {error:?}"
     );
-    assert!(error.to_string().contains("three-letter ISO-4217 code"));
+    assert!(error.to_string().contains("3-10 character uppercase code"));
     assert_eq!(
         store
             .profile()
@@ -165,9 +165,12 @@ fn the_base_currency_is_normalized_and_validated() {
     );
 
     let error = store
-        .init_local_profile("EURO")
-        .expect_err("a four-letter code must be rejected");
+        .init_local_profile("US")
+        .expect_err("a two-letter code must be rejected");
     assert!(matches!(error, StoreError::InvalidPayload(_)));
+
+    let wide = store.init_local_profile("usdc").expect("a wide code is accepted");
+    assert_eq!(wide.base_currency, "USD", "an existing profile keeps its currency");
 }
 
 #[test]

@@ -2274,7 +2274,10 @@ fn migration_five_adds_fx_rate_source_defaulting_to_manual() {
     }
 
     let store = LocalStore::open(dir.db()).expect("the version four database must upgrade");
-    assert_eq!(store.schema_version().expect("schema version"), 5);
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        i64::from(SCHEMA_VERSION)
+    );
     let rows = store.list_active(fx_rate_entity()).expect("fx_rates");
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0]["rate_micros"], json!(1_085_000_i64));
@@ -2746,18 +2749,18 @@ fn invalid_fx_rate_payloads_are_rejected_without_touching_the_mirror_or_outbox()
             }),
         ),
         (
-            "four letter code",
+            "code too long",
             json!({
-                "from_currency": "EURO",
+                "from_currency": "ABCDEFGHIJK",
                 "to_currency": "USD",
                 "rate_date": "2026-12-01",
                 "rate_micros": 1_000_000_i64
             }),
         ),
         (
-            "digit in code",
+            "symbol in code",
             json!({
-                "from_currency": "E1R",
+                "from_currency": "EU$",
                 "to_currency": "USD",
                 "rate_date": "2026-12-01",
                 "rate_micros": 1_000_000_i64
@@ -2945,4 +2948,230 @@ fn invalid_fx_rate_payloads_are_rejected_without_touching_the_mirror_or_outbox()
     assert_eq!(pending.base_version, 0);
     assert_eq!(pending.payload["from_currency"], json!("GBP"));
     assert_eq!(pending.payload["to_currency"], json!("USD"));
+}
+
+#[test]
+fn migration_six_widens_currencies_and_adds_framework_columns() {
+    let dir = TempDir::new("upgrade-v5");
+    {
+        let conn = Connection::open(dir.db()).expect("the fixture must open");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                applied_at TEXT NOT NULL
+            ) STRICT;",
+        )
+        .expect("the migration ledger must exist");
+        for (index, migration) in schema::MIGRATIONS.iter().take(5).enumerate() {
+            conn.execute_batch(migration.sql)
+                .expect("the version five DDL must apply");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                rusqlite::params![
+                    i64::from(migration.version),
+                    format!("2026-12-0{}T00:00:00.000Z", index + 1)
+                ],
+            )
+            .expect("the migration row must be recorded");
+        }
+        conn.execute_batch(
+            "INSERT INTO profile (id, mode, profile_id, base_currency, created_at)
+             VALUES (1, 'local', '0194f0a0-0000-7000-8000-0000000000f1', 'EUR', '2026-12-01T00:00:00.000Z');
+             INSERT INTO accounts (id, name, type, currency, opening_balance_minor, version,
+                 created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000001', 'Cash', 'cash', 'EUR', 0, 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO categories (id, name, kind, version, created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000003', 'Groceries', 'expense', 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO transactions (id, account_id, date, amount_minor, currency, version,
+                 created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000004',
+                 '0194f0a0-0000-7000-8000-000000000001', '2026-12-01', -1250, 'EUR', 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO budgets (id, category_id, period, amount_minor, currency, rollover,
+                 version, created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000032', NULL, 'year', 30000, 'EUR', 0, 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO goals (id, name, target_minor, currency, target_date, account_id,
+                 version, created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000033', 'Car', 500000, 'EUR', '2027-06-01',
+                 '0194f0a0-0000-7000-8000-000000000001', 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO fx_rates (id, from_currency, to_currency, rate_date, rate_micros, source,
+                 version, created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000021', 'EUR', 'USD', '2026-12-01', 1085000,
+                 'manual', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');",
+        )
+        .expect("the version five rows must write");
+    }
+
+    let mut store = LocalStore::open(dir.db()).expect("the version five database must upgrade");
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        i64::from(SCHEMA_VERSION)
+    );
+    assert_eq!(
+        store.profile().expect("profile").expect("profile").base_currency,
+        "EUR"
+    );
+    let category = store
+        .entity_json(Entity::Category, CATEGORY_ID)
+        .expect("read")
+        .expect("category");
+    assert_eq!(category["bucket"], json!(null));
+    let transaction = store
+        .entity_json(Entity::Transaction, TRANSACTION_ID)
+        .expect("read")
+        .expect("transaction");
+    assert_eq!(transaction["transfer_id"], json!(null));
+    let goal = store
+        .entity_json(Entity::Goal, "0194f0a0-0000-7000-8000-000000000033")
+        .expect("read")
+        .expect("goal");
+    assert_eq!(goal["priority"], json!(100));
+    let budget = store
+        .entity_json(Entity::Budget, "0194f0a0-0000-7000-8000-000000000032")
+        .expect("read")
+        .expect("budget");
+    assert_eq!(budget["period"], json!("year"));
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: OTHER_ACCOUNT_ID.to_string(),
+            payload: json!({
+                "name": "Fondo",
+                "type": "savings",
+                "currency": "USDC",
+                "institution": null,
+                "opening_balance_minor": 0,
+                "archived_at": null
+            }),
+        })
+        .expect("a USDC account must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Transaction,
+            op: MutationOp::Create,
+            entity_id: "0194f0a0-0000-7000-8000-000000000044".to_string(),
+            payload: json!({
+                "account_id": OTHER_ACCOUNT_ID,
+                "date": "2026-12-02",
+                "amount_minor": 155_800,
+                "currency": "USDC",
+                "source": "manual"
+            }),
+        })
+        .expect("a USDC transaction must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Budget,
+            op: MutationOp::Create,
+            entity_id: "0194f0a0-0000-7000-8000-000000000043".to_string(),
+            payload: json!({
+                "category_id": null,
+                "period": "week",
+                "amount_minor": 1_200,
+                "currency": "USDC",
+                "rollover": false
+            }),
+        })
+        .expect("a weekly budget must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Category,
+            op: MutationOp::Create,
+            entity_id: "0194f0a0-0000-7000-8000-000000000045".to_string(),
+            payload: json!({
+                "parent_id": null,
+                "name": "Ocio",
+                "kind": "expense",
+                "color": null,
+                "bucket": "wants"
+            }),
+        })
+        .expect("a category bucket must write");
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Goal,
+            op: MutationOp::Create,
+            entity_id: "0194f0a0-0000-7000-8000-000000000046".to_string(),
+            payload: json!({
+                "name": "Meta",
+                "target_minor": 240_000,
+                "currency": "USDC",
+                "target_date": "2027-01-31",
+                "account_id": OTHER_ACCOUNT_ID,
+                "priority": 7
+            }),
+        })
+        .expect("a goal with priority must write");
+    let goal = store
+        .entity_json(Entity::Goal, "0194f0a0-0000-7000-8000-000000000046")
+        .expect("read")
+        .expect("goal");
+    assert_eq!(goal["priority"], json!(7));
+    let category = store
+        .entity_json(Entity::Category, "0194f0a0-0000-7000-8000-000000000045")
+        .expect("read")
+        .expect("category");
+    assert_eq!(category["bucket"], json!("wants"));
+    let pending = store
+        .pending_for_entity(Entity::Goal, "0194f0a0-0000-7000-8000-000000000046")
+        .expect("pending")
+        .expect("goal create queued");
+    assert_eq!(pending.payload["priority"], json!(7));
+}
+
+#[test]
+fn set_base_currency_keeps_the_untouched_seeded_account_in_sync() {
+    let dir = TempDir::new("seed-currency-sync");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    store.init_local_profile("EUR").expect("init");
+    let accounts = store.list_active(Entity::Account).expect("accounts");
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["currency"], json!("EUR"));
+    let seeded_id = accounts[0]["id"].as_str().expect("id").to_string();
+
+    store.set_base_currency("USD").expect("set base currency");
+    let account = store
+        .entity_json(Entity::Account, &seeded_id)
+        .expect("read")
+        .expect("account");
+    assert_eq!(
+        account["currency"],
+        json!("USD"),
+        "the untouched seeded Cash account follows the new base currency"
+    );
+    assert_eq!(account["version"], json!(1), "the pending create stays at version 1");
+    let pending = store
+        .pending_for_entity(Entity::Account, &seeded_id)
+        .expect("pending")
+        .expect("seeded create queued");
+    assert_eq!(pending.op, MutationOp::Create);
+    assert_eq!(pending.payload["currency"], json!("USD"));
+
+    // Once the account has a transaction it is no longer the untouched seed.
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Transaction,
+            op: MutationOp::Create,
+            entity_id: "0194f0a0-0000-7000-8000-0000000000a9".to_string(),
+            payload: json!({
+                "account_id": seeded_id,
+                "date": "2026-12-02",
+                "amount_minor": -500,
+                "currency": "USD",
+                "source": "manual"
+            }),
+        })
+        .expect("transaction");
+    store.set_base_currency("EUR").expect("set base currency back");
+    let account = store
+        .entity_json(Entity::Account, &seeded_id)
+        .expect("read")
+        .expect("account");
+    assert_eq!(account["currency"], json!("USD"));
 }

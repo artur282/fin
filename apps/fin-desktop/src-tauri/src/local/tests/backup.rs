@@ -969,7 +969,7 @@ fn every_row_is_validated_with_its_path() {
         ),
         (
             invalid(|document| {
-                document["accounts"][0]["currency"] = json!("EURO");
+                document["accounts"][0]["currency"] = json!("usd");
             }),
             "accounts[0].currency",
         ),
@@ -1029,7 +1029,7 @@ fn every_row_is_validated_with_its_path() {
         ),
         (
             invalid(|document| {
-                document["budgets"][0]["period"] = json!("week");
+                document["budgets"][0]["period"] = json!("fortnight");
             }),
             "budgets[0].period",
         ),
@@ -2218,4 +2218,135 @@ fn fx_rate_backup_rows_are_validated_with_their_paths() {
         );
     }
     assert_eq!(snapshot(&store), before);
+}
+
+#[test]
+fn a_backup_round_trips_buckets_priorities_weekly_budgets_transfers_and_wide_currencies() {
+    let source = TempDir::new("backup-wide-source");
+    let mut source_store = local_store(&source, "USDC");
+    source_store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Category,
+            op: MutationOp::Create,
+            entity_id: CATEGORY_ID.to_string(),
+            payload: json!({
+                "parent_id": null,
+                "name": "Ocio",
+                "kind": "expense",
+                "color": null,
+                "bucket": "wants"
+            }),
+        })
+        .expect("category");
+    source_store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Account,
+            op: MutationOp::Create,
+            entity_id: ACCOUNT_ID.to_string(),
+            payload: json!({
+                "name": "Fondo",
+                "type": "savings",
+                "currency": "USDC",
+                "institution": null,
+                "opening_balance_minor": 0,
+                "archived_at": null
+            }),
+        })
+        .expect("account");
+    source_store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Budget,
+            op: MutationOp::Create,
+            entity_id: BUDGET_ID.to_string(),
+            payload: json!({
+                "category_id": CATEGORY_ID,
+                "period": "week",
+                "amount_minor": 1_200,
+                "currency": "USDC",
+                "rollover": false
+            }),
+        })
+        .expect("budget");
+    source_store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Goal,
+            op: MutationOp::Create,
+            entity_id: GOAL_ID.to_string(),
+            payload: json!({
+                "name": "Meta",
+                "target_minor": 240_000,
+                "currency": "USDC",
+                "target_date": "2027-01-31",
+                "account_id": ACCOUNT_ID,
+                "priority": 7
+            }),
+        })
+        .expect("goal");
+    source_store
+        .apply_batch(
+            &[crate::RemoteChange {
+                seq: 1,
+                entity: Entity::Transaction,
+                entity_id: TRANSACTION_ID.to_string(),
+                op: MutationOp::Create,
+                version: 1,
+                payload: json!({
+                    "account_id": ACCOUNT_ID,
+                    "date": "2026-12-01",
+                    "amount_minor": -1_200,
+                    "currency": "USDC",
+                    "counterparty": "Mercado",
+                    "source": "transfer",
+                    "transfer_id": "0194f0a0-0000-7000-8000-000000000099"
+                }),
+            }],
+            1,
+        )
+        .expect("transfer row");
+
+    let export = source_store.export_backup("0.8.1").expect("export");
+    assert_eq!(export.document["profile"]["base_currency"], json!("USDC"));
+    let find = |array: &str, id: &str| -> Value {
+        export.document[array]
+            .as_array()
+            .expect("array")
+            .iter()
+            .find(|row| row["id"] == json!(id))
+            .expect("row")
+            .clone()
+    };
+    assert_eq!(find("categories", CATEGORY_ID)["bucket"], json!("wants"));
+    assert_eq!(find("goals", GOAL_ID)["priority"], json!(7));
+    assert_eq!(find("budgets", BUDGET_ID)["period"], json!("week"));
+    assert_eq!(
+        find("transactions", TRANSACTION_ID)["transfer_id"],
+        json!("0194f0a0-0000-7000-8000-000000000099")
+    );
+    let contents = serde_json::to_string(&export.document).expect("encode");
+
+    let target = TempDir::new("backup-wide-target");
+    let mut target_store = local_store(&target, "EUR");
+    let preview = target_store
+        .preview_backup(&contents)
+        .expect("the preview accepts the widened fields");
+    assert_eq!(preview.base_currency, "USDC");
+    target_store.restore_backup(&contents).expect("restore");
+    let goal = target_store
+        .entity_json(Entity::Goal, GOAL_ID)
+        .expect("read")
+        .expect("goal");
+    assert_eq!(goal["priority"], json!(7));
+    let category = target_store
+        .entity_json(Entity::Category, CATEGORY_ID)
+        .expect("read")
+        .expect("category");
+    assert_eq!(category["bucket"], json!("wants"));
+    let transaction = target_store
+        .entity_json(Entity::Transaction, TRANSACTION_ID)
+        .expect("read")
+        .expect("transaction");
+    assert_eq!(
+        transaction["transfer_id"],
+        json!("0194f0a0-0000-7000-8000-000000000099")
+    );
 }

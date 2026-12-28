@@ -336,10 +336,10 @@ fn fx_rate_currency(document: &Map<String, Value>, key: &str) -> Result<String> 
     match document.get(key) {
         Some(Value::String(value)) if is_currency(value) => Ok(value.clone()),
         Some(Value::String(value)) => Err(StoreError::InvalidPayload(format!(
-            "{key} must match ^[A-Z]{{3}}$, got \"{value}\""
+            "{key} must be a 3-10 character uppercase code, got \"{value}\""
         ))),
         Some(_) => Err(StoreError::InvalidPayload(format!(
-            "{key} must be a three-letter uppercase currency code"
+            "{key} must be a 3-10 character uppercase currency code"
         ))),
         None => Err(StoreError::InvalidPayload(format!("{key} is required"))),
     }

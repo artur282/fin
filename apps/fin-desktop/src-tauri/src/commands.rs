@@ -2662,8 +2662,8 @@ mod tests {
         assert_eq!(updated.profile_id, created.profile_id);
 
         let error = state
-            .set_base_currency("dollars")
-            .expect_err("a bad currency must be rejected");
+            .set_base_currency("dollars-1")
+            .expect_err("a currency with a symbol must be rejected");
         assert!(
             matches!(error, CommandError::InvalidPayload(_)),
             "unexpected error: {error:?}"

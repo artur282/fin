@@ -107,7 +107,9 @@ const CADENCES: [&str; 4] = ["weekly", "monthly", "quarterly", "yearly"];
 /// The subscription statuses the API accepts.
 const SUBSCRIPTION_STATUSES: [&str; 4] = ["detected", "confirmed", "ignored", "cancelled"];
 /// The budget periods the API accepts.
-const BUDGET_PERIODS: [&str; 3] = ["month", "quarter", "year"];
+const BUDGET_PERIODS: [&str; 4] = ["week", "month", "quarter", "year"];
+/// The category buckets the API accepts.
+const CATEGORY_BUCKETS: [&str; 3] = ["needs", "wants", "savings"];
 
 /// The entity arrays of the envelope, in foreign-key insertion order.
 const BACKUP_ARRAYS: [(&str, Entity); 7] = [
@@ -134,18 +136,19 @@ const ACCOUNT_FIELDS: [&str; 10] = [
     "updated_at",
 ];
 /// The server `*Out` projection of a category.
-const CATEGORY_FIELDS: [&str; 8] = [
+const CATEGORY_FIELDS: [&str; 9] = [
     "id",
     "parent_id",
     "name",
     "kind",
     "color",
+    "bucket",
     "version",
     "created_at",
     "updated_at",
 ];
 /// The server `*Out` projection of a transaction.
-const TRANSACTION_FIELDS: [&str; 14] = [
+const TRANSACTION_FIELDS: [&str; 15] = [
     "id",
     "account_id",
     "date",
@@ -157,6 +160,7 @@ const TRANSACTION_FIELDS: [&str; 14] = [
     "notes",
     "source",
     "external_id",
+    "transfer_id",
     "version",
     "created_at",
     "updated_at",
@@ -188,13 +192,14 @@ const BUDGET_FIELDS: [&str; 9] = [
     "updated_at",
 ];
 /// The server `*Out` projection of a goal.
-const GOAL_FIELDS: [&str; 9] = [
+const GOAL_FIELDS: [&str; 10] = [
     "id",
     "name",
     "target_minor",
     "currency",
     "target_date",
     "account_id",
+    "priority",
     "version",
     "created_at",
     "updated_at",
@@ -676,7 +681,7 @@ fn parse_plaintext_document(root: &Map<String, Value>) -> Result<BackupDocument>
     if !is_currency(&base_currency) {
         return Err(invalid(
             "profile.base_currency",
-            format!("must match ^[A-Z]{{3}}$, got \"{base_currency}\""),
+            format!("must match ^[A-Z0-9]{{3,10}}$, got \"{base_currency}\""),
         ));
     }
 
@@ -852,7 +857,7 @@ impl<'a> Row<'a> {
     fn currency(&self, key: &str) -> Result<String> {
         let value = self.string(key)?;
         if !is_currency(&value) {
-            return Err(self.fail(key, format!("must match ^[A-Z]{{3}}$, got \"{value}\"")));
+            return Err(self.fail(key, format!("must match ^[A-Z0-9]{{3,10}}$, got \"{value}\"")));
         }
         Ok(value)
     }
@@ -888,6 +893,29 @@ impl<'a> Row<'a> {
                 Ok(Some(value))
             }
             None => Ok(None),
+        }
+    }
+
+    fn optional_enumerate(&self, key: &str, allowed: &[&str]) -> Result<Option<String>> {
+        match self.optional_string(key)? {
+            Some(value) => {
+                if !allowed.contains(&value.as_str()) {
+                    return Err(self.fail(
+                        key,
+                        format!("must be one of {}, got \"{value}\"", allowed.join(", ")),
+                    ));
+                }
+                Ok(Some(value))
+            }
+            None => Ok(None),
+        }
+    }
+
+    fn optional_priority(&self, key: &str) -> Result<i64> {
+        match self.optional_integer(key)? {
+            Some(value) if (0..=10_000).contains(&value) => Ok(value),
+            Some(value) => Err(self.fail(key, format!("must be between 0 and 10000, got {value}"))),
+            None => Ok(100),
         }
     }
 
@@ -1015,6 +1043,7 @@ fn category_row(row: &Row<'_>) -> Result<Value> {
         "name": row.name("name")?,
         "kind": row.enumerate("kind", &CATEGORY_KINDS)?,
         "color": row.optional_string("color")?,
+        "bucket": row.optional_enumerate("bucket", &CATEGORY_BUCKETS)?,
         "created_at": row.timestamp("created_at")?,
         "updated_at": row.timestamp("updated_at")?,
     }))
@@ -1037,6 +1066,7 @@ fn transaction_row(row: &Row<'_>) -> Result<Value> {
         "notes": row.optional_string("notes")?,
         "source": row.optional_string("source")?.unwrap_or_else(|| "manual".to_string()),
         "external_id": row.optional_string("external_id")?,
+        "transfer_id": row.optional_uuid("transfer_id")?,
         "created_at": row.timestamp("created_at")?,
         "updated_at": row.timestamp("updated_at")?,
     }))
@@ -1085,6 +1115,7 @@ fn goal_row(row: &Row<'_>) -> Result<Value> {
         "currency": row.currency("currency")?,
         "target_date": row.date("target_date")?,
         "account_id": row.optional_uuid("account_id")?,
+        "priority": row.optional_priority("priority")?,
         "created_at": row.timestamp("created_at")?,
         "updated_at": row.timestamp("updated_at")?,
     }))
@@ -1284,7 +1315,10 @@ fn fx_rate_sort_key(row: &Value) -> (&str, &str) {
 }
 
 pub(crate) fn is_currency(value: &str) -> bool {
-    value.len() == 3 && value.bytes().all(|byte| byte.is_ascii_uppercase())
+    (3..=10).contains(&value.len())
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
 /// A strict `YYYY-MM-DD` calendar date.

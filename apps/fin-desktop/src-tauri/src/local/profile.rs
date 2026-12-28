@@ -146,16 +146,28 @@ impl LocalStore {
     /// Stores a new base currency on the existing profile.
     ///
     /// Nothing is converted: local reports filter by the base currency, exactly
-    /// like the server's v1 rule.
+    /// like the server's v1 rule. The untouched seeded account follows the new
+    /// base currency so picking USD during onboarding does not leave the
+    /// starter Cash account in EUR.
     pub fn set_base_currency(&mut self, base_currency: &str) -> Result<Profile> {
         let base_currency = normalize_currency(base_currency)?;
         let transaction = self.connection_mut().transaction()?;
+        let previous = profile_in(&transaction)?.ok_or(StoreError::NoProfile)?;
+        let now = now_iso(&transaction)?;
         let updated = transaction.execute(
             "UPDATE profile SET base_currency = ?1 WHERE id = 1",
             [&base_currency],
         )?;
         if updated == 0 {
             return Err(StoreError::NoProfile);
+        }
+        if previous.mode == ProfileMode::Local && previous.base_currency != base_currency {
+            sync_seeded_account_currency(
+                &transaction,
+                &previous.base_currency,
+                &base_currency,
+                &now,
+            )?;
         }
         let profile = profile_in(&transaction)?.ok_or(StoreError::NoProfile)?;
         transaction.commit()?;
@@ -226,13 +238,13 @@ fn new_profile_id() -> String {
 /// Trims and uppercases a currency, rejecting anything that is not ISO-shaped.
 fn normalize_currency(value: &str) -> Result<String> {
     let normalized = value.trim().to_ascii_uppercase();
-    if normalized.len() != 3
+    if !(3..=10).contains(&normalized.len())
         || !normalized
-            .chars()
-            .all(|character| character.is_ascii_alphabetic())
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
     {
         return Err(StoreError::InvalidPayload(
-            "currency must be a three-letter ISO-4217 code".to_string(),
+            "currency must be a 3-10 character uppercase code".to_string(),
         ));
     }
     Ok(normalized)
@@ -290,6 +302,62 @@ fn ledger_is_empty(conn: &Connection) -> Result<bool> {
         |row| row.get(0),
     )?;
     Ok(rows == 0)
+}
+
+/// Keeps the untouched seeded account in the new base currency.
+///
+/// Only the starter ledger qualifies: a single active account that is still
+/// the seeded Cash account (name, type, zero opening balance and the previous
+/// base currency) with no transactions. Any other ledger keeps its accounts
+/// exactly as they are.
+fn sync_seeded_account_currency(
+    conn: &Connection,
+    previous: &str,
+    next: &str,
+    now: &str,
+) -> Result<()> {
+    let mut statement = conn.prepare(
+        "SELECT id, name, type, currency, opening_balance_minor FROM accounts
+         WHERE deleted_at IS NULL",
+    )?;
+    let accounts: Vec<(String, String, String, String, i64)> = statement
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let [(id, name, account_type, currency, opening_balance_minor)] = accounts.as_slice() else {
+        return Ok(());
+    };
+    if name != SEED_ACCOUNT.0
+        || account_type != SEED_ACCOUNT.1
+        || *opening_balance_minor != 0
+        || currency != previous
+    {
+        return Ok(());
+    }
+    let transactions: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM transactions WHERE account_id = ?1",
+        [id],
+        |row| row.get(0),
+    )?;
+    if transactions > 0 {
+        return Ok(());
+    }
+    write_in(
+        conn,
+        Entity::Account,
+        MutationOp::Update,
+        id,
+        &json!({ "currency": next }),
+        now,
+    )?;
+    Ok(())
 }
 
 /// Writes the starter account and categories through the normal local write.

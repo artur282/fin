@@ -87,7 +87,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 /// Schema version implemented by this build.
-pub const SCHEMA_VERSION: u32 = 5;
+pub const SCHEMA_VERSION: u32 = 6;
 
 /// The number of mirror rows one bounded list query returns by default.
 pub const LIST_LIMIT: u32 = 500;
@@ -514,6 +514,25 @@ fn migrate(conn: &mut Connection) -> Result<()> {
             supported: SCHEMA_VERSION,
         });
     }
+    if !schema::MIGRATIONS
+        .iter()
+        .any(|migration| i64::from(migration.version) > current)
+    {
+        return Ok(());
+    }
+    // A migration may rebuild tables that other tables reference (SQLite
+    // cannot alter a CHECK constraint in place). The documented table-rebuild
+    // procedure runs with foreign keys disabled; every row is copied verbatim
+    // inside the same transaction that records the migration.
+    conn.execute_batch("PRAGMA foreign_keys = OFF")?;
+    let outcome = apply_pending_migrations(conn, current);
+    let restore = conn.execute_batch("PRAGMA foreign_keys = ON");
+    outcome?;
+    restore?;
+    Ok(())
+}
+
+fn apply_pending_migrations(conn: &mut Connection, current: i64) -> Result<()> {
     for migration in schema::MIGRATIONS {
         if i64::from(migration.version) <= current {
             continue;
