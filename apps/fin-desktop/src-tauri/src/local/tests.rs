@@ -26,6 +26,7 @@ const TRANSACTION_ID: &str = "0194f0a0-0000-7000-8000-000000000004";
 const CHILD_CATEGORY_ID: &str = "0194f0a0-0000-7000-8000-000000000005";
 const FX_RATE_ID: &str = "0194f0a0-0000-7000-8000-000000000021";
 const OTHER_FX_RATE_ID: &str = "0194f0a0-0000-7000-8000-000000000022";
+const SUBSCRIPTION_ID: &str = "0194f0a0-0000-7000-8000-000000000031";
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -3123,6 +3124,214 @@ fn migration_six_widens_currencies_and_adds_framework_columns() {
         .expect("pending")
         .expect("goal create queued");
     assert_eq!(pending.payload["priority"], json!(7));
+}
+
+#[test]
+fn migration_seven_adds_subscription_direction_defaulting_to_expense() {
+    let dir = TempDir::new("upgrade-v6");
+    {
+        let conn = Connection::open(dir.db()).expect("the fixture must open");
+        conn.execute_batch(
+            "CREATE TABLE schema_migrations (
+                version INTEGER PRIMARY KEY NOT NULL,
+                applied_at TEXT NOT NULL
+            ) STRICT;",
+        )
+        .expect("the migration ledger must exist");
+        for (index, migration) in schema::MIGRATIONS.iter().take(6).enumerate() {
+            conn.execute_batch(migration.sql)
+                .expect("the version six DDL must apply");
+            conn.execute(
+                "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, ?2)",
+                rusqlite::params![
+                    i64::from(migration.version),
+                    format!("2026-12-0{}T00:00:00.000Z", index + 1)
+                ],
+            )
+            .expect("the migration row must be recorded");
+        }
+        conn.execute_batch(
+            "INSERT INTO profile (id, mode, profile_id, base_currency, created_at)
+             VALUES (1, 'local', '0194f0a0-0000-7000-8000-0000000000f1', 'EUR', '2026-12-01T00:00:00.000Z');
+             INSERT INTO accounts (id, name, type, currency, opening_balance_minor, version,
+                 created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000001', 'Cash', 'cash', 'EUR', 0, 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO transactions (id, account_id, date, amount_minor, currency, version,
+                 created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000004',
+                 '0194f0a0-0000-7000-8000-000000000001', '2026-12-01', -1250, 'EUR', 1,
+                 '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z');
+             INSERT INTO subscriptions
+                 (id, merchant, amount_minor, currency, cadence, next_renewal, status,
+                  confidence, version, created_at, updated_at)
+             VALUES ('0194f0a0-0000-7000-8000-000000000031', 'Streaming', 999, 'EUR',
+                 'monthly', '2026-12-20', 'confirmed', 80, 1,
+                 '2026-12-03T00:00:00.000Z', '2026-12-03T00:00:00.000Z');",
+        )
+        .expect("the version six rows must write");
+    }
+
+    let mut store = LocalStore::open(dir.db()).expect("the version six database must upgrade");
+    assert_eq!(SCHEMA_VERSION, 7);
+    assert_eq!(
+        store.schema_version().expect("schema version"),
+        i64::from(SCHEMA_VERSION)
+    );
+    let subscription = store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("subscription");
+    assert_eq!(
+        subscription["direction"],
+        json!("expense"),
+        "existing subscriptions default to expense"
+    );
+    assert_eq!(subscription["merchant"], json!("Streaming"));
+    assert_eq!(subscription["amount_minor"], json!(999));
+    assert_eq!(subscription["currency"], json!("EUR"));
+    assert_eq!(subscription["cadence"], json!("monthly"));
+    assert_eq!(subscription["next_renewal"], json!("2026-12-20"));
+    assert_eq!(subscription["status"], json!("confirmed"));
+    assert_eq!(subscription["confidence"], json!(80));
+    let account = store
+        .entity_json(Entity::Account, ACCOUNT_ID)
+        .expect("read")
+        .expect("account");
+    assert_eq!(account["name"], json!("Cash"));
+    let transaction = store
+        .entity_json(Entity::Transaction, TRANSACTION_ID)
+        .expect("read")
+        .expect("transaction");
+    assert_eq!(transaction["amount_minor"], json!(-1250));
+    let profile = store.profile().expect("profile").expect("profile");
+    assert_eq!(profile.base_currency, "EUR");
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Update,
+            entity_id: SUBSCRIPTION_ID.to_string(),
+            payload: json!({ "direction": "income" }),
+        })
+        .expect("the upgraded table must accept income");
+    let subscription = store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("subscription");
+    assert_eq!(subscription["direction"], json!("income"));
+}
+
+#[test]
+fn local_subscription_direction_roundtrips_and_rejects_invalid_values() {
+    let dir = TempDir::new("write-subscription-direction");
+    let mut store = LocalStore::open(dir.db()).expect("open");
+    let created = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Create,
+            entity_id: SUBSCRIPTION_ID.to_string(),
+            payload: json!({
+                "merchant": "Salary",
+                "amount_minor": 250_000,
+                "currency": "USDC",
+                "cadence": "monthly",
+                "direction": "income",
+                "next_renewal": "2026-12-31",
+                "status": "confirmed",
+                "confidence": 90
+            }),
+        })
+        .expect("an income subscription in USDC must write");
+    assert_eq!(created.version, 1);
+    let row = store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("subscription");
+    assert_eq!(row["direction"], json!("income"));
+    assert_eq!(row["currency"], json!("USDC"));
+    assert_eq!(row["cadence"], json!("monthly"));
+    let pending = store
+        .pending_for_entity(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("pending lookup")
+        .expect("the create must be queued");
+    assert_eq!(pending.payload["direction"], json!("income"));
+    assert_eq!(pending.payload["currency"], json!("USDC"));
+    assert_eq!(pending.payload["cadence"], json!("monthly"));
+
+    store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Update,
+            entity_id: SUBSCRIPTION_ID.to_string(),
+            payload: json!({ "direction": "expense" }),
+        })
+        .expect("a direction patch must write");
+    let row = store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("subscription");
+    assert_eq!(row["direction"], json!("expense"));
+    let pending = store
+        .pending_for_entity(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("pending lookup")
+        .expect("the create stays queued");
+    assert_eq!(pending.op, MutationOp::Create);
+    assert_eq!(pending.payload["direction"], json!("expense"));
+
+    let invalid_id = "0194f0a0-0000-7000-8000-000000000032";
+    let error = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Create,
+            entity_id: invalid_id.to_string(),
+            payload: json!({
+                "merchant": "Refund",
+                "amount_minor": 1_000,
+                "currency": "EUR",
+                "cadence": "monthly",
+                "direction": "transfer",
+                "next_renewal": "2026-12-31",
+                "status": "confirmed",
+                "confidence": 50
+            }),
+        })
+        .expect_err("an invalid direction must be rejected");
+    assert!(
+        matches!(error, StoreError::Sqlite(_)),
+        "expected a SQLite CHECK failure, got {error:?}"
+    );
+    assert!(
+        error.to_string().contains("CHECK constraint failed"),
+        "the CHECK constraint must reject the direction, got {error}"
+    );
+    assert!(store
+        .entity_json(Entity::Subscription, invalid_id)
+        .expect("read")
+        .is_none());
+
+    let error = store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Update,
+            entity_id: SUBSCRIPTION_ID.to_string(),
+            payload: json!({ "direction": "transfer" }),
+        })
+        .expect_err("an invalid direction patch must be rejected");
+    assert!(
+        error.to_string().contains("CHECK constraint failed"),
+        "the CHECK constraint must reject the patched direction, got {error}"
+    );
+    let row = store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("subscription");
+    assert_eq!(row["direction"], json!("expense"));
+    let pending = store
+        .pending_for_entity(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("pending lookup")
+        .expect("the create stays queued");
+    assert_eq!(pending.payload["direction"], json!("expense"));
 }
 
 #[test]

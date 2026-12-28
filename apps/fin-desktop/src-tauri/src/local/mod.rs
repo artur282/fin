@@ -87,7 +87,7 @@ use rusqlite::Connection;
 use serde_json::{Map, Value};
 
 /// Schema version implemented by this build.
-pub const SCHEMA_VERSION: u32 = 6;
+pub const SCHEMA_VERSION: u32 = 7;
 
 /// The number of mirror rows one bounded list query returns by default.
 pub const LIST_LIMIT: u32 = 500;

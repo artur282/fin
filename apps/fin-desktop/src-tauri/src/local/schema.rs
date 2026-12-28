@@ -35,6 +35,10 @@ pub(crate) const MIGRATIONS: &[Migration] = &[
         version: 6,
         sql: MIGRATION_6,
     },
+    Migration {
+        version: 7,
+        sql: MIGRATION_7,
+    },
 ];
 
 const MIGRATION_1: &str = r#"
@@ -539,4 +543,13 @@ CREATE INDEX ix_fx_rates_deleted_at
 CREATE UNIQUE INDEX ux_fx_rates_pair_date
     ON fx_rates(from_currency, to_currency, rate_date)
     WHERE deleted_at IS NULL;
+"#;
+
+/// Subscription direction (`expense` default, or `income`), matching the API.
+///
+/// The column is added in place: every existing subscription keeps its row and
+/// defaults to `expense`, and the CHECK rejects any other value on new writes.
+const MIGRATION_7: &str = r#"
+ALTER TABLE subscriptions ADD COLUMN direction TEXT NOT NULL DEFAULT 'expense'
+    CHECK (direction IN ('expense', 'income'));
 "#;

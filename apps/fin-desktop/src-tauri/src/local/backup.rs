@@ -106,6 +106,8 @@ const CATEGORY_KINDS: [&str; 3] = ["income", "expense", "transfer"];
 const CADENCES: [&str; 4] = ["weekly", "monthly", "quarterly", "yearly"];
 /// The subscription statuses the API accepts.
 const SUBSCRIPTION_STATUSES: [&str; 4] = ["detected", "confirmed", "ignored", "cancelled"];
+/// The subscription directions the API accepts.
+const SUBSCRIPTION_DIRECTIONS: [&str; 2] = ["expense", "income"];
 /// The budget periods the API accepts.
 const BUDGET_PERIODS: [&str; 4] = ["week", "month", "quarter", "year"];
 /// The category buckets the API accepts.
@@ -166,12 +168,13 @@ const TRANSACTION_FIELDS: [&str; 15] = [
     "updated_at",
 ];
 /// The server `*Out` projection of a subscription.
-const SUBSCRIPTION_FIELDS: [&str; 11] = [
+const SUBSCRIPTION_FIELDS: [&str; 12] = [
     "id",
     "merchant",
     "amount_minor",
     "currency",
     "cadence",
+    "direction",
     "next_renewal",
     "status",
     "confidence",
@@ -1078,12 +1081,16 @@ fn subscription_row(row: &Row<'_>) -> Result<Value> {
     if !(0..=100).contains(&confidence) {
         return Err(row.fail("confidence", "must be between 0 and 100"));
     }
+    let direction = row
+        .optional_enumerate("direction", &SUBSCRIPTION_DIRECTIONS)?
+        .unwrap_or_else(|| "expense".to_string());
     Ok(json!({
         "id": row.id,
         "merchant": row.name("merchant")?,
         "amount_minor": row.integer("amount_minor")?,
         "currency": row.currency("currency")?,
         "cadence": row.enumerate("cadence", &CADENCES)?,
+        "direction": direction,
         "next_renewal": row.date("next_renewal")?,
         "status": row.enumerate("status", &SUBSCRIPTION_STATUSES)?,
         "confidence": confidence,

@@ -204,6 +204,7 @@ fn backup_document() -> Value {
             "amount_minor": 999,
             "currency": "EUR",
             "cadence": "monthly",
+            "direction": "expense",
             "next_renewal": "2026-12-20",
             "status": "confirmed",
             "confidence": 80,
@@ -357,6 +358,18 @@ fn a_local_profile_exports_a_versioned_backup_document() {
         .find(|row| row["id"] == json!(BUDGET_ID))
         .expect("the fixture budget is exported");
     assert_eq!(budget["rollover"], json!(true));
+
+    let subscription = document["subscriptions"]
+        .as_array()
+        .expect("subscriptions")
+        .iter()
+        .find(|row| row["id"] == json!(SUBSCRIPTION_ID))
+        .expect("the fixture subscription is exported");
+    assert_eq!(
+        subscription["direction"],
+        json!("expense"),
+        "a subscription written without direction exports the default"
+    );
 
     let child = document["categories"]
         .as_array()
@@ -1029,6 +1042,12 @@ fn every_row_is_validated_with_its_path() {
         ),
         (
             invalid(|document| {
+                document["subscriptions"][0]["direction"] = json!("transfer");
+            }),
+            "subscriptions[0].direction",
+        ),
+        (
+            invalid(|document| {
                 document["budgets"][0]["period"] = json!("fortnight");
             }),
             "budgets[0].period",
@@ -1365,6 +1384,83 @@ fn a_restored_account_create_payload_matches_the_server_account_create() {
         row["archived_at"],
         json!("2026-12-03T00:00:00.000Z"),
         "the archive timestamp stays in the local mirror"
+    );
+}
+
+#[test]
+fn backup_roundtrip_preserves_subscription_direction_and_defaults_legacy_rows() {
+    let source = TempDir::new("backup-subscription-direction-source");
+    let mut source_store = local_store(&source, "EUR");
+    source_store
+        .apply_local_write(LocalWriteRequest {
+            entity: Entity::Subscription,
+            op: MutationOp::Create,
+            entity_id: SUBSCRIPTION_ID.to_string(),
+            payload: json!({
+                "merchant": "Salary",
+                "amount_minor": 250_000,
+                "currency": "USDC",
+                "cadence": "monthly",
+                "direction": "income",
+                "next_renewal": "2026-12-31",
+                "status": "confirmed",
+                "confidence": 90
+            }),
+        })
+        .expect("the income subscription must write");
+    let export = source_store
+        .export_backup("0.1.3")
+        .expect("the export must succeed");
+    let exported = export.document["subscriptions"]
+        .as_array()
+        .expect("subscriptions")
+        .iter()
+        .find(|row| row["id"] == json!(SUBSCRIPTION_ID))
+        .expect("the income subscription is exported");
+    assert_eq!(exported["direction"], json!("income"));
+    let contents = serde_json::to_string(&export.document).expect("the document must encode");
+
+    let target = TempDir::new("backup-subscription-direction-target");
+    let mut target_store = local_store(&target, "EUR");
+    let report = target_store
+        .restore_backup(&contents)
+        .expect("the restore must succeed");
+    assert_eq!(report.counts.subscriptions, 1);
+    let restored = target_store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("the restored subscription");
+    assert_eq!(restored["direction"], json!("income"));
+    assert_eq!(restored["currency"], json!("USDC"));
+    let pending = target_store
+        .pending_for_entity(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("pending lookup")
+        .expect("the restored create is queued");
+    assert_eq!(pending.payload["direction"], json!("income"));
+
+    let mut legacy = backup_document();
+    legacy["subscriptions"][0]
+        .as_object_mut()
+        .expect("subscription object")
+        .remove("direction");
+    let legacy_text = serde_json::to_string(&legacy).expect("the fixture must encode");
+    let legacy_dir = TempDir::new("backup-subscription-direction-legacy");
+    let mut legacy_store = local_store(&legacy_dir, "EUR");
+    let preview = legacy_store
+        .preview_backup(&legacy_text)
+        .expect("a backup without direction must be accepted");
+    assert_eq!(preview.counts.subscriptions, 1);
+    legacy_store
+        .restore_backup(&legacy_text)
+        .expect("a backup without direction must restore");
+    let row = legacy_store
+        .entity_json(Entity::Subscription, SUBSCRIPTION_ID)
+        .expect("read")
+        .expect("the restored legacy subscription");
+    assert_eq!(
+        row["direction"],
+        json!("expense"),
+        "a backup row without direction defaults to expense"
     );
 }
 

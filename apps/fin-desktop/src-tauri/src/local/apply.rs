@@ -208,6 +208,7 @@ fn apply_subscription(
             fields.amount_minor,
             fields.currency,
             fields.cadence,
+            fields.direction,
             fields.next_renewal,
             fields.status,
             fields.confidence,
@@ -386,6 +387,8 @@ struct SubscriptionFields {
     currency: String,
     #[serde(default = "default_cadence")]
     cadence: String,
+    #[serde(default = "default_direction")]
+    direction: String,
     next_renewal: String,
     #[serde(default = "default_status")]
     status: String,
@@ -461,6 +464,10 @@ fn default_source() -> String {
 
 fn default_cadence() -> String {
     "monthly".to_string()
+}
+
+fn default_direction() -> String {
+    "expense".to_string()
 }
 
 fn default_status() -> String {
@@ -543,14 +550,15 @@ WHERE excluded.version >= transactions.version
 
 const SUBSCRIPTION_UPSERT: &str = "
 INSERT INTO subscriptions
-    (id, merchant, amount_minor, currency, cadence, next_renewal, status,
-     confidence, version, created_at, updated_at, deleted_at)
-VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+    (id, merchant, amount_minor, currency, cadence, direction, next_renewal,
+     status, confidence, version, created_at, updated_at, deleted_at)
+VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
 ON CONFLICT(id) DO UPDATE SET
     merchant = excluded.merchant,
     amount_minor = excluded.amount_minor,
     currency = excluded.currency,
     cadence = excluded.cadence,
+    direction = excluded.direction,
     next_renewal = excluded.next_renewal,
     status = excluded.status,
     confidence = excluded.confidence,
