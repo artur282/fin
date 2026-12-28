@@ -41,7 +41,35 @@ function defaultCurrency(currency: string | undefined): string {
   return currency && currency.trim() ? currency.trim().toUpperCase() : "EUR";
 }
 
+function PlanLocalOnly() {
+  return (
+    <>
+      <PageHeader
+        title="Plan"
+        description="Allocation, future events, scenarios, runway, reminders and investments."
+      />
+      <Card
+        title="Local profile"
+        description="Planning is not available in a device-only profile yet."
+      >
+        <EmptyState
+          title="Planning needs a server connection"
+          description="This device-only profile keeps your accounts, transactions, budgets and goals working. Connect a server from Settings to use the planning framework."
+        />
+      </Card>
+    </>
+  );
+}
+
 export function PlanPage() {
+  const { mode } = useAuth();
+  if (mode === "local") {
+    return <PlanLocalOnly />;
+  }
+  return <ServerPlanPage />;
+}
+
+function ServerPlanPage() {
   const { user } = useAuth();
   const baseCurrency = defaultCurrency(user?.base_currency);
   const month = useMemo(() => currentMonthIso(), []);

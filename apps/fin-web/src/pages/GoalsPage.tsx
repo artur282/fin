@@ -62,6 +62,23 @@ function requirementText(goal: Goal): string {
 
 
 function GoalMilestones({ goal }: { goal: Goal }) {
+  const { mode } = useAuth();
+  if (mode === "local") {
+    return (
+      <div className="mt-3 border-t-2 border-slate-200 pt-3">
+        <p className="text-[10px] font-bold uppercase tracking-[0.06em] text-slate-500">
+          Milestones
+        </p>
+        <p className="mt-1 text-xs text-slate-500">
+          Milestones are not available in a device-only profile yet.
+        </p>
+      </div>
+    );
+  }
+  return <ServerGoalMilestones goal={goal} />;
+}
+
+function ServerGoalMilestones({ goal }: { goal: Goal }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [target, setTarget] = useState("");

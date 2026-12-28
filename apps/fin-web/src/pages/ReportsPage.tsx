@@ -103,7 +103,8 @@ function BudgetVariance({ items }: { items: BudgetStatus[] }) {
 }
 
 export function ReportsPage() {
-  const { user } = useAuth();
+  const { user, mode } = useAuth();
+  const localMode = mode === "local";
   const baseCurrency = user?.base_currency ?? DEFAULT_CURRENCY;
   const [month, setMonth] = useState(currentMonthIso());
   const [currency, setCurrency] = useState(baseCurrency);
@@ -114,9 +115,9 @@ export function ReportsPage() {
     ? baseCurrency
     : normalizedCurrency || baseCurrency;
   const reportQuery = useMonthlyReport(month, activeCurrency, !currencyInvalid);
-  const anomaliesQuery = useAnomalies(false);
+  const anomaliesQuery = useAnomalies(false, !localMode);
   const [explainAnomalies, setExplainAnomalies] = useState(false);
-  const explainedQuery = useAnomalies(explainAnomalies);
+  const explainedQuery = useAnomalies(explainAnomalies, !localMode);
   const summaryMutation = useMutation({
     mutationFn: (input: { month: string; currency: string }) => api.aiSummary(input),
   });
@@ -213,11 +214,13 @@ export function ReportsPage() {
         <Card
           title="Anomalies"
           description={
-            anomaliesQuery.data?.summary ??
-            "Possible duplicates, unusual expenses and subscription price changes."
+            localMode
+              ? "Anomalies are not available in a device-only profile yet."
+              : (anomaliesQuery.data?.summary ??
+                "Possible duplicates, unusual expenses and subscription price changes.")
           }
           actions={
-            anomalies.length > 0 ? (
+            !localMode && anomalies.length > 0 ? (
               <Button
                 type="button"
                 variant="secondary"
@@ -237,7 +240,7 @@ export function ReportsPage() {
             ) : null
           }
         >
-          {anomaliesQuery.isPending ? (
+          {localMode ? null : anomaliesQuery.isPending ? (
             <Spinner label="Checking anomalies" />
           ) : anomalies.length === 0 ? null : (
             <ul className="divide-y divide-slate-100">
@@ -335,7 +338,7 @@ export function ReportsPage() {
                         <tbody className="divide-y divide-slate-100">
                           {report.top_categories.map((category, index) => (
                             <tr key={`${category.category_id ?? "none"}-${index}`}>
-                              <td className="py-2 pr-4 text-slate-800">{category.name}</td>
+                              <td className="py-2 pr-4 text-slate-800">{t(category.name)}</td>
                               <td className="py-2 text-right font-medium tabular-nums text-slate-900">
                                 {formatMinor(category.amount_minor, report.currency)}
                               </td>

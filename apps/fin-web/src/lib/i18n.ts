@@ -172,7 +172,7 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
   },
   {
     regex: /^Target date (.+) · (.+)$/i,
-    replace: (m) => `Fecha objetivo ${m[1]} · ${m[2]}`,
+    replace: (m) => `Fecha objetivo ${m[1]} · ${translateCore(m[2])}`,
   },
   {
     regex: /^Target date (.+) ·$/i,
@@ -244,7 +244,191 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     regex: /^Could not reach (.+)\.$/i,
     replace: (m) => `No se pudo conectar con ${m[1]}.`,
   },
+  {
+    regex: /^Effective (\d{4}-\d{2}-\d{2}) · source (.+) · (\d+) micros per 1 ([A-Z0-9]+)$/i,
+    replace: (m) => `Vigente ${m[1]} · fuente ${m[2]} · ${m[3]} micros por 1 ${m[4]}`,
+  },
+  {
+    regex: /^(\d+)\/(\d+) characters\. The model never runs SQL and never writes to the ledger\.$/i,
+    replace: (m) =>
+      `${m[1]}/${m[2]} caracteres. El modelo nunca ejecuta SQL ni escribe en el libro.`,
+  },
+  {
+    regex: /^Last used (.+)$/i,
+    replace: (m) => `Último uso ${m[1]}`,
+  },
+  {
+    regex: /^(\d+) accounts?, month (\d{4}-\d{2}), (\d+) budgets?, (\d+) subscriptions?, (\d+) recent transactions?\.(?: (\d+) drafts? proposed\.)?$/i,
+    replace: (m) => {
+      const count = (value: string, singular: string, plural: string) =>
+        `${value} ${value === "1" ? singular : plural}`;
+      let text =
+        `${count(m[1], "cuenta", "cuentas")}, mes ${m[2]}, ` +
+        `${count(m[3], "presupuesto", "presupuestos")}, ` +
+        `${count(m[4], "suscripción", "suscripciones")}, ` +
+        `${count(m[5], "transacción reciente", "transacciones recientes")}.`;
+      if (m[6]) {
+        text += ` ${count(m[6], "borrador propuesto", "borradores propuestos")}.`;
+      }
+      return text;
+    },
+  },
+  {
+    regex: /^Monthly net cashflow in ([A-Z0-9]+)\. Negative months are signal red, positive months are black\.$/i,
+    replace: (m) =>
+      `Flujo de caja neto mensual en ${m[1]}. Los meses negativos son rojo señal, los positivos negro.`,
+  },
+  {
+    regex: /^Nothing was recorded in ([A-Z0-9]+) this month\. Reports only contain real transactions; nothing is estimated\.$/i,
+    replace: (m) =>
+      `No se registró nada en ${m[1]} este mes. Los reportes solo contienen transacciones reales; nada se estima.`,
+  },
+  {
+    regex: /^No transactions in (\w+) (\d{4})$/i,
+    replace: (m) => `Sin transacciones en ${translateMonths(m[1])} ${m[2]}`,
+  },
+  {
+    regex: /^Only ([A-Z0-9]+) transactions are included; (\d+) transactions? in other currencies (?:is|are) excluded because no FX rate applies\.$/i,
+    replace: (m) =>
+      `Solo se incluyen transacciones en ${m[1]}; ${m[2]} ${m[2] === "1" ? "transacción" : "transacciones"} en otras monedas ${m[2] === "1" ? "queda excluida" : "quedan excluidas"} porque no hay tipo de cambio aplicable.`,
+  },
+  {
+    regex: /^Converted (\d+) transactions? to ([A-Z0-9]+) using FX rates; (\d+) transactions? in other currencies (?:is|are) excluded because no FX rate applies\.$/i,
+    replace: (m) =>
+      `Se convirtieron ${m[1]} ${m[1] === "1" ? "transacción" : "transacciones"} a ${m[2]} con tipos de cambio; ${m[3]} ${m[3] === "1" ? "transacción" : "transacciones"} en otras monedas ${m[3] === "1" ? "queda excluida" : "quedan excluidas"} porque no hay tipo de cambio aplicable.`,
+  },
+  {
+    regex: /^([A-Z0-9]+) → ([A-Z0-9]+) at ([0-9.]+) on (\d{4}-\d{2}-\d{2}) \((direct|reciprocal)\)$/i,
+    replace: (m) =>
+      `${m[1]} → ${m[2]} a ${m[3]} el ${m[4]} (${m[5].toLowerCase() === "reciprocal" ? "recíproca" : "directa"})`,
+  },
+  {
+    regex: /^Top expense categories for (.+)$/i,
+    replace: (m) => `Principales categorías de gasto de ${translateMonths(m[1])}`,
+  },
+  {
+    regex: /^Top expense counterparts for (.+)$/i,
+    replace: (m) => `Principales contrapartes de gasto de ${translateMonths(m[1])}`,
+  },
+  {
+    regex: /^Budgets for (.+)$/i,
+    replace: (m) => `Presupuestos de ${translateMonths(m[1])}`,
+  },
+  {
+    regex: /^(Weekly|Monthly|Quarterly|Yearly|Annual) · ([A-Z0-9]+)$/i,
+    replace: (m) => {
+      const periods: Record<string, string> = {
+        weekly: "Semanal",
+        monthly: "Mensual",
+        quarterly: "Trimestral",
+        yearly: "Anual",
+        annual: "Anual",
+      };
+      return `${periods[m[1].toLowerCase()] ?? m[1]} · ${m[2]}`;
+    },
+  },
+  {
+    regex: /^(.+) of (.+) spent$/i,
+    replace: (m) => `${m[1]} de ${m[2]} gastados`,
+  },
+  {
+    regex: /^(\d+)% used · (.+) remaining$/i,
+    replace: (m) => `${m[1]}% usado · restante ${m[2]}`,
+  },
+  {
+    regex: /^Suggested (.+)\/month · average (.+) over (\d+) months? \((\d+) with spending\)( · budget exists)?$/i,
+    replace: (m) =>
+      `Sugerido ${m[1]}/mes · promedio ${m[2]} en ${m[3]} ${m[3] === "1" ? "mes" : "meses"} (${m[4]} con gasto)${m[5] ? " · ya existe presupuesto" : ""}`,
+  },
+  {
+    regex: /^Amounts are stored as integer minor units in ([A-Z0-9]+)\.$/i,
+    replace: (m) => `Los montos se guardan como unidades menores enteras en ${m[1]}.`,
+  },
+  {
+    regex: /^Decimal amount in ([A-Z0-9]+)\.$/i,
+    replace: (m) => `Monto decimal en ${m[1]}.`,
+  },
+  {
+    regex: /^Saving (.+)\/month to reach it by (.+)\.$/i,
+    replace: (m) => `Ahorrá ${m[1]}/mes para alcanzarla el ${m[2]}.`,
+  },
+  {
+    regex: /^Milestone name \((.+)\)$/i,
+    replace: (m) => `Nombre del hito (${m[1]})`,
+  },
+  {
+    regex: /^Milestone target \((.+)\)$/i,
+    replace: (m) => `Objetivo del hito (${m[1]})`,
+  },
+  {
+    regex: /^Milestone date \((.+)\)$/i,
+    replace: (m) => `Fecha del hito (${m[1]})`,
+  },
+  {
+    regex: /^Delete the goal "(.+)"\?$/i,
+    replace: (m) => `¿Eliminar la meta "${m[1]}"?`,
+  },
+  {
+    regex: /^Delete the budget for "(.+)"\?$/i,
+    replace: (m) => `¿Eliminar el presupuesto de "${m[1]}"?`,
+  },
+  {
+    regex: /^Delete category "(.+)"\?$/i,
+    replace: (m) => `¿Eliminar la categoría "${m[1]}"?`,
+  },
+  {
+    regex: /^Revoke "(.+)"\? Its tokens stop working immediately\.$/i,
+    replace: (m) => `¿Revocar "${m[1]}"? Sus tokens dejan de funcionar de inmediato.`,
+  },
+  {
+    regex: /^Cash · (.+)$/i,
+    replace: (m) => `Efectivo · ${m[1]}`,
+  },
+  {
+    regex: /^Cash \(([A-Z0-9]+)\)$/i,
+    replace: (m) => `Efectivo (${m[1]})`,
+  },
+  {
+    regex: /^(Checking|Savings|Cash|Credit card|Loan|Other) · (.+)$/i,
+    replace: (m) => `${translateCore(m[1])} · ${m[2]}`,
+  },
+  {
+    regex: /^(.+) created\.$/i,
+    replace: (m) => `Se creó ${m[1]}.`,
+  },
+  {
+    regex: /^Registered (.+) \((.+)\)\.$/i,
+    replace: (m) => `Se registró ${m[1]} (${m[2]}).`,
+  },
+  {
+    regex: /^The offline reader does not support (.+)$/i,
+    replace: () => "Esta función no está disponible en un perfil solo de este dispositivo.",
+  },
+  {
+    regex: /^The offline writer does not support (.+)$/i,
+    replace: () => "Esta función no está disponible en un perfil solo de este dispositivo.",
+  },
 ];
+
+const ES_MONTHS: Record<string, string> = {
+  january: "enero",
+  february: "febrero",
+  march: "marzo",
+  april: "abril",
+  may: "mayo",
+  june: "junio",
+  july: "julio",
+  august: "agosto",
+  september: "septiembre",
+  october: "octubre",
+  november: "noviembre",
+  december: "diciembre",
+};
+
+/** Replaces English month names with Spanish ones inside a formatted label. */
+function translateMonths(text: string): string {
+  return text.replace(/[A-Za-z]+/g, (word) => ES_MONTHS[word.toLowerCase()] ?? word);
+}
 
 function translateCore(core: string): string {
   const key = normalizeKey(core);
@@ -306,6 +490,11 @@ let activeLanguage: LanguageCode = "en";
 /** Kept in sync by App's localized routes before children render. */
 export function setUILanguage(language: LanguageCode) {
   activeLanguage = normalizeLanguage(language);
+}
+
+/** The language active for renders, used by locale-aware formatters. */
+export function getUILanguage(): LanguageCode {
+  return activeLanguage;
 }
 
 /**
@@ -377,6 +566,20 @@ function translateElement(element: Element, language: LanguageCode) {
       node.nodeValue = translated;
     }
     return;
+  }
+  // Mixed content (icon plus label, text around an expression): translate the
+  // loose text nodes that match the dictionary and recurse into elements.
+  for (const node of childNodes) {
+    if (node.nodeType === 3) {
+      const current = node.nodeValue ?? "";
+      if (current.trim() === "") {
+        continue;
+      }
+      const translated = translateText(current, language);
+      if (translated !== current) {
+        node.nodeValue = translated;
+      }
+    }
   }
   for (const child of childElements as Element[]) {
     translateElement(child, language);

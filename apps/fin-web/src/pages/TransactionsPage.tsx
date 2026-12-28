@@ -74,7 +74,7 @@ const linkButtonClass =
   "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
 
 export function TransactionsPage() {
-  const { user } = useAuth();
+  const { user, mode } = useAuth();
   const defaultCurrency = (() => {
     const candidate = normalizeCurrency(user?.base_currency ?? DEFAULT_CURRENCY);
     return isValidCurrencyCode(candidate) ? candidate : DEFAULT_CURRENCY;
@@ -721,6 +721,16 @@ export function TransactionsPage() {
           </Card>
         </div>
 
+        {mode === "local" ? (
+          <Card
+            title="Transfer between accounts"
+            description="Moves money between two accounts as linked transactions. Leave the target amount empty to use the stored FX rate on the transfer date."
+          >
+            <p className="text-sm text-slate-600">
+              Transfers are not available in a device-only profile yet.
+            </p>
+          </Card>
+        ) : (
         <Card
           title="Transfer between accounts"
           description="Moves money between two accounts as linked transactions. Leave the target amount empty to use the stored FX rate on the transfer date."
@@ -810,6 +820,7 @@ export function TransactionsPage() {
             </div>
           </form>
         </Card>
+        )}
       </div>
     </>
   );

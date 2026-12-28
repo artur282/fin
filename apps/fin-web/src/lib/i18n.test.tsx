@@ -51,6 +51,62 @@ describe("translateText", () => {
       "Already a Spanish phrase",
     );
   });
+
+  it("translates the QA localization gaps", () => {
+    expect(
+      translateText(
+        "1 from currency equals the entered rate in the to currency. Reports and budgets use the latest rate on or before each transaction date, direct or reciprocal.",
+        "es",
+      ),
+    ).toContain("moneda origen");
+    expect(
+      translateText(
+        "Effective 2026-12-28 · source open.er-api.com · 949222600 micros per 1 USD",
+        "es",
+      ),
+    ).toBe("Vigente 2026-12-28 · fuente open.er-api.com · 949222600 micros por 1 USD");
+    expect(translateText("365/2000 characters. The model never runs SQL and never writes to the ledger.", "es")).toBe(
+      "365/2000 caracteres. El modelo nunca ejecuta SQL ni escribe en el libro.",
+    );
+    expect(
+      translateText(
+        "4 accounts, month 2026-12, 1 budget, 0 subscriptions, 7 recent transactions. 1 draft proposed.",
+        "es",
+      ),
+    ).toBe(
+      "4 cuentas, mes 2026-12, 1 presupuesto, 0 suscripciones, 7 transacciones recientes. 1 borrador propuesto.",
+    );
+    expect(translateText("Never used", "es")).toBe("Nunca usado");
+    expect(translateText("No recorded errors.", "es")).toBe("Sin errores registrados.");
+    expect(
+      translateText(
+        "Monthly net cashflow in USD. Negative months are signal red, positive months are black.",
+        "es",
+      ),
+    ).toBe("Flujo de caja neto mensual en USD. Los meses negativos son rojo señal, los positivos negro.");
+    expect(translateText("Budgets for December 2026", "es")).toBe("Presupuestos de diciembre 2026");
+    expect(translateText("Monthly · USD", "es")).toBe("Mensual · USD");
+    expect(translateText("$45.00 of $60.00 spent", "es")).toBe("$45.00 de $60.00 gastados");
+    expect(translateText("75% used · $15.00 remaining", "es")).toBe(
+      "75% usado · restante $15.00",
+    );
+    expect(translateText("Savings · USD · Bank", "es")).toBe("Ahorro · USD · Bank");
+    expect(translateText("Cash (EUR)", "es")).toBe("Efectivo (EUR)");
+    expect(translateText("Ahorro USD created.", "es")).toBe("Se creó Ahorro USD.");
+    expect(translateText("Registered Bodega (-$12.00).", "es")).toBe(
+      "Se registró Bodega (-$12.00).",
+    );
+    expect(translateText("USD → VES at 900 on 2026-12-01 (reciprocal)", "es")).toBe(
+      "USD → VES a 900 el 2026-12-01 (recíproca)",
+    );
+    expect(translateText("Top expense categories for December 2026", "es")).toBe(
+      "Principales categorías de gasto de diciembre 2026",
+    );
+    expect(translateText("Milestone name (Meta)", "es")).toBe("Nombre del hito (Meta)");
+    expect(
+      translateText("Planning is not available in a device-only profile yet.", "es"),
+    ).toBe("El plan todavía no está disponible en un perfil solo de este dispositivo.");
+  });
 });
 
 describe("LocalizeDom", () => {

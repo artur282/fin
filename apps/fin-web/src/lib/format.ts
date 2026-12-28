@@ -1,17 +1,23 @@
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-const DATE_FORMAT = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
+import { getUILanguage } from "./i18n";
 
-const DATE_TIME_FORMAT = new Intl.DateTimeFormat("en-US", {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
+const DATE_FORMATS: Record<string, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "UTC" }),
+  es: new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeZone: "UTC" }),
+};
+
+const DATE_TIME_FORMATS: Record<string, Intl.DateTimeFormat> = {
+  en: new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }),
+  es: new Intl.DateTimeFormat("es-ES", { dateStyle: "medium", timeStyle: "short" }),
+};
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
+}
+
+function formatterFor(table: Record<string, Intl.DateTimeFormat>): Intl.DateTimeFormat {
+  return table[getUILanguage()] ?? table.en;
 }
 
 /** Format an API date (YYYY-MM-DD) without shifting it across time zones. */
@@ -25,7 +31,7 @@ export function formatDate(value: string): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return DATE_FORMAT.format(date);
+  return formatterFor(DATE_FORMATS).format(date);
 }
 
 export function formatDateTime(value: string): string {
@@ -33,7 +39,7 @@ export function formatDateTime(value: string): string {
   if (Number.isNaN(date.getTime())) {
     return value;
   }
-  return DATE_TIME_FORMAT.format(date);
+  return formatterFor(DATE_TIME_FORMATS).format(date);
 }
 
 export function todayIsoDate(): string {

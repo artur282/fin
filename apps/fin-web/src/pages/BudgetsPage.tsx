@@ -15,6 +15,7 @@ import {
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { useAuth } from "../lib/auth";
+import { t } from "../lib/i18n";
 import { formatDate } from "../lib/format";
 import {
   DEFAULT_CURRENCY,
@@ -61,13 +62,14 @@ function barTone(alert: BudgetAlert): "teal" | "amber" | "red" {
 }
 
 export function BudgetsPage() {
-  const { user } = useAuth();
+  const { user, mode } = useAuth();
+  const localMode = mode === "local";
   const queryClient = useQueryClient();
   const currency = user?.base_currency ?? DEFAULT_CURRENCY;
 
   const [month, setMonth] = useState(currentMonthIso());
   const statusQuery = useBudgetStatus(month);
-  const suggestionsQuery = useBudgetSuggestions(3);
+  const suggestionsQuery = useBudgetSuggestions(3, !localMode);
   const categoriesQuery = useExpenseCategories();
   const suggestions = suggestionsQuery.data ?? [];
   const statuses = statusQuery.data ?? [];
@@ -195,7 +197,11 @@ export function BudgetsPage() {
           title="Suggested budgets"
           description="Based on your average monthly spending in this currency over the last three months."
         >
-          {suggestionsQuery.isPending ? (
+          {localMode ? (
+            <p className="text-sm text-slate-600">
+              Budget suggestions are not available in a device-only profile yet.
+            </p>
+          ) : suggestionsQuery.isPending ? (
             <Spinner label="Loading suggestions" />
           ) : suggestions.length === 0 ? (
             <p className="text-sm text-slate-600">No spending history to suggest budgets yet.</p>
@@ -207,7 +213,7 @@ export function BudgetsPage() {
                   className="flex flex-wrap items-center justify-between gap-2 py-2"
                 >
                   <div>
-                    <p className="text-sm font-medium text-slate-900">{item.category_name}</p>
+                    <p className="text-sm font-medium text-slate-900">{t(item.category_name)}</p>
                     <p className="text-xs text-slate-500">
                       Suggested {formatMinor(item.suggested_amount_minor, item.currency)}/month
                       {" "}· average {formatMinor(item.average_minor, item.currency)} over{" "}
@@ -261,7 +267,7 @@ export function BudgetsPage() {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-semibold text-slate-900">
-                          {name}
+                          {t(name)}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500">
                           {periodLabel(status.period)} · {status.currency}

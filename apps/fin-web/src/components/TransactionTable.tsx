@@ -1,4 +1,5 @@
 import { formatDate } from "../lib/format";
+import { t } from "../lib/i18n";
 import { formatMinor } from "../lib/money";
 import type { Account, Category, Transaction } from "../lib/types";
 
@@ -23,27 +24,27 @@ export function TransactionTable({
   return (
     <div className="overflow-x-auto">
       <table className="min-w-full divide-y divide-[#111] text-sm">
-        <caption className="sr-only">Transactions</caption>
+        <caption className="sr-only">{t("Transactions")}</caption>
         <thead>
           <tr className="text-left text-[10px] font-bold uppercase tracking-[0.12em] text-[#5f5f5f]">
             <th scope="col" className="whitespace-nowrap py-2 pr-4">
-              Date
+              {t("Date")}
             </th>
             <th scope="col" className="py-2 pr-4">
-              Description
+              {t("Description")}
             </th>
             <th scope="col" className="hidden py-2 pr-4 lg:table-cell">
-              Account
+              {t("Account")}
             </th>
             <th scope="col" className="hidden py-2 pr-4 lg:table-cell">
-              Category
+              {t("Category")}
             </th>
             <th scope="col" className="py-2 pl-4 text-right">
-              Amount
+              {t("Amount")}
             </th>
             {showActions ? (
               <th scope="col" className="py-2 pl-4 text-right">
-                Actions
+                {t("Actions")}
               </th>
             ) : null}
           </tr>
@@ -75,14 +76,14 @@ export function TransactionTable({
                   ) : null}
                   {locked ? (
                     <span className="block text-[10px] font-bold uppercase tracking-[0.06em] text-[#5f5f5f]">
-                      Transfer
+                      {t("Transfer")}
                     </span>
                   ) : null}
                 </td>
                 <td className="hidden py-2 pr-4 text-[#5f5f5f] lg:table-cell">
-                  {accountNames.get(transaction.account_id) ?? "Unknown account"}
+                  {accountNames.get(transaction.account_id) ?? t("Unknown account")}
                 </td>
-                <td className="hidden py-2 pr-4 text-[#5f5f5f] lg:table-cell">{categoryName}</td>
+                <td className="hidden py-2 pr-4 text-[#5f5f5f] lg:table-cell">{t(categoryName)}</td>
                 <td
                   className={[
                     "whitespace-nowrap py-2 pl-4 text-right font-semibold tabular-nums",
@@ -95,7 +96,7 @@ export function TransactionTable({
                   <td className="whitespace-nowrap py-2 pl-4 text-right">
                     {locked ? (
                       <span className="text-[10px] uppercase tracking-[0.06em] text-[#5f5f5f]">
-                        Linked
+                        {t("Linked")}
                       </span>
                     ) : (
                       <div className="flex justify-end gap-2">
@@ -105,7 +106,7 @@ export function TransactionTable({
                             className="border-2 border-[#111] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] hover:bg-[#111] hover:text-white"
                             onClick={() => onEdit(transaction)}
                           >
-                            Edit
+                            {t("Edit")}
                           </button>
                         ) : null}
                         {onDelete ? (
@@ -114,7 +115,7 @@ export function TransactionTable({
                             className="border-2 border-[#c7261b] px-2 py-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#c7261b] hover:bg-[#c7261b] hover:text-white"
                             onClick={() => onDelete(transaction)}
                           >
-                            Delete
+                            {t("Delete")}
                           </button>
                         ) : null}
                       </div>
