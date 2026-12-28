@@ -323,7 +323,7 @@ export function ReportsPage() {
                     <div className="overflow-x-auto">
                       <table className="min-w-full divide-y divide-slate-200 text-sm">
                         <caption className="sr-only">
-                          Top expense categories for {monthLabel(report.month)}
+                          {t(`Top expense categories for ${monthLabel(report.month)}`)}
                         </caption>
                         <thead>
                           <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -363,7 +363,7 @@ export function ReportsPage() {
                     <div className="overflow-x-auto">
                       <table className="min-w-full divide-y divide-slate-200 text-sm">
                         <caption className="sr-only">
-                          Top expense counterparts for {monthLabel(report.month)}
+                          {t(`Top expense counterparts for ${monthLabel(report.month)}`)}
                         </caption>
                         <thead>
                           <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -396,7 +396,7 @@ export function ReportsPage() {
           ) : (
             <Card>
               <EmptyState
-                title={`No transactions in ${monthLabel(report.month)}`}
+                title={t(`No transactions in ${monthLabel(report.month)}`)}
                 description={`Nothing was recorded in ${report.currency} this month. Reports only contain real transactions; nothing is estimated.`}
               />
             </Card>

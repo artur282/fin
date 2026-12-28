@@ -9,6 +9,9 @@ function Demo() {
       <h1>Dashboard</h1>
       <button type="button">Sign out</button>
       <p>Showing 3 loaded transactions.</p>
+      <p>
+        Savings{" · "}USD
+      </p>
       <input placeholder="Search text" value="Salary" readOnly />
       <table>
         <tbody>
@@ -106,6 +109,18 @@ describe("translateText", () => {
     expect(
       translateText("Planning is not available in a device-only profile yet.", "es"),
     ).toBe("El plan todavía no está disponible en un perfil solo de este dispositivo.");
+    expect(translateText("$1,558.00 of $2,400.00", "es")).toBe(
+      "$1,558.00 de $2,400.00",
+    );
+    expect(
+      translateText("Up to 4 images (JPEG, PNG, WebP) or PDFs, 5 MiB each.", "es"),
+    ).toBe("Hasta 4 imágenes (JPEG, PNG, WebP) o PDFs de 5 MiB cada uno.");
+    expect(translateText("Up to 4 attachments per message.", "es")).toBe(
+      "Hasta 4 adjuntos por mensaje.",
+    );
+    expect(translateText("New version v0.8.2 available.", "es")).toBe(
+      "Nueva versión v0.8.2 disponible.",
+    );
   });
 });
 
@@ -119,6 +134,7 @@ describe("LocalizeDom", () => {
     );
 
     await waitFor(() => expect(screen.getByText("Panel")).toBeTruthy());
+    expect(screen.getByText("Ahorro · USD")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Cerrar sesión" })).toBeTruthy();
     expect(screen.getByText("Mostrando 3 transacciones cargadas.")).toBeTruthy();
     expect(screen.getByPlaceholderText("Buscar texto")).toBeTruthy();

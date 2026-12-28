@@ -13,6 +13,7 @@ import {
 } from "../lib/onlineFx";
 import { queryKeys, useFxRates } from "../lib/queries";
 import type { Account, FxRate, FxRateCreateInput } from "../lib/types";
+import { t } from "../lib/i18n";
 import { Button, Card, EmptyState, ErrorBanner, Spinner, TextField } from "./ui";
 
 const INVALIDATION_KEYS = [
@@ -302,8 +303,9 @@ export function FxRatesCard({ baseCurrency }: { baseCurrency?: string }) {
                     {formatRateMicros(rate.rate_micros)}
                   </p>
                   <p className="mt-0.5 text-xs text-slate-500">
-                    Effective {rate.rate_date} · source {rate.source ?? "manual"} ·{" "}
-                    {rate.rate_micros} micros per 1 {rate.from_currency}
+                    {t(
+                      `Effective ${rate.rate_date} · source ${rate.source ?? "manual"} · ${rate.rate_micros} micros per 1 ${rate.from_currency}`,
+                    )}
                   </p>
                 </div>
                 <Button

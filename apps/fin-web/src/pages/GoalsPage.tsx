@@ -373,18 +373,18 @@ export function GoalsPage() {
                       />
                     </div>
                     <p className="mt-2 text-sm text-slate-700">
-                      <span className="font-semibold tabular-nums">
-                        {formatMinor(
+                      {t(
+                        `${formatMinor(
                           Math.min(goal.progress_minor, goal.target_minor),
                           goal.currency,
-                        )}
-                      </span>{" "}
-                      of {formatMinor(goal.target_minor, goal.currency)}
+                        )} of ${formatMinor(goal.target_minor, goal.currency)}`,
+                      )}
                     </p>
                     {goal.progress_minor > goal.target_minor ? (
                       <p className="mt-0.5 text-xs text-slate-500">
-                        Linked account balance:{" "}
-                        {formatMinor(goal.progress_minor, goal.currency)}
+                        {t(
+                          `Linked account balance: ${formatMinor(goal.progress_minor, goal.currency)}`,
+                        )}
                       </p>
                     ) : null}
                     <p className="mt-0.5 text-xs text-slate-500">

@@ -408,6 +408,22 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     regex: /^The offline writer does not support (.+)$/i,
     replace: () => "Esta función no está disponible en un perfil solo de este dispositivo.",
   },
+  {
+    regex: /^(.+) of (.+)$/i,
+    replace: (m) => `${m[1]} de ${m[2]}`,
+  },
+  {
+    regex: /^Up to (\d+) images \(JPEG, PNG, WebP\) or PDFs, 5 MiB each\.$/i,
+    replace: (m) => `Hasta ${m[1]} imágenes (JPEG, PNG, WebP) o PDFs de 5 MiB cada uno.`,
+  },
+  {
+    regex: /^Up to (\d+) attachments per message\.$/i,
+    replace: (m) => `Hasta ${m[1]} adjuntos por mensaje.`,
+  },
+  {
+    regex: /^New version (v?[0-9][0-9.]*) available\.$/i,
+    replace: (m) => `Nueva versión ${m[1]} disponible.`,
+  },
 ];
 
 const ES_MONTHS: Record<string, string> = {
@@ -550,20 +566,19 @@ function translateElement(element: Element, language: LanguageCode) {
     const textNodes = childNodes.filter(
       (node): node is Text => node.nodeType === 3,
     );
-    const populated = textNodes.filter((node) => (node.nodeValue ?? "") !== "");
-    if (populated.length !== 1) {
-      // Mixed literal+expression JSX produces several sibling text nodes owned
-      // by React; rewriting one of them would corrupt later React updates.
+    const populated = textNodes.filter((node) => (node.nodeValue ?? "").trim() !== "");
+    if (populated.length === 0) {
       return;
     }
-    const node = populated[0];
-    const current = node.nodeValue ?? "";
-    if (current.trim() === "") {
-      return;
-    }
-    const translated = translateText(current, language);
-    if (translated !== current) {
-      node.nodeValue = translated;
+    // Mixed literal+expression JSX produces several sibling text nodes owned
+    // by React. Translate each one in place instead of rewriting the parent:
+    // a later React update replaces only its own node and the observer re-runs.
+    for (const node of populated) {
+      const current = node.nodeValue ?? "";
+      const translated = translateText(current, language);
+      if (translated !== current) {
+        node.nodeValue = translated;
+      }
     }
     return;
   }

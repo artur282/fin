@@ -215,10 +215,12 @@ export function BudgetsPage() {
                   <div>
                     <p className="text-sm font-medium text-slate-900">{t(item.category_name)}</p>
                     <p className="text-xs text-slate-500">
-                      Suggested {formatMinor(item.suggested_amount_minor, item.currency)}/month
-                      {" "}· average {formatMinor(item.average_minor, item.currency)} over{" "}
-                      {item.months_considered} months ({item.months_with_spending} with spending)
-                      {item.existing_budget_id ? " · budget exists" : ""}
+                      {t(
+                        `Suggested ${formatMinor(item.suggested_amount_minor, item.currency)}/month` +
+                          ` · average ${formatMinor(item.average_minor, item.currency)} over ${item.months_considered} months` +
+                          ` (${item.months_with_spending} with spending)` +
+                          (item.existing_budget_id ? " · budget exists" : ""),
+                      )}
                     </p>
                   </div>
                   <Button
@@ -270,7 +272,7 @@ export function BudgetsPage() {
                           {t(name)}
                         </p>
                         <p className="mt-0.5 text-xs text-slate-500">
-                          {periodLabel(status.period)} · {status.currency}
+                          {t(`${periodLabel(status.period)} · ${status.currency}`)}
                         </p>
                       </div>
                       <Badge tone={alertTone(status.alert)}>
@@ -286,14 +288,14 @@ export function BudgetsPage() {
                       />
                     </div>
                     <p className="mt-2 text-sm text-slate-700">
-                      <span className="font-semibold tabular-nums">
-                        {formatMinor(status.spent_minor, status.currency)}
-                      </span>{" "}
-                      of {formatMinor(status.amount_minor, status.currency)} spent
+                      {t(
+                        `${formatMinor(status.spent_minor, status.currency)} of ${formatMinor(status.amount_minor, status.currency)} spent`,
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      {status.percent}% used ·{" "}
-                      {formatMinor(status.remaining_minor, status.currency)} remaining
+                      {t(
+                        `${status.percent}% used · ${formatMinor(status.remaining_minor, status.currency)} remaining`,
+                      )}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
                       {formatDate(status.window_start)} – {formatDate(status.window_end)}

@@ -514,7 +514,9 @@ function AskComposer({
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2 text-[11px] text-[#5f5f5f]">
         <span>
-          Up to {MAX_ASK_ATTACHMENTS} images (JPEG, PNG, WebP) or PDFs, 5 MiB each.
+          {t(
+            `Up to ${MAX_ASK_ATTACHMENTS} images (JPEG, PNG, WebP) or PDFs, 5 MiB each.`,
+          )}
         </span>
         <span className="tabular-nums">
           {question.length}/2000 · {t("Enter to send · Shift+Enter for a new line")}
@@ -583,7 +585,7 @@ export function AskPage() {
     const next = [...selectedFiles];
     for (const file of files) {
       if (next.length >= MAX_ASK_ATTACHMENTS) {
-        setFileError(`Up to ${MAX_ASK_ATTACHMENTS} attachments per message.`);
+        setFileError(t(`Up to ${MAX_ASK_ATTACHMENTS} attachments per message.`));
         break;
       }
       const problem = askAttachmentError(file);

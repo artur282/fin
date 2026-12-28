@@ -1522,4 +1522,5 @@ export const ES_DICTIONARY: Record<string, string> = {
     "Hasta 4 imágenes (JPEG, PNG, WebP) o PDFs de 5 MiB cada uno.",
   "up to 4 attachments per message.": "Hasta 4 adjuntos por mensaje.",
   "(attachment)": "(adjunto)",
+  "linked account balance": "Saldo de la cuenta vinculada",
 };
