@@ -31,10 +31,11 @@ export const queryKeys = {
   aiProviders: ["ai", "providers"] as const,
 };
 
-export function useAnomalies(explain = false) {
+export function useAnomalies(explain = false, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.anomalies, explain ? "explained" : "plain"] as const,
     queryFn: () => api.anomalies(explain),
+    enabled,
   });
 }
 
@@ -65,10 +66,11 @@ export function useBudgetStatus(month: string) {
   });
 }
 
-export function useBudgetSuggestions(months = 3) {
+export function useBudgetSuggestions(months = 3, enabled = true) {
   return useQuery({
     queryKey: queryKeys.budgetSuggestions(months),
     queryFn: () => api.budgetSuggestions(months),
+    enabled,
   });
 }
 

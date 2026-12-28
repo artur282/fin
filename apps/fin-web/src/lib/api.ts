@@ -90,10 +90,11 @@ import type {
   VerifyEmailInput,
 } from "./types";
 
-import { localRequestActive, offlineRequest } from "./offline";
+import { OfflineError, localRequestActive, offlineRequest } from "./offline";
 import {
   nativeAvailable,
   nativeClearCredentials,
+  nativeErrorMessage,
   nativeRefreshSession,
 } from "./native";
 
@@ -314,7 +315,16 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   // only while the browser reports no connection; a browser never opens it, so
   // its request pipeline is unchanged.
   if (await localRequestActive()) {
-    return (await offlineRequest(path, options)) as T;
+    try {
+      return (await offlineRequest(path, options)) as T;
+    } catch (error) {
+      if (error instanceof ApiError || error instanceof OfflineError) {
+        throw error;
+      }
+      // A native command rejection is a plain string; surface its message
+      // instead of the generic "request failed before the server answered".
+      throw new OfflineError(nativeErrorMessage(error));
+    }
   }
 
   const { retryAuth = true } = options;

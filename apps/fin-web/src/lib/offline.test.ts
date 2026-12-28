@@ -48,13 +48,14 @@ function accountRow(overrides: Row = {}): Row {
   };
 }
 
-function categoryRow(id: string, name: string, kind: string): Row {
+function categoryRow(id: string, name: string, kind: string, bucket: string | null = null): Row {
   return {
     id,
     parent_id: null,
     name,
     kind,
     color: null,
+    bucket,
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -75,6 +76,7 @@ function transactionRow(overrides: Row = {}): Row {
     notes: null,
     source: "manual",
     external_id: null,
+    transfer_id: null,
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -125,6 +127,7 @@ function goalRow(overrides: Row = {}): Row {
     currency: "EUR",
     target_date: "2027-06-01",
     account_id: ACCOUNT_ID,
+    priority: 100,
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -429,6 +432,7 @@ describe("offline request layer", () => {
       name: "Rent",
       kind: "expense",
       color: null,
+      bucket: null,
       version: 1,
       created_at: MIRROR_STAMP,
       updated_at: MIRROR_STAMP,
@@ -477,6 +481,7 @@ describe("offline request layer", () => {
       notes: null,
       source: "manual",
       external_id: null,
+      transfer_id: null,
       version: 1,
       created_at: MIRROR_STAMP,
       updated_at: MIRROR_STAMP,
@@ -608,9 +613,17 @@ describe("offline request layer", () => {
     expect((await api.budgets()).map((row) => row.id)).toEqual([BUDGET_MONTH, BUDGET_YEAR]);
   });
 
-  it("reads goals with the progress field the API always returns", async () => {
+  it("reads goals with computed progress and metrics", async () => {
     setOnline(false);
-    installBridge({ rows: { goal: [goalRow()] } });
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-28T12:00:00.000Z"));
+    installBridge({
+      rows: {
+        goal: [goalRow()],
+        account: [accountRow()],
+        transaction: [transactionRow()],
+      },
+    });
 
     await expect(api.goals()).resolves.toEqual([
       {
@@ -620,12 +633,17 @@ describe("offline request layer", () => {
         currency: "EUR",
         target_date: "2027-06-01",
         account_id: ACCOUNT_ID,
-        progress_minor: 0,
+        priority: 100,
+        progress_minor: 8_500,
+        required_monthly_minor: 81_917,
+        months_left: 6,
+        buffer_minor: 0,
         version: 1,
         created_at: MIRROR_STAMP,
         updated_at: MIRROR_STAMP,
       },
     ]);
+    vi.useRealTimers();
   });
 
   it("reports a clear error when the mirror was never bootstrapped", async () => {
@@ -883,20 +901,46 @@ describe("offline request layer", () => {
     expect(callOf(invoke, "local_create")).toBeNull();
   });
 
+  it("edits and deletes transactions through the offline writer", async () => {
+    setOnline(false);
+    const invoke = installBridge({ rows: { transaction: [transactionRow()] } });
+
+    const updated = await offlineRequest("/v1/transactions/" + TX_OLD, {
+      method: "PATCH",
+      body: { notes: "hello" },
+    });
+    expect(updated).toMatchObject({ id: TX_OLD, notes: "hello", version: 2, transfer_id: null });
+    expect(callOf(invoke, "local_update")?.[1]).toEqual({
+      entity: "transaction",
+      entityId: TX_OLD,
+      payload: { notes: "hello" },
+    });
+
+    await expect(
+      offlineRequest("/v1/transactions/" + TX_OLD, { method: "DELETE" }),
+    ).resolves.toBeUndefined();
+    expect(callOf(invoke, "local_delete")?.[1]).toEqual({
+      entity: "transaction",
+      entityId: TX_OLD,
+    });
+  });
+
   it("rejects an offline write path it does not map", async () => {
     setOnline(false);
     const invoke = installBridge({ rows: { transaction: [transactionRow()] } });
 
     await expect(
-      offlineRequest("/v1/transactions/" + TX_OLD, {
-        method: "PATCH",
-        body: { notes: "hello" },
-      }),
-    ).rejects.toThrow("Editing a transaction is not available offline.");
-    await expect(
       offlineRequest("/v1/subscriptions/detect", { method: "POST" }),
     ).rejects.toThrow(
       "Subscription detection is only available online. Connect to the internet and try again.",
+    );
+    await expect(
+      offlineRequest("/v1/transfers", { method: "POST", body: {} }),
+    ).rejects.toThrow(
+      "Sending transfers is only available online. Connect to the internet and try again.",
+    );
+    await expect(offlineRequest("/v1/planning/allocation", {})).rejects.toThrow(
+      "Planning is only available online. Connect to the internet and try again.",
     );
     expect(callOf(invoke, "local_update")).toBeNull();
     expect(callOf(invoke, "local_delete")).toBeNull();
@@ -1636,3 +1680,108 @@ describe("local profile routing", () => {
     expect(callOf(invoke, "local_list")).toBeNull();
   });
 });});
+
+describe("offline writer parity with the current API schema", () => {
+  afterEach(() => {
+    restoreConnection();
+    resetLocalMode();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("writes wide-currency accounts, weekly budgets, category buckets and goal priority", async () => {
+    setOnline(false);
+    const invoke = installBridge({ rows: {} });
+
+    await offlineRequest("/v1/accounts", {
+      method: "POST",
+      body: { name: "Fondo", type: "savings", currency: "USDC", opening_balance_minor: 100 },
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "account",
+      payload: { name: "Fondo", type: "savings", currency: "USDC", opening_balance_minor: 100 },
+    });
+
+    await offlineRequest("/v1/budgets", {
+      method: "POST",
+      body: { category_id: null, period: "week", amount_minor: 1200, currency: "USDC", rollover: false },
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "budget",
+      payload: { category_id: null, period: "week", amount_minor: 1200, currency: "USDC", rollover: false },
+    });
+
+    await offlineRequest("/v1/categories", {
+      method: "POST",
+      body: { name: "Ocio", kind: "expense", bucket: "wants" },
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "category",
+      payload: { name: "Ocio", kind: "expense", bucket: "wants" },
+    });
+
+    await offlineRequest("/v1/goals", {
+      method: "POST",
+      body: {
+        name: "Meta",
+        target_minor: 100_000,
+        currency: "USDC",
+        target_date: "2027-06-01",
+        account_id: null,
+        priority: 5,
+      },
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "goal",
+      payload: {
+        name: "Meta",
+        target_minor: 100_000,
+        currency: "USDC",
+        target_date: "2027-06-01",
+        account_id: null,
+        priority: 5,
+      },
+    });
+  });
+
+  it("returns the created goal with computed metrics", async () => {
+    setOnline(false);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-28T12:00:00.000Z"));
+    installBridge({
+      rows: { account: [accountRow()], transaction: [transactionRow()] },
+      profile: { mode: "local" },
+    });
+
+    const created = await api.createGoal({
+      name: "Meta",
+      target_minor: 100_000,
+      currency: "EUR",
+      target_date: "2027-06-01",
+      account_id: ACCOUNT_ID,
+    });
+    expect(created).toMatchObject({
+      name: "Meta",
+      progress_minor: 8_500,
+      months_left: 6,
+      required_monthly_minor: 15_250,
+      buffer_minor: 0,
+    });
+  });
+
+  it("surfaces a native rejection string instead of a generic connection error", async () => {
+    setOnline(true);
+    const invoke = installBridge({
+      rows: { account: [accountRow()] },
+      profile: { mode: "local" },
+    });
+    resetLocalMode();
+    await api.accounts();
+    invoke.mockImplementationOnce(async () => {
+      throw "local store error: sqlite error: CHECK constraint failed: length(currency) = 3";
+    });
+    await expect(
+      api.createAccount({ name: "X", type: "checking", currency: "USDC" }),
+    ).rejects.toThrow("CHECK constraint failed: length(currency) = 3");
+  });
+});

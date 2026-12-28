@@ -273,6 +273,8 @@ const ONLINE_ONLY: ReadonlyArray<{ path: string; feature: string }> = [
   { path: "/v1/imports", feature: "Importing" },
   { path: "/v1/ai", feature: "AI assistance" },
   { path: "/v1/subscriptions/detect", feature: "Subscription detection" },
+  { path: "/v1/planning", feature: "Planning" },
+  { path: "/v1/transfers", feature: "Sending transfers" },
 ];
 
 /**
@@ -368,7 +370,7 @@ async function localLedger(): Promise<LocalLedgerRows> {
 }
 
 async function requireLocalProfile(): Promise<NativeProfile> {
-  const profile = await nativeProfile();
+  const profile = await nativeOrThrow(() => nativeProfile());
   if (profile === null) {
     throw new OfflineError("There is no device profile yet. Choose how to use Fin first.");
   }
@@ -435,7 +437,7 @@ const MIRROR_PAGE = 500;
 async function mirrorRows(entity: string): Promise<Row[]> {
   const rows: Row[] = [];
   for (let offset = 0; ; offset += MIRROR_PAGE) {
-    const page = await nativeList(entity, MIRROR_PAGE, offset);
+    const page = await nativeOrThrow(() => nativeList(entity, MIRROR_PAGE, offset));
     rows.push(...page.filter(isRow));
     if (page.length < MIRROR_PAGE) {
       return rows;
@@ -582,8 +584,16 @@ async function readBudgets(params: URLSearchParams): Promise<Budget[]> {
 
 async function readGoals(params: URLSearchParams): Promise<Goal[]> {
   assertParams(params, []);
-  const rows = await mirrorRows("goal");
-  return sortRows(rows, "created_at", "id", "asc").map(goalOut);
+  const [rows, accounts, transactions] = await Promise.all([
+    mirrorRows("goal"),
+    mirrorRows("account"),
+    mirrorRows("transaction"),
+  ]);
+  const balances = accountBalanceMap(accounts.map(accountOut), transactions.map(transactionOut));
+  const today = todayIso();
+  return sortRows(rows, "created_at", "id", "asc").map((row) =>
+    goalOutWithMetrics(row, balances, today),
+  );
 }
 
 async function readFxRates(params: URLSearchParams): Promise<FxRate[]> {
@@ -597,7 +607,7 @@ async function readFxRates(params: URLSearchParams): Promise<FxRate[]> {
 /** The create fields each API schema accepts. */
 const CREATE_FIELDS: Record<string, readonly string[]> = {
   account: ["name", "type", "currency", "institution", "opening_balance_minor"],
-  category: ["name", "kind", "parent_id", "color"],
+  category: ["name", "kind", "parent_id", "color", "bucket"],
   transaction: [
     "account_id",
     "date",
@@ -620,7 +630,7 @@ const CREATE_FIELDS: Record<string, readonly string[]> = {
     "confidence",
   ],
   budget: ["category_id", "period", "amount_minor", "currency", "rollover"],
-  goal: ["name", "target_minor", "currency", "target_date", "account_id"],
+  goal: ["name", "target_minor", "currency", "target_date", "account_id", "priority"],
   fx_rate: ["from_currency", "to_currency", "rate_date", "rate_micros", "source"],
 };
 
@@ -651,13 +661,13 @@ async function writeCollection(
     }
     const payload = objectBody(body, method);
     assertFields(entity, payload, CREATE_FIELDS[entity]);
-    const result = await nativeCreate(entity, payload);
+    const result = await nativeOrThrow(() => nativeCreate(entity, payload));
     return projectWrittenRow(entity, result.entityId);
   }
 
   if (method === "PATCH") {
-    if (pathId === null || entity === "transaction") {
-      throw editingNotAvailable(entity);
+    if (pathId === null) {
+      throw unsupportedWrite(method, pathname);
     }
     const payload = objectBody(body, method);
     assertFields(entity, payload, PATCH_FIELDS[entity]);
@@ -667,15 +677,15 @@ async function writeCollection(
         `The offline writer needs at least one field to update ${PLURALS[entity]}.`,
       );
     }
-    const result = await nativeUpdate(entity, pathId, translated);
+    const result = await nativeOrThrow(() => nativeUpdate(entity, pathId, translated));
     return projectWrittenRow(entity, result.entityId);
   }
 
   if (method === "DELETE") {
-    if (pathId === null || entity === "transaction") {
-      throw deletingNotAvailable(entity);
+    if (pathId === null) {
+      throw unsupportedWrite(method, pathname);
     }
-    await nativeDelete(entity, pathId);
+    await nativeOrThrow(() => nativeDelete(entity, pathId));
     // The API answers 204, so the client returns undefined.
     return undefined;
   }
@@ -689,20 +699,13 @@ function unsupportedWrite(method: string, pathname: string): OfflineError {
   );
 }
 
-function editingNotAvailable(entity: string): OfflineError {
-  return new OfflineError(
-    entity === "transaction"
-      ? "Editing a transaction is not available offline."
-      : `Editing ${PLURALS[entity]} is not available offline.`,
-  );
-}
-
-function deletingNotAvailable(entity: string): OfflineError {
-  return new OfflineError(
-    entity === "transaction"
-      ? "Deleting a transaction is not available offline."
-      : `Deleting ${PLURALS[entity]} is not available offline.`,
-  );
+/** Wraps a native command rejection (a plain string) in an ``OfflineError``. */
+async function nativeOrThrow<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    throw new OfflineError(nativeErrorMessage(error));
+  }
 }
 
 /** A write needs a JSON object; the client never sends anything else. */
@@ -740,9 +743,20 @@ function translateAccountPatch(payload: Row): Row {
 }
 
 async function projectWrittenRow(entity: string, entityId: string): Promise<unknown> {
-  const row = await nativeGet(entity, entityId);
+  const row = await nativeOrThrow(() => nativeGet(entity, entityId));
   if (!isRow(row)) {
     throw new OfflineError("The local store did not return the written row.");
+  }
+  if (entity === "goal") {
+    const [accounts, transactions] = await Promise.all([
+      mirrorRows("account"),
+      mirrorRows("transaction"),
+    ]);
+    const balances = accountBalanceMap(
+      accounts.map(accountOut),
+      transactions.map(transactionOut),
+    );
+    return goalOutWithMetrics(row, balances, todayIso());
   }
   return toOut(entity, row);
 }
@@ -768,6 +782,7 @@ const CATEGORY_KEYS = [
   "name",
   "kind",
   "color",
+  "bucket",
   "version",
   "created_at",
   "updated_at",
@@ -785,6 +800,7 @@ const TRANSACTION_KEYS = [
   "notes",
   "source",
   "external_id",
+  "transfer_id",
   "version",
   "created_at",
   "updated_at",
@@ -822,6 +838,7 @@ const GOAL_KEYS = [
   "currency",
   "target_date",
   "account_id",
+  "priority",
   "version",
   "created_at",
   "updated_at",
@@ -890,8 +907,61 @@ function budgetOut(row: Row): Budget {
 }
 
 function goalOut(row: Row): Goal {
-  // The mirror has no balance data; the API always serializes progress_minor.
-  return { ...project(row, GOAL_KEYS), progress_minor: 0 } as unknown as Goal;
+  return {
+    ...project(row, GOAL_KEYS),
+    progress_minor: 0,
+    required_monthly_minor: 0,
+    months_left: 0,
+    buffer_minor: 0,
+  } as unknown as Goal;
+}
+
+/** Opening balance plus every live transaction amount, keyed by account id. */
+function accountBalanceMap(
+  accounts: Account[],
+  transactions: Transaction[],
+): Map<string, number> {
+  const balances = new Map<string, number>();
+  for (const account of accounts) {
+    balances.set(account.id, account.opening_balance_minor);
+  }
+  for (const transaction of transactions) {
+    const current = balances.get(transaction.account_id);
+    if (current !== undefined) {
+      balances.set(transaction.account_id, current + transaction.amount_minor);
+    }
+  }
+  return balances;
+}
+
+/**
+ * The goal fields the API computes on read: the linked account balance is the
+ * progress and the required monthly amount follows services/planning.py.
+ */
+function goalOutWithMetrics(row: Row, balances: Map<string, number>, today: string): Goal {
+  const goal = goalOut(row);
+  const progress = goal.account_id ? (balances.get(goal.account_id) ?? 0) : 0;
+  const target = /^(\d{4})-(\d{2})-(\d{2})$/.exec(goal.target_date);
+  const current = /^(\d{4})-(\d{2})-(\d{2})$/.exec(today);
+  const monthsLeft =
+    target && current
+      ? Math.max(
+          (Number(target[1]) - Number(current[1])) * 12 +
+            (Number(target[2]) - Number(current[2])),
+          0,
+        )
+      : 0;
+  const remaining = Math.max(goal.target_minor - progress, 0);
+  const divisor = BigInt(Math.max(monthsLeft, 1));
+  const required =
+    remaining > 0 ? Number((BigInt(remaining) + divisor - 1n) / divisor) : 0;
+  return {
+    ...goal,
+    progress_minor: progress,
+    months_left: monthsLeft,
+    required_monthly_minor: required,
+    buffer_minor: Math.max(progress - goal.target_minor, 0),
+  };
 }
 
 function fxRateOut(row: Row): FxRate {
