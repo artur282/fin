@@ -33,3 +33,5 @@ L1 (user, verbatim): "mejora la parte donde se envian mensaje y se adjuntan  arc
 L2: Issue #97 opened.
 
 L3: Implemented the composer redesign and tests; ES copy added to the dictionary; AskPage tests cover greeting/suggestions, Enter vs Shift+Enter, provider selector/provider_id, remount persistence + New chat, attachment chip removal, drafts and errors.
+
+L4: Released in v0.8.1 (9f32e6d, Release run 52402571618 green). Verified in the installed Windows app after auto-update: centered Spanish greeting ("¿QUÉ QUERÉS SABER SOBRE TU DINERO?"), suggestion chips, single composer with Adjuntar archivos (+), placeholder, counter and "Enter para enviar · Shift+Enter para una nueva línea"; real OpenCode deepseek-v4.1-flash ask answered with citations and localized context summary. Remaining mixed-language composer hint fixed under #99 and released as v0.8.2.
