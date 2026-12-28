@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 
+import { t } from "../lib/i18n";
 import { nativeAvailable, nativeUpdateReadyVersion } from "../lib/native";
 import { checkLatestRelease, desktopReadyVersion, type AvailableUpdate } from "../lib/update";
 
@@ -72,7 +73,7 @@ export function UpdateBanner() {
         className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 border-2 border-[#111] bg-white px-4 py-3 md:mx-6"
       >
         <p className="text-sm text-[#111]">
-          Version {desktopReady} installed. Restart Fin to use it.
+          {t(`Version ${desktopReady} installed. Restart Fin to use it.`)}
         </p>
         <button
           type="button"
@@ -82,7 +83,7 @@ export function UpdateBanner() {
             writeDismissedVersion(DISMISSED_DESKTOP_KEY, desktopReady);
           }}
         >
-          Dismiss
+          {t("Dismiss")}
         </button>
       </div>
     );
@@ -95,14 +96,14 @@ export function UpdateBanner() {
         className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 border-2 border-[#111] bg-white px-4 py-3 md:mx-6"
       >
         <p className="text-sm text-[#111]">
-          New version v{webUpdate.version} available.{" "}
+          {t(`New version v${webUpdate.version} available.`)}{" "}
           <a
             className="font-semibold underline"
             href={webUpdate.url}
             target="_blank"
             rel="noreferrer"
           >
-            Release notes
+            {t("Release notes")}
           </a>
         </p>
         <div className="flex gap-2">
@@ -111,7 +112,7 @@ export function UpdateBanner() {
             className="border-2 border-[#111] bg-[#e23b2e] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-white hover:bg-[#c7261b]"
             onClick={() => window.location.reload()}
           >
-            Reload
+            {t("Reload")}
           </button>
           <button
             type="button"
@@ -121,7 +122,7 @@ export function UpdateBanner() {
               writeDismissedVersion(DISMISSED_WEB_KEY, webUpdate.version);
             }}
           >
-            Dismiss
+            {t("Dismiss")}
           </button>
         </div>
       </div>
