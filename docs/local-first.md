@@ -51,6 +51,7 @@ Android and the desktop app show two choices:
   rejected locally. Server-only AI endpoints (receipt OCR, monthly summary, anomalies,
   categorization, framework parsing) say they are unavailable locally and never ask for a
   server. In a local profile the sync bar and server-only navigation items are hidden.
+- Subscriptions: recurring expenses and recurring income (`direction` expense/income) can be added and edited by hand in local and server profiles; detection stays a server feature (the page shows a localized local notice). Budget suggestions from the last three months (`/v1/budgets/suggestions`) are computed on the device for local profiles. Local Ask also drafts recurring items (`create_subscription`), savings goals (`create_goal`) and budgets (`create_budget`) besides transactions, with the same Confirm/Discard flow.
 - Monthly reports and budget status, computed on the device with the same rules as the
   server. Foreign-currency rows convert to the selected currency using the latest rate on
   or before each transaction date (direct pair then reciprocal, integer micros, rounding
@@ -72,12 +73,14 @@ Forecast, CSV/PDF imports (including scanned-PDF OCR fallback), receipt OCR, AI 
 summaries/anomalies/categorization/framework parsing, full server export, device
 management, password reset/email verification, subscription detection, linked two-account
 transfers and the planning framework (allocation, planned events, scenarios, runway,
-reminders, investments and goal milestones) are server features. Desktop local Ask and the
+reminders, investments and goal milestones) are server features (manual recurring
+expenses/income, budgets with local suggestions, goals and Ask drafts for transactions,
+subscriptions, goals and budgets work locally). Desktop local Ask and the
 online FX lookup work without a server; Android local mode keeps Ask server-only. In local
 mode unavailable features say they are not available on this device and never ask the user
 to connect to a server (the local backup is a separate local feature). The Plan page and
-the transfer form show that local-mode notice instead of calling the server, and budget
-suggestions and report anomalies show the same kind of notice.
+the transfer form show that local-mode notice instead of calling the server, and report
+anomalies show the same kind of notice.
 
 ## Connecting a server later
 
