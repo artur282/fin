@@ -16,11 +16,18 @@ Android and the desktop app show two choices:
 ## What works locally
 
 - Dashboard and account balances.
-- Accounts, categories and transactions, including offline edits. On Android, accounts can
-  also be created, edited, archived and unarchived beyond the seeded `Cash` account: the
-  list filters All / Active / Archived, writes validate the API rules (currency change is
-  refused while live transactions exist), and edits coalesce into the pending outbox
-  mutation.
+- Accounts, categories and transactions, including offline edits. Currency codes are the
+  current 3-10 uppercase alphanumeric codes (`USDC`, `USDT`) across accounts, transactions,
+  budgets, goals, subscriptions and FX rates. Categories carry the optional needs/wants/
+  savings bucket, goals carry priority and compute their progress, required monthly amount
+  and months left from the linked account balance, and budgets accept the weekly period.
+  Transactions can be edited and deleted in the local profile through the same collection
+  routes. On Android, accounts can also be created, edited, archived and unarchived beyond
+  the seeded `Cash` account: the list filters All / Active / Archived, writes validate the
+  API rules (currency change is refused while live transactions exist), and edits coalesce
+  into the pending outbox mutation.
+- When the local base currency changes before the seeded `Cash` account has any
+  transaction, the seeded account follows the new base currency (onboarding currency step).
 - FX rates: both profiles have an **FX rates** card in Settings to list, add and delete
   per-user rates. Rates carry a `source` label (default `manual`; desktop local mirror
   schema v5 and backups preserve it). The card also offers an explicit **Fetch online
@@ -63,11 +70,14 @@ Android and the desktop app show two choices:
 
 Forecast, CSV/PDF imports (including scanned-PDF OCR fallback), receipt OCR, AI monthly
 summaries/anomalies/categorization/framework parsing, full server export, device
-management, password reset/email verification and subscription detection are server
-features. Desktop local Ask and the online FX lookup work without a server; Android local
-mode keeps Ask server-only. In local mode unavailable features say they are not available
-on this device and never ask the user to connect to a server (the local backup is a
-separate local feature).
+management, password reset/email verification, subscription detection, linked two-account
+transfers and the planning framework (allocation, planned events, scenarios, runway,
+reminders, investments and goal milestones) are server features. Desktop local Ask and the
+online FX lookup work without a server; Android local mode keeps Ask server-only. In local
+mode unavailable features say they are not available on this device and never ask the user
+to connect to a server (the local backup is a separate local feature). The Plan page and
+the transfer form show that local-mode notice instead of calling the server, and budget
+suggestions and report anomalies show the same kind of notice.
 
 ## Connecting a server later
 
