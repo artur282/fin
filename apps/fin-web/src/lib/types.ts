@@ -193,6 +193,8 @@ export interface ApiErrorEnvelope {
 export type SubscriptionCadence = "weekly" | "monthly" | "quarterly" | "yearly";
 export type SubscriptionStatus = "detected" | "confirmed" | "ignored" | "cancelled";
 
+export type SubscriptionDirection = "expense" | "income";
+
 export interface Subscription {
   id: string;
   merchant: string;
@@ -202,6 +204,7 @@ export interface Subscription {
   next_renewal: string;
   status: string;
   confidence: number;
+  direction?: SubscriptionDirection;
   version: number;
   created_at: string;
   updated_at: string;
@@ -218,12 +221,26 @@ export interface SubscriptionDetectionSummary {
   skipped: number;
 }
 
+export interface SubscriptionCreateInput {
+  merchant: string;
+  amount_minor: number;
+  currency: string;
+  cadence: SubscriptionCadence;
+  next_renewal: string;
+  status?: SubscriptionStatus;
+  confidence?: number;
+  direction?: SubscriptionDirection;
+}
+
 export interface SubscriptionPatch {
   status?: SubscriptionStatus;
   amount_minor?: number;
   merchant?: string;
+  currency?: string;
   cadence?: SubscriptionCadence;
   next_renewal?: string;
+  direction?: SubscriptionDirection;
+  confidence?: number;
 }
 
 // --- budgets ---------------------------------------------------------------
@@ -588,7 +605,12 @@ export interface AIAskInput {
 }
 
 export interface AIProposedAction {
-  kind: "create_transaction" | "create_planned_event";
+  kind:
+    | "create_transaction"
+    | "create_planned_event"
+    | "create_subscription"
+    | "create_goal"
+    | "create_budget";
   direction: "income" | "expense";
   amount_minor: number;
   amount_formatted: string;
@@ -602,6 +624,7 @@ export interface AIProposedAction {
   category_name: string | null;
   name: string | null;
   recurrence: string | null;
+  period?: string | null;
   notes: string | null;
   duplicate_transactions?: Transaction[];
 }

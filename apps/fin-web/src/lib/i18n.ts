@@ -424,6 +424,33 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     regex: /^New version (v?[0-9][0-9.]*) available\.$/i,
     replace: (m) => `Nueva versión ${m[1]} disponible.`,
   },
+  {
+    regex: /^Version (.+) installed\. Restart Fin to use it\.$/i,
+    replace: (m) => `Versión ${m[1]} instalada. Reiniciá Fin para usarla.`,
+  },
+  {
+    regex: /^Saved recurring (income|expense) "(.+)"\.$/i,
+    replace: (m) =>
+      `Se guardó el ${m[1].toLowerCase() === "income" ? "ingreso" : "gasto"} recurrente "${m[2]}".`,
+  },
+  {
+    regex: /^Saved recurring (income|expense) "(.+)" \((.+)\)\.$/i,
+    replace: (m) =>
+      `Se guardó el ${m[1].toLowerCase() === "income" ? "ingreso" : "gasto"} recurrente "${m[2]}" (${m[3]}).`,
+  },
+  {
+    regex: /^Created goal "(.+)" \((.+)\)\.$/i,
+    replace: (m) => `Se creó la meta "${m[1]}" (${m[2]}).`,
+  },
+  {
+    regex: /^Created budget \((.+)\)\.$/i,
+    replace: (m) => `Se creó el presupuesto (${m[1]}).`,
+  },
+  {
+    regex: /^Delete the subscription "(.+)"\? Detected data can be re-created by running detection again\.$/i,
+    replace: (m) =>
+      `¿Eliminar la suscripción "${m[1]}"? Los datos detectados se pueden volver a crear ejecutando la detección de nuevo.`,
+  },
 ];
 
 const ES_MONTHS: Record<string, string> = {

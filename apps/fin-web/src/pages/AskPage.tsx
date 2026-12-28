@@ -37,7 +37,9 @@ import type {
   AIAskResponse,
   AIProposedAction,
   AIProvider,
+  BudgetPeriod,
   PlannedEvent,
+  SubscriptionCadence,
   Transaction,
 } from "../lib/types";
 
@@ -220,15 +222,25 @@ function DraftCard({
 }) {
   const { action } = draft;
   const active = draft.status === "pending" || draft.status === "confirming";
-  const title =
-    action.kind === "create_planned_event"
-      ? `${action.direction === "income" ? "Recurring income" : "Recurring expense"} draft`
-      : `${action.direction === "income" ? "Income" : "Expense"} draft`;
+  const recurring =
+    action.kind === "create_planned_event" || action.kind === "create_subscription";
+  const title = recurring
+    ? `${action.direction === "income" ? "Recurring income" : "Recurring expense"} draft`
+    : action.kind === "create_goal"
+      ? "Goal draft"
+      : action.kind === "create_budget"
+        ? "Budget draft"
+        : `${action.direction === "income" ? "Income" : "Expense"} draft`;
   const duplicates = action.duplicate_transactions ?? [];
   const headline =
-    action.kind === "create_planned_event"
-      ? action.name ?? action.counterparty ?? "Planned event"
-      : action.counterparty ?? action.description ?? "Transaction";
+    recurring
+      ? action.name ?? action.counterparty ?? "Recurring item"
+      : action.kind === "create_goal"
+        ? action.name ?? "Savings goal"
+        : action.kind === "create_budget"
+          ? action.category_name ?? "All expense categories"
+          : action.counterparty ?? action.description ?? "Transaction";
+  const showsDirection = !action.kind.includes("goal") && !action.kind.includes("budget");
 
   return (
     <div className="border-2 border-[#111] bg-white p-3" data-testid="ask-draft">
@@ -237,9 +249,11 @@ function DraftCard({
           {title}
         </p>
         <div className="flex items-center gap-2">
-          <Badge tone={action.direction === "income" ? "success" : "neutral"}>
-            {action.direction === "income" ? "Income" : "Expense"}
-          </Badge>
+          {showsDirection ? (
+            <Badge tone={action.direction === "income" ? "success" : "neutral"}>
+              {action.direction === "income" ? "Income" : "Expense"}
+            </Badge>
+          ) : null}
           <span className="font-semibold tabular-nums">
             {formatMinor(action.amount_minor, action.currency)}
           </span>
@@ -247,22 +261,44 @@ function DraftCard({
       </div>
       <p className="mt-1 text-sm font-semibold text-[#111]">{headline}</p>
       <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-slate-600 sm:grid-cols-2">
-        <div className="flex gap-1">
-          <dt className="font-medium">Account:</dt>
-          <dd>{action.account_name ?? "No account"}</dd>
-        </div>
-        <div className="flex gap-1">
-          <dt className="font-medium">Date:</dt>
-          <dd>{action.date ?? "—"}</dd>
-        </div>
-        <div className="flex gap-1">
-          <dt className="font-medium">Category:</dt>
-          <dd>{action.category_name ?? "Uncategorized"}</dd>
-        </div>
+        {action.kind !== "create_budget" && action.kind !== "create_subscription" ? (
+          <div className="flex gap-1">
+            <dt className="font-medium">Account:</dt>
+            <dd>
+              {action.account_name ?? (action.kind === "create_goal" ? "No linked account" : "No account")}
+            </dd>
+          </div>
+        ) : null}
+        {action.date ? (
+          <div className="flex gap-1">
+            <dt className="font-medium">{action.kind === "create_subscription" ? "Next renewal:" : "Date:"}</dt>
+            <dd>{action.date}</dd>
+          </div>
+        ) : null}
+        {action.kind === "create_transaction" ||
+        action.kind === "create_planned_event" ||
+        action.kind === "create_budget" ? (
+          <div className="flex gap-1">
+            <dt className="font-medium">Category:</dt>
+            <dd>{action.category_name ?? "Uncategorized"}</dd>
+          </div>
+        ) : null}
         {action.kind === "create_planned_event" ? (
           <div className="flex gap-1">
             <dt className="font-medium">Recurrence:</dt>
             <dd>{action.recurrence ?? "none"}</dd>
+          </div>
+        ) : null}
+        {action.kind === "create_subscription" ? (
+          <div className="flex gap-1">
+            <dt className="font-medium">Cadence:</dt>
+            <dd>{action.recurrence ?? "monthly"}</dd>
+          </div>
+        ) : null}
+        {action.kind === "create_budget" ? (
+          <div className="flex gap-1">
+            <dt className="font-medium">Period:</dt>
+            <dd>{action.period ?? "month"}</dd>
           </div>
         ) : null}
         {action.description ? (
@@ -704,7 +740,53 @@ export function AskPage() {
     }));
     try {
       let confirmedLabel: string;
-      if (action.kind === "create_transaction") {
+      if (action.kind === "create_subscription") {
+        if (!action.date) {
+          throw new Error("The draft is missing a next renewal date.");
+        }
+        const created = await api.createSubscription({
+          merchant: action.name ?? action.counterparty ?? "Recurring item",
+          amount_minor: Math.abs(action.amount_minor),
+          currency: action.currency,
+          cadence: (action.recurrence ?? "monthly") as SubscriptionCadence,
+          next_renewal: action.date,
+          status: "confirmed",
+          confidence: 100,
+          direction: action.direction,
+        });
+        confirmedLabel = `Saved recurring ${created.direction === "income" ? "income" : "expense"} "${created.merchant}" (${formatMinor(
+          created.amount_minor,
+          created.currency,
+        )}).`;
+      } else if (action.kind === "create_goal") {
+        if (!action.date) {
+          throw new Error("The draft is missing a target date.");
+        }
+        const created = await api.createGoal({
+          name: action.name ?? "Savings goal",
+          target_minor: Math.abs(action.amount_minor),
+          currency: action.currency,
+          target_date: action.date,
+          account_id: action.account_id ?? null,
+          priority: 100,
+        });
+        confirmedLabel = `Created goal "${created.name}" (${formatMinor(
+          created.target_minor,
+          created.currency,
+        )}).`;
+      } else if (action.kind === "create_budget") {
+        const created = await api.createBudget({
+          category_id: action.category_id ?? null,
+          period: (action.period ?? "month") as BudgetPeriod,
+          amount_minor: Math.abs(action.amount_minor),
+          currency: action.currency,
+          rollover: false,
+        });
+        confirmedLabel = `Created budget (${formatMinor(
+          created.amount_minor,
+          created.currency,
+        )}).`;
+      } else if (action.kind === "create_transaction") {
         if (!action.account_id || !action.date) {
           throw new Error("The draft is missing an account or date.");
         }

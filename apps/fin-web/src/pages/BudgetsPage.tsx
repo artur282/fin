@@ -62,14 +62,13 @@ function barTone(alert: BudgetAlert): "teal" | "amber" | "red" {
 }
 
 export function BudgetsPage() {
-  const { user, mode } = useAuth();
-  const localMode = mode === "local";
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const currency = user?.base_currency ?? DEFAULT_CURRENCY;
 
   const [month, setMonth] = useState(currentMonthIso());
   const statusQuery = useBudgetStatus(month);
-  const suggestionsQuery = useBudgetSuggestions(3, !localMode);
+  const suggestionsQuery = useBudgetSuggestions(3);
   const categoriesQuery = useExpenseCategories();
   const suggestions = suggestionsQuery.data ?? [];
   const statuses = statusQuery.data ?? [];
@@ -197,11 +196,7 @@ export function BudgetsPage() {
           title="Suggested budgets"
           description="Based on your average monthly spending in this currency over the last three months."
         >
-          {localMode ? (
-            <p className="text-sm text-slate-600">
-              Budget suggestions are not available in a device-only profile yet.
-            </p>
-          ) : suggestionsQuery.isPending ? (
+          {suggestionsQuery.isPending ? (
             <Spinner label="Loading suggestions" />
           ) : suggestions.length === 0 ? (
             <p className="text-sm text-slate-600">No spending history to suggest budgets yet.</p>

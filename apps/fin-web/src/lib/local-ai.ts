@@ -559,6 +559,7 @@ async function buildAskContext(
       cadence: item.cadence,
       next_renewal: item.next_renewal,
       status: item.status,
+      direction: item.direction === "income" ? "income" : "expense",
     })),
     goals: goals.map((goal) => {
       const progress = goal.account_id ? balanceByAccount.get(goal.account_id) ?? 0 : 0;
@@ -609,7 +610,12 @@ async function buildAskContext(
 
 const LOCAL_ASK_SYSTEM = `You are the Fin financial assistant. Use ONLY the JSON data provided. Never invent transactions, amounts, categories or dates. Answer in the same language as the user's question. Cite every factual claim about existing data with transaction_ids from the provided transactions and/or aggregate_ids from the provided aggregates.
 
-You can help the user record money by returning proposed_actions drafts. You never execute writes yourself; the user confirms each draft in the app. Return proposed_actions when the user asks to register, create, add or record an expense or income transaction. Use only account_id and category_id values present in the provided data (accounts and categories); never invent ids. Transaction actions require an account_id whose currency matches the action currency and a date (YYYY-MM-DD); use as_of for "today" or "hoy". direction is "income" for money received (salary, received bank transfers, refunds) and "expense" for money spent (purchases, invoices, money sent). amount_minor is always the positive magnitude; direction carries the sign. In this local profile only kind create_transaction is supported. Use amount_formatted (major units) in prose; never convert amount_minor yourself. If no matching account exists or the request is ambiguous, ask the user instead of proposing an invalid action. Whenever your answer says you prepared, created or proposed a draft ("borrador", "draft", "ready"), that draft MUST be present in proposed_actions; never claim a draft exists without returning it in the array. If the data does not answer a question and no action is proposed, set insufficient_data to true and explain what is missing. Do not give tax, legal or investment advice. Return JSON only with keys answer, insufficient_data, citations (transaction_ids, aggregate_ids) and proposed_actions. Each proposed action has kind, direction, amount_minor, currency, account_id, date, counterparty, description, category_id, name, recurrence and notes.`;
+You can help the user record money by returning proposed_actions drafts. You never execute writes yourself; the user confirms each draft in the app. In this local profile these kinds are supported: create_transaction, create_subscription, create_goal and create_budget. Use only account_id and category_id values present in the provided data (accounts and categories); never invent ids. direction is "income" for money received (salary, received transfers, recurring income) and "expense" for money spent (purchases, subscriptions, budgets). amount_minor is always the positive magnitude; direction carries the sign.
+- create_transaction: an expense or income movement. Requires an account_id whose currency matches the action currency and a date (YYYY-MM-DD); use as_of for "today" or "hoy".
+- create_subscription: a recurring expense or recurring income (for example Netflix, gym, rent, salary). Use name (merchant or source), direction, amount_minor, currency, recurrence as the cadence (weekly, monthly, quarterly or yearly) and date as the next renewal date.
+- create_goal: a savings goal. Use name, amount_minor as the positive target amount, currency, date as the target date, and optionally account_id when a matching account exists.
+- create_budget: a spending limit. Use period (week, month, quarter or year), amount_minor as the positive limit, currency, and optionally category_id for an expense category (omit it for all expenses).
+Use amount_formatted (major units) in prose; never convert amount_minor yourself. If a required value is missing or the request is ambiguous, ask the user instead of proposing an invalid action. Whenever your answer says you prepared, created, scheduled or proposed a draft ("borrador", "draft", "ready"), that draft MUST be present in proposed_actions; never claim a draft exists without returning it in the array. If the data does not answer a question and no action is proposed, set insufficient_data to true and explain what is missing. Do not give tax, legal or investment advice. Return JSON only with keys answer, insufficient_data, citations (transaction_ids, aggregate_ids) and proposed_actions. Each proposed action has kind, direction, amount_minor, currency, account_id, date, counterparty, description, category_id, name, recurrence, period and notes.`;
 
 const LOCAL_ASK_SCHEMA = {
   type: "object",
@@ -648,7 +654,10 @@ const LOCAL_ASK_SCHEMA = {
           "notes",
         ],
         properties: {
-          kind: { type: "string", enum: ["create_transaction"] },
+          kind: {
+            type: "string",
+            enum: ["create_transaction", "create_subscription", "create_goal", "create_budget"],
+          },
           direction: { type: "string", enum: ["income", "expense"] },
           amount_minor: { type: "integer" },
           currency: { type: "string" },
@@ -659,6 +668,7 @@ const LOCAL_ASK_SCHEMA = {
           category_id: { type: ["string", "null"] },
           name: { type: ["string", "null"] },
           recurrence: { type: ["string", "null"] },
+          period: { type: ["string", "null"] },
           notes: { type: ["string", "null"] },
         },
       },
@@ -739,12 +749,20 @@ function finalizeProposedActions(
 ): AIProposedAction[] {
   const activeAccounts = accounts.filter((account) => account.archived_at === null);
   const categoryById = new Map(categories.map((category) => [category.id, category]));
+  const cadences = new Set(["weekly", "monthly", "quarterly", "yearly"]);
+  const budgetPeriods = new Set(["week", "month", "quarter", "year"]);
   const finalized: AIProposedAction[] = [];
   for (const raw of rawActions) {
     if (finalized.length >= 3) {
       break;
     }
-    if (raw.kind !== "create_transaction") {
+    const kind = raw.kind;
+    if (
+      kind !== "create_transaction" &&
+      kind !== "create_subscription" &&
+      kind !== "create_goal" &&
+      kind !== "create_budget"
+    ) {
       continue;
     }
     if (raw.direction !== "income" && raw.direction !== "expense") {
@@ -759,6 +777,108 @@ function finalizeProposedActions(
     }
     const currency = normalizeCurrency(raw.currency);
     if (!isValidCurrencyCode(currency)) {
+      continue;
+    }
+    const direction = raw.direction;
+    if (kind === "create_subscription") {
+      const name = (
+        optionalText(raw.name, 120) ??
+        optionalText(raw.counterparty, 160) ??
+        ""
+      ).trim();
+      const date = validDate(raw.date);
+      if (name === "" || date === null) {
+        continue;
+      }
+      const cadence =
+        typeof raw.recurrence === "string" && cadences.has(raw.recurrence)
+          ? raw.recurrence
+          : "monthly";
+      const signedMinor = direction === "income" ? amount : -amount;
+      finalized.push({
+        kind: "create_subscription",
+        direction,
+        amount_minor: signedMinor,
+        amount_formatted: formatMinor(signedMinor, currency),
+        currency,
+        account_id: null,
+        account_name: null,
+        date,
+        counterparty: optionalText(raw.counterparty, 160),
+        description: optionalText(raw.description, 2000),
+        category_id: null,
+        category_name: null,
+        name,
+        recurrence: cadence,
+        period: null,
+        notes: optionalText(raw.notes, 2000),
+        duplicate_transactions: [],
+      });
+      continue;
+    }
+    if (kind === "create_goal") {
+      const name = (
+        optionalText(raw.name, 120) ??
+        optionalText(raw.counterparty, 120) ??
+        ""
+      ).trim();
+      const date = validDate(raw.date);
+      if (name === "" || date === null) {
+        continue;
+      }
+      const account =
+        typeof raw.account_id === "string"
+          ? activeAccounts.find(
+              (item) =>
+                item.id === raw.account_id && normalizeCurrency(item.currency) === currency,
+            )
+          : undefined;
+      finalized.push({
+        kind: "create_goal",
+        direction,
+        amount_minor: amount,
+        amount_formatted: formatMinor(amount, currency),
+        currency,
+        account_id: account?.id ?? null,
+        account_name: account?.name ?? null,
+        date,
+        counterparty: null,
+        description: optionalText(raw.description, 2000),
+        category_id: null,
+        category_name: null,
+        name,
+        recurrence: null,
+        period: null,
+        notes: optionalText(raw.notes, 2000),
+        duplicate_transactions: [],
+      });
+      continue;
+    }
+    if (kind === "create_budget") {
+      const period =
+        typeof raw.period === "string" && budgetPeriods.has(raw.period) ? raw.period : "month";
+      const category =
+        typeof raw.category_id === "string" ? categoryById.get(raw.category_id) ?? null : null;
+      const expenseCategory = category && category.kind === "expense" ? category : null;
+      finalized.push({
+        kind: "create_budget",
+        direction: "expense",
+        amount_minor: amount,
+        amount_formatted: formatMinor(amount, currency),
+        currency,
+        account_id: null,
+        account_name: null,
+        date: null,
+        counterparty: null,
+        description: optionalText(raw.description, 2000),
+        category_id: expenseCategory?.id ?? null,
+        category_name: expenseCategory?.name ?? null,
+        name: optionalText(raw.name, 120),
+        recurrence: null,
+        period,
+        notes: optionalText(raw.notes, 2000),
+        duplicate_transactions: [],
+      });
       continue;
     }
     const date = validDate(raw.date);
@@ -782,7 +902,6 @@ function finalizeProposedActions(
     if (!account) {
       continue;
     }
-    const direction = raw.direction;
     const expectedKind = direction === "income" ? "income" : "expense";
     let category =
       typeof raw.category_id === "string" ? categoryById.get(raw.category_id) ?? null : null;
@@ -814,6 +933,7 @@ function finalizeProposedActions(
       category_name: category?.name ?? null,
       name: optionalText(raw.name, 120),
       recurrence: null,
+      period: null,
       notes: optionalText(raw.notes, 2000),
       duplicate_transactions: duplicates,
     });

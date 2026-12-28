@@ -313,6 +313,8 @@ async function readLocalAggregate(
       return readLocalReport(params);
     case "/v1/budgets/status":
       return readLocalBudgetStatus(params);
+    case "/v1/budgets/suggestions":
+      return readLocalBudgetSuggestions(params);
     default:
       return NOT_LOCAL;
   }
@@ -347,6 +349,79 @@ async function readLocalBudgetStatus(params: URLSearchParams): Promise<unknown> 
   }
   const ledger = await localLedger();
   return localBudgetStatus(ledger, month, period);
+}
+
+async function readLocalBudgetSuggestions(params: URLSearchParams): Promise<unknown> {
+  assertParams(params, ["months"]);
+  const months = readIntegerParam("months", params.get("months"), 1, 12) ?? 3;
+  const profile = await requireLocalProfile();
+  const ledger = await localLedger();
+  const currency = normalizeLocalCurrency(profile.baseCurrency);
+  const today = todayIso();
+  const currentMonth = today.slice(0, 7);
+  const start = addMonths(currentMonth, -(months - 1));
+  const end = addMonths(currentMonth, 1);
+  const categories = new Map(ledger.categories.map((row) => [row.id, row.name]));
+  const existing = new Map<string, string>();
+  for (const budget of ledger.budgets) {
+    if (budget.category_id) {
+      existing.set(`${budget.category_id}|${budget.currency}|${budget.period}`, budget.id);
+    }
+  }
+  const totals = new Map<string, { total: number; months: Set<string> }>();
+  for (const transaction of ledger.transactions) {
+    if (transaction.amount_minor >= 0 || transaction.transfer_id) {
+      continue;
+    }
+    if (normalizeLocalCurrency(transaction.currency) !== currency) {
+      continue;
+    }
+    if (!transaction.category_id || !categories.has(transaction.category_id)) {
+      continue;
+    }
+    const date = transaction.date;
+    if (date < start || date >= end) {
+      continue;
+    }
+    const entry = totals.get(transaction.category_id) ?? { total: 0, months: new Set<string>() };
+    entry.total += -transaction.amount_minor;
+    entry.months.add(date.slice(0, 7));
+    totals.set(transaction.category_id, entry);
+  }
+  const suggestions = [];
+  for (const [categoryId, entry] of totals) {
+    if (entry.total <= 0) {
+      continue;
+    }
+    const average = Math.floor((entry.total + Math.floor(months / 2)) / months);
+    const suggested = Math.max(1, Math.floor((average + 99) / 100) * 100);
+    suggestions.push({
+      category_id: categoryId,
+      category_name: categories.get(categoryId) ?? "",
+      currency,
+      months_considered: months,
+      months_with_spending: entry.months.size,
+      average_minor: average,
+      suggested_amount_minor: suggested,
+      existing_budget_id: existing.get(`${categoryId}|${currency}|month`) ?? null,
+    });
+  }
+  suggestions.sort((left, right) => {
+    if (left.average_minor !== right.average_minor) {
+      return right.average_minor - left.average_minor;
+    }
+    return compareText(left.category_name, right.category_name);
+  });
+  return suggestions;
+}
+
+/** Adds or subtracts calendar months from a YYYY-MM month key. */
+function addMonths(month: string, delta: number): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const total = (year ?? 0) * 12 + ((monthNumber ?? 1) - 1) + delta;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = total - nextYear * 12 + 1;
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
 }
 
 async function localLedger(): Promise<LocalLedgerRows> {
@@ -628,6 +703,7 @@ const CREATE_FIELDS: Record<string, readonly string[]> = {
     "next_renewal",
     "status",
     "confidence",
+    "direction",
   ],
   budget: ["category_id", "period", "amount_minor", "currency", "rollover"],
   goal: ["name", "target_minor", "currency", "target_date", "account_id", "priority"],
@@ -815,6 +891,7 @@ const SUBSCRIPTION_KEYS = [
   "next_renewal",
   "status",
   "confidence",
+  "direction",
   "version",
   "created_at",
   "updated_at",

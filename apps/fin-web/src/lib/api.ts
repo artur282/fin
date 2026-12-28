@@ -74,6 +74,7 @@ import type {
   ResetPasswordInput,
   Runway,
   Subscription,
+  SubscriptionCreateInput,
   SubscriptionDetectionSummary,
   SubscriptionFilters,
   SubscriptionPatch,
@@ -547,6 +548,10 @@ export const api = {
     return request<SubscriptionDetectionSummary>("/v1/subscriptions/detect", {
       method: "POST",
     });
+  },
+
+  createSubscription(input: SubscriptionCreateInput): Promise<Subscription> {
+    return request<Subscription>("/v1/subscriptions", { method: "POST", body: input });
   },
 
   updateSubscription(id: string, patch: SubscriptionPatch): Promise<Subscription> {

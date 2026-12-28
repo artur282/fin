@@ -121,6 +121,21 @@ describe("translateText", () => {
     expect(translateText("New version v0.8.2 available.", "es")).toBe(
       "Nueva versión v0.8.2 disponible.",
     );
+    expect(
+      translateText("Version 0.9.0 installed. Restart Fin to use it.", "es"),
+    ).toBe("Versión 0.9.0 instalada. Reiniciá Fin para usarla.");
+    expect(translateText('Saved recurring income "Sueldo" ($500.00).', "es")).toBe(
+      'Se guardó el ingreso recurrente "Sueldo" ($500.00).',
+    );
+    expect(translateText('Saved recurring expense "Netflix".', "es")).toBe(
+      'Se guardó el gasto recurrente "Netflix".',
+    );
+    expect(translateText('Created goal "Meta 2400" ($2,400.00).', "es")).toBe(
+      'Se creó la meta "Meta 2400" ($2,400.00).',
+    );
+    expect(translateText("Created budget ($60.00).", "es")).toBe(
+      "Se creó el presupuesto ($60.00).",
+    );
   });
 });
 

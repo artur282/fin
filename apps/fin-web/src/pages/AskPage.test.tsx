@@ -11,6 +11,9 @@ const mocks = vi.hoisted(() => ({
   askAI: vi.fn(),
   createTransaction: vi.fn(),
   createPlannedEvent: vi.fn(),
+  createSubscription: vi.fn(),
+  createGoal: vi.fn(),
+  createBudget: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
@@ -20,6 +23,9 @@ vi.mock("../lib/api", () => ({
     askAI: mocks.askAI,
     createTransaction: mocks.createTransaction,
     createPlannedEvent: mocks.createPlannedEvent,
+    createSubscription: mocks.createSubscription,
+    createGoal: mocks.createGoal,
+    createBudget: mocks.createBudget,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -181,6 +187,9 @@ describe("AskPage", () => {
     resetAskConversation();
     mocks.createTransaction.mockReset();
     mocks.createPlannedEvent.mockReset();
+    mocks.createSubscription.mockReset();
+    mocks.createGoal.mockReset();
+    mocks.createBudget.mockReset();
   });
 
   afterEach(() => {
@@ -478,5 +487,135 @@ describe("AskPage", () => {
     expect(await screen.findByText("receipt.png")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Remove receipt.png" }));
     expect(screen.queryByText("receipt.png")).toBeNull();
+  });
+
+  it("confirms recurring income, goal and budget drafts through their endpoints", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    const subscriptionDraft: AIProposedAction = {
+      ...draftAction,
+      kind: "create_subscription",
+      direction: "income",
+      amount_minor: 50000,
+      amount_formatted: "500.00 USD",
+      counterparty: null,
+      description: null,
+      category_id: null,
+      category_name: null,
+      name: "Sueldo",
+      date: "2027-01-01",
+      recurrence: "monthly",
+      period: null,
+      duplicate_transactions: [],
+    };
+    const goalDraft: AIProposedAction = {
+      ...subscriptionDraft,
+      kind: "create_goal",
+      direction: "expense",
+      amount_minor: 240000,
+      amount_formatted: "2400.00 USD",
+      name: "Meta 2400",
+      date: "2027-01-31",
+      recurrence: null,
+      account_id: "acc-1",
+      account_name: "Wallet",
+    };
+    const budgetDraft: AIProposedAction = {
+      ...subscriptionDraft,
+      kind: "create_budget",
+      direction: "expense",
+      amount_minor: 6000,
+      amount_formatted: "60.00 USD",
+      name: null,
+      date: null,
+      recurrence: null,
+      period: "month",
+      category_id: "cat-1",
+      category_name: "Comida",
+    };
+    mocks.askAI.mockResolvedValue({
+      ...answer,
+      proposed_actions: [subscriptionDraft, goalDraft, budgetDraft],
+    });
+    mocks.createSubscription.mockResolvedValue({
+      id: "sub-1",
+      merchant: "Sueldo",
+      amount_minor: 50000,
+      currency: "USD",
+      cadence: "monthly",
+      next_renewal: "2027-01-01",
+      status: "confirmed",
+      confidence: 100,
+      direction: "income",
+      version: 1,
+      created_at: "2026-12-28T00:00:00Z",
+      updated_at: "2026-12-28T00:00:00Z",
+    });
+    mocks.createGoal.mockResolvedValue({
+      id: "goal-1",
+      name: "Meta 2400",
+      target_minor: 240000,
+      currency: "USD",
+      target_date: "2027-01-31",
+      account_id: "acc-1",
+      progress_minor: 0,
+      version: 1,
+      created_at: "2026-12-28T00:00:00Z",
+      updated_at: "2026-12-28T00:00:00Z",
+    });
+    mocks.createBudget.mockResolvedValue({
+      id: "budget-1",
+      category_id: "cat-1",
+      period: "month",
+      amount_minor: 6000,
+      currency: "USD",
+      rollover: false,
+      version: 1,
+      created_at: "2026-12-28T00:00:00Z",
+      updated_at: "2026-12-28T00:00:00Z",
+    });
+    renderPage();
+
+    await sendMessage("Anotá mi sueldo, la meta y un presupuesto");
+    expect(await screen.findByText("Recurring income draft")).toBeTruthy();
+    expect(screen.getByText("Goal draft")).toBeTruthy();
+    expect(screen.getByText("Budget draft")).toBeTruthy();
+
+    const confirmButtons = screen.getAllByRole("button", { name: "Confirm" });
+    fireEvent.click(confirmButtons[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.createSubscription).toHaveBeenCalledWith({
+        merchant: "Sueldo",
+        amount_minor: 50000,
+        currency: "USD",
+        cadence: "monthly",
+        next_renewal: "2027-01-01",
+        status: "confirmed",
+        confidence: 100,
+        direction: "income",
+      }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.createGoal).toHaveBeenCalledWith({
+        name: "Meta 2400",
+        target_minor: 240000,
+        currency: "USD",
+        target_date: "2027-01-31",
+        account_id: "acc-1",
+        priority: 100,
+      }),
+    );
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.createBudget).toHaveBeenCalledWith({
+        category_id: "cat-1",
+        period: "month",
+        amount_minor: 6000,
+        currency: "USD",
+        rollover: false,
+      }),
+    );
   });
 });

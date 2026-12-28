@@ -95,6 +95,7 @@ function subscriptionRow(overrides: Row = {}): Row {
     next_renewal: "2026-12-20",
     status: "confirmed",
     confidence: 90,
+    direction: "expense",
     version: 1,
     created_at: MIRROR_STAMP,
     updated_at: MIRROR_STAMP,
@@ -573,6 +574,7 @@ describe("offline request layer", () => {
       next_renewal: "2026-12-21",
       status: "confirmed",
       confidence: 90,
+      direction: "expense",
       version: 1,
       created_at: MIRROR_STAMP,
       updated_at: MIRROR_STAMP,
@@ -1783,5 +1785,131 @@ describe("offline writer parity with the current API schema", () => {
     await expect(
       api.createAccount({ name: "X", type: "checking", currency: "USDC" }),
     ).rejects.toThrow("CHECK constraint failed: length(currency) = 3");
+  });
+});
+
+describe("offline recurring items and budget suggestions", () => {
+  afterEach(() => {
+    restoreConnection();
+    resetLocalMode();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it("creates and updates a recurring income subscription with direction", async () => {
+    setOnline(false);
+    const invoke = installBridge({ rows: {} });
+
+    await offlineRequest("/v1/subscriptions", {
+      method: "POST",
+      body: {
+        merchant: "Sueldo",
+        amount_minor: 50_000,
+        currency: "USDC",
+        cadence: "monthly",
+        next_renewal: "2027-01-01",
+        status: "confirmed",
+        confidence: 100,
+        direction: "income",
+      },
+    });
+    expect(callOf(invoke, "local_create")?.[1]).toEqual({
+      entity: "subscription",
+      payload: {
+        merchant: "Sueldo",
+        amount_minor: 50_000,
+        currency: "USDC",
+        cadence: "monthly",
+        next_renewal: "2027-01-01",
+        status: "confirmed",
+        confidence: 100,
+        direction: "income",
+      },
+    });
+
+    const list = await api.subscriptions();
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      merchant: "Sueldo",
+      direction: "income",
+      currency: "USDC",
+      amount_minor: 50_000,
+    });
+
+    await api.updateSubscription(list[0].id, { direction: "expense", amount_minor: 42_000 });
+    expect(callOf(invoke, "local_update")?.[1]).toEqual({
+      entity: "subscription",
+      entityId: WRITTEN_ID,
+      payload: { direction: "expense", amount_minor: 42_000 },
+    });
+  });
+
+  it("computes local budget suggestions from the last months", async () => {
+    setOnline(false);
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-15T12:00:00.000Z"));
+    installBridge({
+      profile: { mode: "local", base_currency: "USD" },
+      rows: {
+        category: [
+          categoryRow(CATEGORY_FOOD, "Food", "expense"),
+          categoryRow(CATEGORY_RENT, "Rent", "expense"),
+        ],
+        transaction: [
+          transactionRow({ id: "tx-1", date: "2026-12-05", amount_minor: -6_000, currency: "USD" }),
+          transactionRow({ id: "tx-2", date: "2026-11-05", amount_minor: -3_000, currency: "USD" }),
+          transactionRow({ id: "tx-3", date: "2026-10-05", amount_minor: -3_000, currency: "USD" }),
+          transactionRow({
+            id: "tx-4",
+            date: "2026-12-08",
+            amount_minor: -2_500,
+            currency: "USD",
+            category_id: CATEGORY_RENT,
+          }),
+          transactionRow({
+            id: "tx-5",
+            date: "2026-12-09",
+            amount_minor: -9_999,
+            currency: "USD",
+            transfer_id: "transfer-1",
+          }),
+          transactionRow({ id: "tx-6", date: "2026-12-09", amount_minor: 50_000, currency: "USD" }),
+          transactionRow({ id: "tx-7", date: "2026-12-09", amount_minor: -7_777, currency: "EUR" }),
+        ],
+        budget: [
+          budgetRow({
+            id: BUDGET_MONTH,
+            category_id: CATEGORY_RENT,
+            currency: "USD",
+            period: "month",
+          }),
+        ],
+      },
+    });
+    resetLocalMode();
+
+    const suggestions = await api.budgetSuggestions(3);
+    expect(suggestions).toEqual([
+      {
+        category_id: CATEGORY_FOOD,
+        category_name: "Food",
+        currency: "USD",
+        months_considered: 3,
+        months_with_spending: 3,
+        average_minor: 4_000,
+        suggested_amount_minor: 4_000,
+        existing_budget_id: null,
+      },
+      {
+        category_id: CATEGORY_RENT,
+        category_name: "Rent",
+        currency: "USD",
+        months_considered: 3,
+        months_with_spending: 1,
+        average_minor: 833,
+        suggested_amount_minor: 900,
+        existing_budget_id: BUDGET_MONTH,
+      },
+    ]);
   });
 });

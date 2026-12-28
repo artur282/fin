@@ -622,4 +622,111 @@ describe("local Ask", () => {
     );
     expect(mocks.chat).not.toHaveBeenCalled();
   });
+
+  it("builds drafts for recurring items, goals and budgets", async () => {
+    await createProvider();
+    mocks.chat.mockResolvedValue({
+      provider: "openai",
+      model: "gpt-4.1-mini",
+      text: JSON.stringify({
+        answer: "Preparé los borradores.",
+        insufficient_data: false,
+        citations: { transaction_ids: [], aggregate_ids: [] },
+        proposed_actions: [
+          {
+            kind: "create_subscription",
+            direction: "income",
+            amount_minor: 50000,
+            currency: "EUR",
+            account_id: null,
+            date: "2027-01-01",
+            counterparty: null,
+            description: null,
+            category_id: null,
+            name: "Sueldo",
+            recurrence: "monthly",
+            period: null,
+            notes: null,
+          },
+          {
+            kind: "create_goal",
+            direction: "expense",
+            amount_minor: 120000,
+            currency: "EUR",
+            account_id: "account-1",
+            date: "2027-06-01",
+            counterparty: null,
+            description: null,
+            category_id: null,
+            name: "Viaje",
+            recurrence: null,
+            period: null,
+            notes: null,
+          },
+          {
+            kind: "create_budget",
+            direction: "expense",
+            amount_minor: 60000,
+            currency: "EUR",
+            account_id: null,
+            date: null,
+            counterparty: null,
+            description: null,
+            category_id: "cat-1",
+            name: null,
+            recurrence: null,
+            period: "month",
+            notes: null,
+          },
+          {
+            kind: "create_subscription",
+            direction: "expense",
+            amount_minor: 900,
+            currency: "EUR",
+            account_id: null,
+            date: null,
+            counterparty: null,
+            description: null,
+            category_id: null,
+            name: "Netflix",
+            recurrence: "monthly",
+            period: null,
+            notes: null,
+          },
+        ],
+      }),
+      usage: { input_tokens: 80, output_tokens: 20, total_tokens: 100 },
+      finish_reason: "stop",
+    });
+
+    const response = (await call("/v1/ai/ask", "POST", {
+      question: "Anotá mi sueldo, una meta y un presupuesto",
+    })) as AIAskResponse;
+
+    expect(response.proposed_actions).toHaveLength(3);
+    expect(response.proposed_actions?.[0]).toMatchObject({
+      kind: "create_subscription",
+      direction: "income",
+      amount_minor: 50000,
+      currency: "EUR",
+      name: "Sueldo",
+      recurrence: "monthly",
+      date: "2027-01-01",
+    });
+    expect(response.proposed_actions?.[1]).toMatchObject({
+      kind: "create_goal",
+      amount_minor: 120000,
+      name: "Viaje",
+      account_id: "account-1",
+      account_name: "Checking",
+      date: "2027-06-01",
+    });
+    expect(response.proposed_actions?.[2]).toMatchObject({
+      kind: "create_budget",
+      amount_minor: 60000,
+      category_id: "cat-1",
+      category_name: "Food",
+      period: "month",
+    });
+  });
 });
