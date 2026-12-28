@@ -1,6 +1,14 @@
-import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type FormEvent,
+  type KeyboardEvent,
+  type RefObject,
+} from "react";
 import { Link } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
   Badge,
@@ -8,9 +16,7 @@ import {
   Card,
   EmptyState,
   ErrorBanner,
-  PageHeader,
   Spinner,
-  TextAreaField,
 } from "../components/ui";
 import { api, describeError, type ErrorInfo } from "../lib/api";
 import { formatTokenUsage, providerLabel } from "../lib/ai";
@@ -22,6 +28,7 @@ import {
   type SelectedAskAttachment,
 } from "../lib/askAttachments";
 import { formatDate } from "../lib/format";
+import { t } from "../lib/i18n";
 import { formatMinor } from "../lib/money";
 import { useAIStatus } from "../lib/queries";
 import type {
@@ -29,12 +36,29 @@ import type {
   AIAskInput,
   AIAskResponse,
   AIProposedAction,
+  AIProvider,
   PlannedEvent,
   Transaction,
 } from "../lib/types";
 
 const linkButtonClass =
   "inline-flex items-center justify-center border-2 border-[#111] bg-[#c7261b] px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white";
+
+const SUGGESTIONS = [
+  "How much did I spend this month?",
+  "How are my budgets doing?",
+  "Register a $12 expense at the supermarket",
+];
+
+/** The conversation lives in memory so navigating away and back keeps it. */
+let cachedTurns: ChatTurn[] = [];
+let cachedTurnCounter = 0;
+
+/** Clears the in-memory conversation (used by tests). */
+export function resetAskConversation(): void {
+  cachedTurns = [];
+  cachedTurnCounter = 0;
+}
 
 function CitedTransactionRow({ transaction }: { transaction: Transaction }) {
   return (
@@ -305,19 +329,230 @@ function DraftCard({
   );
 }
 
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <path
+        d="M10 3v14M3 10h14"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="square"
+      />
+    </svg>
+  );
+}
+
+function SendIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <path
+        d="M10 16V4M4.5 9.5 10 4l5.5 5.5"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="square"
+        fill="none"
+      />
+    </svg>
+  );
+}
+
+interface ComposerProps {
+  question: string;
+  onQuestionChange: (value: string) => void;
+  selectedFiles: SelectedAskAttachment[];
+  fileError: string | null;
+  onFiles: (event: ChangeEvent<HTMLInputElement>) => void;
+  onRemoveAttachment: (index: number) => void;
+  onSubmit: (event: FormEvent<HTMLFormElement>) => void;
+  asking: boolean;
+  sendDisabled: boolean;
+  fileInputRef: RefObject<HTMLInputElement | null>;
+  textareaRef: RefObject<HTMLTextAreaElement | null>;
+  providers: AIProvider[];
+  providerId: string;
+  onProviderChange: (value: string) => void;
+}
+
+function AskComposer({
+  question,
+  onQuestionChange,
+  selectedFiles,
+  fileError,
+  onFiles,
+  onRemoveAttachment,
+  onSubmit,
+  asking,
+  sendDisabled,
+  fileInputRef,
+  textareaRef,
+  providers,
+  providerId,
+  onProviderChange,
+}: ComposerProps) {
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      event.currentTarget.form?.requestSubmit();
+    }
+  }
+
+  useEffect(() => {
+    const node = textareaRef.current;
+    if (!node) {
+      return;
+    }
+    node.style.height = "auto";
+    node.style.height = `${Math.min(node.scrollHeight, 160)}px`;
+  }, [question, textareaRef]);
+
+  return (
+    <form
+      className="border-2 border-[#111] bg-white focus-within:ring-2 focus-within:ring-[#e23b2e]"
+      onSubmit={onSubmit}
+      aria-label={t("Ask")}
+    >
+      {selectedFiles.length > 0 ? (
+        <ul className="flex flex-wrap gap-2 border-b-2 border-[#111] p-2">
+          {selectedFiles.map((attachment, index) => (
+            <li
+              key={`${attachment.filename}-${index}`}
+              className="flex items-center gap-2 border-2 border-[#111] bg-white p-1.5"
+            >
+              {attachment.media_type.startsWith("image/") ? (
+                <img
+                  src={`data:${attachment.media_type};base64,${attachment.data_base64}`}
+                  alt={attachment.filename}
+                  className="h-10 w-10 border border-[#111] object-cover"
+                />
+              ) : (
+                <Badge tone="neutral">PDF</Badge>
+              )}
+              <span className="max-w-[10rem] truncate text-xs text-[#111]">
+                {attachment.filename}
+              </span>
+              <button
+                type="button"
+                aria-label={`Remove ${attachment.filename}`}
+                className="grid h-6 w-6 place-items-center border border-[#111] text-xs font-bold text-[#111] hover:bg-[#111] hover:text-white"
+                onClick={() => onRemoveAttachment(index)}
+              >
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {fileError ? (
+        <p role="alert" className="border-b-2 border-[#111] px-3 py-2 text-xs font-semibold text-[#c7261b]">
+          {fileError}
+        </p>
+      ) : null}
+      <div className="flex items-end gap-2 p-2">
+        <label htmlFor="ask-attachments" className="sr-only">
+          Attachments
+        </label>
+        <input
+          ref={fileInputRef}
+          id="ask-attachments"
+          type="file"
+          multiple
+          accept={ASK_ATTACHMENT_ACCEPT}
+          onChange={onFiles}
+          className="sr-only"
+        />
+        <button
+          type="button"
+          aria-label={t("Attach files")}
+          title={t("Attach files")}
+          onClick={() => fileInputRef.current?.click()}
+          className="grid h-10 w-10 shrink-0 place-items-center border-2 border-[#111] bg-white text-[#111] transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white"
+        >
+          <PlusIcon />
+        </button>
+        <label htmlFor="ask-question" className="sr-only">
+          Message
+        </label>
+        <textarea
+          ref={textareaRef}
+          id="ask-question"
+          rows={1}
+          maxLength={2000}
+          placeholder={t("Ask about your money, or attach a receipt…")}
+          value={question}
+          onChange={(event) => onQuestionChange(event.target.value)}
+          onKeyDown={handleKeyDown}
+          className="max-h-40 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 py-2 text-base leading-6 text-[#111] placeholder:text-[#6b6b6b] focus:outline-none"
+        />
+        {providers.length > 1 ? (
+          <>
+            <label htmlFor="ask-provider" className="sr-only">
+              AI provider
+            </label>
+            <select
+              id="ask-provider"
+              aria-label={t("AI provider")}
+              value={providerId}
+              onChange={(event) => onProviderChange(event.target.value)}
+              className="hidden h-10 max-w-[11rem] shrink-0 border-2 border-[#111] bg-white px-2 text-xs font-bold uppercase tracking-[0.06em] text-[#111] focus:outline-none focus:ring-2 focus:ring-[#e23b2e] sm:block"
+            >
+              {providers.map((provider) => (
+                <option key={provider.id} value={provider.id}>
+                  {providerLabel(provider.provider)} · {provider.model}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null}
+        <button
+          type="submit"
+          aria-label={asking ? "Sending…" : "Send"}
+          disabled={sendDisabled}
+          className="grid h-10 w-10 shrink-0 place-items-center border-2 border-[#111] bg-[#c7261b] text-white transition pointer-coarse:min-h-11 hover:bg-[#111] disabled:cursor-not-allowed disabled:border-[#bdbdbd] disabled:bg-[#e9e9e9] disabled:text-[#8a8a8a]"
+        >
+          <SendIcon />
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2 text-[11px] text-[#5f5f5f]">
+        <span>
+          Up to {MAX_ASK_ATTACHMENTS} images (JPEG, PNG, WebP) or PDFs, 5 MiB each.
+        </span>
+        <span className="tabular-nums">
+          {question.length}/2000 · {t("Enter to send · Shift+Enter for a new line")}
+        </span>
+      </div>
+    </form>
+  );
+}
+
 export function AskPage() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [question, setQuestion] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<SelectedAskAttachment[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [turns, setTurns] = useState<ChatTurn[]>([]);
+  const [turns, setTurns] = useState<ChatTurn[]>(() => cachedTurns);
   const [asking, setAsking] = useState(false);
-  const turnCounter = useRef(0);
+  const [providerId, setProviderId] = useState("");
+  const turnCounter = useRef(cachedTurnCounter);
   const statusQuery = useAIStatus();
   const status = statusQuery.data;
   const statusError = statusQuery.error ? describeError(statusQuery.error) : null;
   const canAsk = status?.available === true;
+  const providersQuery = useQuery({
+    queryKey: ["ai", "providers"],
+    queryFn: api.aiProviders,
+    enabled: canAsk,
+  });
+  const providers = (providersQuery.data ?? []).filter((provider) => provider.enabled);
+  const activeProviderId =
+    providerId !== "" && providers.some((provider) => provider.id === providerId)
+      ? providerId
+      : (providers[0]?.id ?? "");
+
+  useEffect(() => {
+    cachedTurns = turns;
+  }, [turns]);
 
   function patchTurn(turnId: string, update: (turn: ChatTurn) => ChatTurn) {
     setTurns((previous) =>
@@ -370,6 +605,9 @@ export function AskPage() {
   }
 
   function newChat() {
+    cachedTurns = [];
+    cachedTurnCounter = 0;
+    turnCounter.current = 0;
     setTurns([]);
     setQuestion("");
     setSelectedFiles([]);
@@ -391,6 +629,9 @@ export function AskPage() {
     const history = buildHistory(turns);
     const attachments = selectedFiles;
     const input: AIAskInput = { question: trimmed };
+    if (activeProviderId !== "") {
+      input.provider_id = activeProviderId;
+    }
     if (history.length > 0) {
       input.history = history;
     }
@@ -402,6 +643,7 @@ export function AskPage() {
       }));
     }
     turnCounter.current += 1;
+    cachedTurnCounter = turnCounter.current;
     const turnId = `turn-${turnCounter.current}`;
     setTurns((previous) => [
       ...previous,
@@ -526,23 +768,36 @@ export function AskPage() {
     }));
   }
 
+  function applySuggestion(suggestion: string) {
+    setQuestion(suggestion);
+    textareaRef.current?.focus();
+  }
+
   const sendDisabled =
     asking || (question.trim() === "" && selectedFiles.length === 0);
+  const hasTurns = turns.length > 0;
+
+  const composer = (
+    <AskComposer
+      question={question}
+      onQuestionChange={setQuestion}
+      selectedFiles={selectedFiles}
+      fileError={fileError}
+      onFiles={(event) => void handleFiles(event)}
+      onRemoveAttachment={removeAttachment}
+      onSubmit={(event) => void handleSubmit(event)}
+      asking={asking}
+      sendDisabled={sendDisabled}
+      fileInputRef={fileInputRef}
+      textareaRef={textareaRef}
+      providers={providers}
+      providerId={activeProviderId}
+      onProviderChange={setProviderId}
+    />
+  );
 
   return (
     <>
-      <PageHeader
-        title="Ask"
-        description="Chat about your money, attach receipts or bank transfers, and confirm drafts to register expenses, income and recurring events."
-        actions={
-          turns.length > 0 ? (
-            <Button type="button" variant="secondary" onClick={newChat}>
-              New chat
-            </Button>
-          ) : null
-        }
-      />
-
       {statusError ? (
         <div className="mb-4">
           <ErrorBanner message={statusError.message} requestId={statusError.requestId} />
@@ -556,10 +811,7 @@ export function AskPage() {
       ) : null}
 
       {status && !status.available ? (
-        <Card
-          title="Ask is disabled"
-          description="No AI provider is configured."
-        >
+        <Card title="Ask is disabled" description="No AI provider is configured.">
           <EmptyState
             title="AI is not available"
             description="Add a provider in AI settings to start asking questions. Fin keeps working without AI."
@@ -572,153 +824,123 @@ export function AskPage() {
         </Card>
       ) : null}
 
-      {canAsk ? (
-        <div className="space-y-4">
-          <Card
-            title="Message"
-            description="Fin builds a bounded context from balances, reports, budgets, forecasts, subscriptions and recent transactions. Nothing is written without your confirmation."
-          >
-            <form className="space-y-3" onSubmit={handleSubmit}>
-              <TextAreaField
-                label="Message"
-                rows={3}
-                maxLength={2000}
-                placeholder="e.g. Registrá un gasto de $12 en Bodega, o adjuntá una transferencia recibida"
-                value={question}
-                onChange={(event) => setQuestion(event.target.value)}
-                hint={`${question.length}/2000 characters. The model never runs SQL and never writes to the ledger.`}
-              />
-              <div className="space-y-2">
-                <label
-                  htmlFor="ask-attachments"
-                  className="block text-sm font-medium text-slate-800"
-                >
-                  Attachments
-                </label>
-                <input
-                  ref={fileInputRef}
-                  id="ask-attachments"
-                  type="file"
-                  multiple
-                  accept={ASK_ATTACHMENT_ACCEPT}
-                  onChange={(event) => void handleFiles(event)}
-                  className="block w-full cursor-pointer rounded-none border-2 border-[#111] bg-white px-3 py-2 text-sm text-[#111] file:mr-3 file:rounded-none file:border-2 file:border-[#111] file:bg-[#f4f4f4] file:px-3 file:py-1.5 file:text-[10px] file:font-bold file:uppercase file:tracking-[0.08em] file:text-[#111]"
-                />
-                <p className="text-xs text-slate-500">
-                  Up to {MAX_ASK_ATTACHMENTS} images (JPEG, PNG, WebP) or PDFs, 5 MiB each. A
-                  receipt or sent transfer becomes an expense draft; a received transfer becomes
-                  an income draft.
-                </p>
-                {fileError ? (
-                  <p role="alert" className="text-xs font-semibold text-[#c7261b]">
-                    {fileError}
-                  </p>
-                ) : null}
-                {selectedFiles.length > 0 ? (
-                  <ul className="flex flex-wrap gap-2">
-                    {selectedFiles.map((attachment, index) => (
-                      <li
-                        key={`${attachment.filename}-${index}`}
-                        className="flex items-center gap-2 border-2 border-[#111] bg-white p-2"
-                      >
-                        {attachment.media_type.startsWith("image/") ? (
-                          <img
-                            src={`data:${attachment.media_type};base64,${attachment.data_base64}`}
-                            alt={attachment.filename}
-                            className="h-12 w-12 border border-[#111] object-cover"
-                          />
-                        ) : (
-                          <Badge tone="neutral">PDF</Badge>
-                        )}
-                        <span className="max-w-[12rem] truncate text-xs text-[#111]">
-                          {attachment.filename}
-                        </span>
-                        <button
-                          type="button"
-                          aria-label={`Remove ${attachment.filename}`}
-                          className="text-xs font-bold uppercase tracking-[0.06em] text-[#c7261b] underline underline-offset-2"
-                          onClick={() => removeAttachment(index)}
-                        >
-                          Remove
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button type="submit" disabled={sendDisabled}>
-                  {asking ? "Sending…" : "Send"}
-                </Button>
-                {asking ? <Spinner label="Waiting for the answer" /> : null}
-              </div>
-            </form>
-          </Card>
-
-          {turns.map((turn) => (
-            <div key={turn.id} className="space-y-3">
-              <div className="flex justify-end">
-                <div className="max-w-[85%] border-2 border-[#111] bg-[#111] px-3 py-2 text-sm text-white">
-                  <p className="whitespace-pre-wrap">
-                    {turn.question || "(attachment)"}
-                  </p>
-                  {turn.attachments.length > 0 ? (
-                    <ul className="mt-2 space-y-1">
-                      {turn.attachments.map((attachment, index) => (
-                        <li
-                          key={`${turn.id}-attachment-${index}`}
-                          className="flex items-center gap-2 text-[11px] text-white/75"
-                        >
-                          {attachment.media_type.startsWith("image/") ? (
-                            <img
-                              src={`data:${attachment.media_type};base64,${attachment.data_base64}`}
-                              alt={attachment.filename}
-                              className="h-10 w-10 border border-white/40 object-cover"
-                            />
-                          ) : (
-                            <span className="font-bold uppercase">PDF</span>
-                          )}
-                          <span className="truncate">{attachment.filename}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : null}
-                </div>
-              </div>
-
-              {turn.pending ? (
-                <Card>
-                  <Spinner label="Waiting for the answer" />
-                </Card>
-              ) : null}
-
-              {turn.error ? (
-                <ErrorBanner
-                  message={turn.error.message}
-                  requestId={turn.error.requestId}
-                />
-              ) : null}
-
-              {turn.answer ? (
-                <>
-                  <AnswerCard answer={turn.answer} />
-                  {turn.drafts.length > 0 ? (
-                    <div className="space-y-2">
-                      {turn.drafts.map((draft, index) => (
-                        <DraftCard
-                          key={`${turn.id}-draft-${index}`}
-                          draft={draft}
-                          onConfirm={() => void confirmDraft(turn.id, index)}
-                          onDismiss={() => dismissDraft(turn.id, index)}
-                        />
-                      ))}
-                    </div>
-                  ) : null}
-                </>
-              ) : null}
-            </div>
-          ))}
+      {canAsk && !hasTurns ? (
+        <div className="flex min-h-[60vh] flex-col items-center justify-center gap-6 pb-6">
+          <div className="max-w-2xl text-center">
+            <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#c7261b]">
+              {t("Ask")}
+            </p>
+            <h1 className="mt-2 text-3xl font-black uppercase leading-none tracking-[-0.03em] text-[#111] sm:text-4xl">
+              {t("What do you want to know about your money?")}
+            </h1>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#5f5f5f]">
+              {t(
+                "Ask about balances, spending, budgets or goals, or attach a receipt to draft a transaction. Nothing is written without your confirmation.",
+              )}
+            </p>
+          </div>
+          <div className="w-full max-w-3xl">{composer}</div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {SUGGESTIONS.map((suggestion) => (
+              <button
+                key={suggestion}
+                type="button"
+                onClick={() => applySuggestion(t(suggestion))}
+                className="border-2 border-[#111] bg-white px-3 py-1.5 text-xs text-[#111] transition hover:bg-[#111] hover:text-white"
+              >
+                {t(suggestion)}
+              </button>
+            ))}
+          </div>
         </div>
+      ) : null}
+
+      {canAsk && hasTurns ? (
+        <>
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h1 className="text-3xl font-black uppercase leading-none tracking-[-0.04em] text-[#111]">
+                {t("Ask")}
+              </h1>
+              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[#5f5f5f]">
+                {t(
+                  "Fin builds a bounded context from balances, reports, budgets and recent transactions. Nothing is written without your confirmation.",
+                )}
+              </p>
+            </div>
+            <Button type="button" variant="secondary" onClick={newChat}>
+              New chat
+            </Button>
+          </div>
+
+          <div className="space-y-4">
+            {turns.map((turn) => (
+              <div key={turn.id} className="space-y-3">
+                <div className="flex justify-end">
+                  <div className="max-w-[85%] border-2 border-[#111] bg-[#111] px-3 py-2 text-sm text-white">
+                    <p className="whitespace-pre-wrap">
+                      {turn.question || "(attachment)"}
+                    </p>
+                    {turn.attachments.length > 0 ? (
+                      <ul className="mt-2 space-y-1">
+                        {turn.attachments.map((attachment, index) => (
+                          <li
+                            key={`${turn.id}-attachment-${index}`}
+                            className="flex items-center gap-2 text-[11px] text-white/75"
+                          >
+                            {attachment.media_type.startsWith("image/") ? (
+                              <img
+                                src={`data:${attachment.media_type};base64,${attachment.data_base64}`}
+                                alt={attachment.filename}
+                                className="h-10 w-10 border border-white/40 object-cover"
+                              />
+                            ) : (
+                              <span className="font-bold uppercase">PDF</span>
+                            )}
+                            <span className="truncate">{attachment.filename}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : null}
+                  </div>
+                </div>
+
+                {turn.pending ? (
+                  <Card>
+                    <Spinner label="Waiting for the answer" />
+                  </Card>
+                ) : null}
+
+                {turn.error ? (
+                  <ErrorBanner
+                    message={turn.error.message}
+                    requestId={turn.error.requestId}
+                  />
+                ) : null}
+
+                {turn.answer ? (
+                  <>
+                    <AnswerCard answer={turn.answer} />
+                    {turn.drafts.length > 0 ? (
+                      <div className="space-y-2">
+                        {turn.drafts.map((draft, index) => (
+                          <DraftCard
+                            key={`${turn.id}-draft-${index}`}
+                            draft={draft}
+                            onConfirm={() => void confirmDraft(turn.id, index)}
+                            onDismiss={() => dismissDraft(turn.id, index)}
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </>
+                ) : null}
+              </div>
+            ))}
+          </div>
+
+          <div className="sticky bottom-0 z-10 mt-4 bg-white pt-2">{composer}</div>
+        </>
       ) : null}
     </>
   );

@@ -7,6 +7,7 @@ import type { AIAskResponse, AIProposedAction, PlannedEvent, Transaction } from 
 
 const mocks = vi.hoisted(() => ({
   aiStatus: vi.fn(),
+  aiProviders: vi.fn(),
   askAI: vi.fn(),
   createTransaction: vi.fn(),
   createPlannedEvent: vi.fn(),
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("../lib/api", () => ({
   api: {
     aiStatus: mocks.aiStatus,
+    aiProviders: mocks.aiProviders,
     askAI: mocks.askAI,
     createTransaction: mocks.createTransaction,
     createPlannedEvent: mocks.createPlannedEvent,
@@ -25,7 +27,7 @@ vi.mock("../lib/api", () => ({
   }),
 }));
 
-import { AskPage } from "./AskPage";
+import { AskPage, resetAskConversation } from "./AskPage";
 
 const answer: AIAskResponse = {
   answer: "You spent €45.00 on groceries in January.",
@@ -173,7 +175,10 @@ async function sendMessage(text: string) {
 describe("AskPage", () => {
   beforeEach(() => {
     mocks.aiStatus.mockReset();
+    mocks.aiProviders.mockReset();
+    mocks.aiProviders.mockResolvedValue([]);
     mocks.askAI.mockReset();
+    resetAskConversation();
     mocks.createTransaction.mockReset();
     mocks.createPlannedEvent.mockReset();
   });
@@ -358,5 +363,120 @@ describe("AskPage", () => {
     await sendMessage("Any question");
 
     expect(await screen.findByText("ai_unavailable: no provider is configured")).toBeTruthy();
+  });
+
+  it("shows a centered greeting with suggestions that fill the composer", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    renderPage();
+
+    expect(
+      await screen.findByText("What do you want to know about your money?"),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "How much did I spend this month?" }));
+    const textarea = screen.getByLabelText("Message") as HTMLTextAreaElement;
+    expect(textarea.value).toBe("How much did I spend this month?");
+  });
+
+  it("sends with Enter and keeps Shift+Enter for a new line", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue(answer);
+    renderPage();
+
+    const textarea = (await screen.findByLabelText("Message")) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: "Draft a new line" } });
+    fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true });
+    expect(mocks.askAI).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(textarea, { key: "Enter" });
+    await waitFor(() =>
+      expect(mocks.askAI).toHaveBeenCalledWith({ question: "Draft a new line" }),
+    );
+  });
+
+  it("lets the user pick one of the enabled providers", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 2, master_key: true });
+    mocks.aiProviders.mockResolvedValue([
+      {
+        id: "provider-openai",
+        provider: "openai",
+        model: "gpt-4o-mini",
+        base_url: null,
+        enabled: true,
+        last_used_at: null,
+        last_error: null,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "provider-opencode",
+        provider: "opencode",
+        model: "deepseek-v4.1-flash",
+        base_url: null,
+        enabled: true,
+        last_used_at: null,
+        last_error: null,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+      {
+        id: "provider-disabled",
+        provider: "anthropic",
+        model: "claude",
+        base_url: null,
+        enabled: false,
+        last_used_at: null,
+        last_error: null,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+      },
+    ]);
+    mocks.askAI.mockResolvedValue(answer);
+    renderPage();
+
+    const select = (await screen.findByLabelText("AI provider")) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.value)).toEqual([
+      "provider-openai",
+      "provider-opencode",
+    ]);
+    fireEvent.change(select, { target: { value: "provider-opencode" } });
+    fireEvent.change(screen.getByLabelText("Message"), { target: { value: "Hola" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+
+    await waitFor(() =>
+      expect(mocks.askAI).toHaveBeenCalledWith({
+        question: "Hola",
+        provider_id: "provider-opencode",
+      }),
+    );
+  });
+
+  it("keeps the conversation when the page remounts and clears it with New chat", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue(answer);
+    const first = renderPage();
+    await sendMessage("Remember this question");
+    expect(await screen.findByText(answer.answer)).toBeTruthy();
+    first.unmount();
+
+    renderPage();
+    expect(await screen.findByText("Remember this question")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    expect(screen.queryByText("Remember this question")).toBeNull();
+    expect(
+      screen.getByText("What do you want to know about your money?"),
+    ).toBeTruthy();
+  });
+
+  it("removes an attached file chip from the composer", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    renderPage();
+
+    const file = new File(["receipt-bytes"], "receipt.png", { type: "image/png" });
+    fireEvent.change(await screen.findByLabelText("Attachments"), {
+      target: { files: [file] },
+    });
+    expect(await screen.findByText("receipt.png")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Remove receipt.png" }));
+    expect(screen.queryByText("receipt.png")).toBeNull();
   });
 });
