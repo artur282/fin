@@ -215,6 +215,15 @@ private fun GoalRow(
             "Target " + goal.targetDate + " · " + (accountName ?: "No linked account"),
             color = Muted,
         )
+        if (!completed && goal.requiredMonthlyMinor > 0) {
+            Spacer(Modifier.height(2.dp))
+            SenalLabel(
+                "Save " + Money.format(goal.requiredMonthlyMinor, goal.currency) +
+                    " per month · " + goal.monthsLeft + " month" +
+                    (if (goal.monthsLeft == 1) "" else "s") + " left",
+                color = Muted,
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             SenalMicroButton(text = "Edit", onClick = onEdit, enabled = !busy)

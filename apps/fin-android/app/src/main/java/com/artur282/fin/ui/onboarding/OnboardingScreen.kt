@@ -191,21 +191,7 @@ private fun CurrencyStep(viewModel: OnboardingViewModel, state: OnboardingUiStat
 private fun AiStep(viewModel: OnboardingViewModel, state: OnboardingUiState) {
     SenalCard {
         SenalSectionTitle("AI assistant")
-        if (state.local) {
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = "AI needs a server connection. This device-only ledger keeps all data offline. " +
-                    "Connect a server from Settings to add an AI provider and API key.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = Muted,
-            )
-            Spacer(Modifier.height(16.dp))
-            SenalButton(
-                text = "Continue",
-                onClick = viewModel::continueFromAi,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else if (state.loading) {
+        if (state.loading) {
             Spacer(Modifier.height(12.dp))
             SenalLabel("Checking AI providers", color = Muted)
         } else if (state.existingProviders.isNotEmpty()) {
@@ -249,7 +235,11 @@ private fun AiStep(viewModel: OnboardingViewModel, state: OnboardingUiState) {
                 value = state.apiKey,
                 onValueChange = viewModel::onApiKeyChange,
                 label = "API key",
-                placeholder = "Encrypted on the server and never shown again",
+                placeholder = if (state.local) {
+                    "Encrypted on this device and never shown again"
+                } else {
+                    "Encrypted on the server and never shown again"
+                },
                 enabled = !state.busy,
                 isPassword = true,
             )
@@ -415,7 +405,6 @@ private fun DoneStep(viewModel: OnboardingViewModel, state: OnboardingUiState) {
         SenalKeyValueRow(
             label = "AI assistant",
             value = when {
-                state.local -> "Needs a server connection"
                 state.aiConfigured || state.existingProviders.isNotEmpty() -> "Configured"
                 state.aiSkipped -> "Skipped"
                 else -> "Skipped"

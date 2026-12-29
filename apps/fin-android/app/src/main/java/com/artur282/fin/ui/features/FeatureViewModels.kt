@@ -34,8 +34,10 @@ import com.artur282.fin.data.api.ImportMappingInferRequest
 import com.artur282.fin.data.api.ImportPreviewDto
 import com.artur282.fin.data.api.ImportPreviewRequest
 import com.artur282.fin.data.api.PlannedEventCreateRequestDto
+import com.artur282.fin.data.api.SubscriptionCreateRequest
 import com.artur282.fin.data.api.SubscriptionDetectionDto
 import com.artur282.fin.data.api.SubscriptionDto
+import com.artur282.fin.data.api.SubscriptionUpdateRequest
 import com.artur282.fin.data.api.TransactionCreateRequest
 import com.artur282.fin.ui.describeFailure
 import java.time.LocalDate
@@ -446,6 +448,16 @@ class GoalsViewModel(
 
 // --- subscriptions ---------------------------------------------------------
 
+data class SubscriptionForm(
+    val id: String? = null,
+    val merchant: String = "",
+    val amountRaw: String = "",
+    val currency: String = "",
+    val cadence: String = "monthly",
+    val nextRenewal: String = "",
+    val direction: String = "expense",
+)
+
 data class SubscriptionsUiState(
     val loading: Boolean = true,
     val items: List<SubscriptionDto> = emptyList(),
@@ -453,11 +465,15 @@ data class SubscriptionsUiState(
     val error: String? = null,
     val requestId: String? = null,
     val notice: String? = null,
+    val form: SubscriptionForm? = null,
+    val validationError: String? = null,
 )
 
 class SubscriptionsViewModel(
     private val api: FeatureApi,
     private val onExpired: () -> Unit = {},
+    private val baseCurrency: () -> String = { "EUR" },
+    private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SubscriptionsUiState())
@@ -489,7 +505,139 @@ class SubscriptionsViewModel(
         "Detected ${s.detected}, updated ${s.updated}, skipped ${s.skipped}"
     }
 
-    fun setStatus(id: String, status: String) = action(if (status == "confirmed") "Subscription confirmed" else "Subscription ignored") {
+    fun openCreate() {
+        val currency = baseCurrency().trim().uppercase(Locale.ROOT)
+        _state.update {
+            it.copy(
+                form = SubscriptionForm(
+                    currency = currency,
+                    nextRenewal = today().toString(),
+                ),
+                validationError = null,
+                notice = null,
+                error = null,
+            )
+        }
+    }
+
+    fun openEdit(item: SubscriptionDto) = _state.update {
+        it.copy(
+            form = SubscriptionForm(
+                id = item.id,
+                merchant = item.merchant,
+                amountRaw = item.amountMinor.toString(),
+                currency = item.currency,
+                cadence = item.cadence,
+                nextRenewal = item.nextRenewal,
+                direction = item.direction,
+            ),
+            validationError = null,
+            notice = null,
+            error = null,
+        )
+    }
+
+    fun updateForm(transform: (SubscriptionForm) -> SubscriptionForm) = _state.update { state ->
+        val form = state.form ?: return@update state
+        state.copy(form = transform(form), validationError = null)
+    }
+
+    fun dismissForm() = _state.update { it.copy(form = null, validationError = null) }
+
+    fun saveForm() {
+        val current = _state.value
+        val form = current.form ?: return
+        val merchant = form.merchant.trim()
+        val amount = form.amountRaw.trim().toLongOrNull()
+        val currency = normalizeCurrency(form.currency)
+        val validation = when {
+            merchant.isEmpty() || merchant.length > 160 -> "Merchant must be 1 to 160 characters"
+            amount == null || amount <= 0L -> "Amount must be greater than zero"
+            !FEATURE_CURRENCY.matches(currency) -> FEATURE_CURRENCY_ERROR
+            form.cadence !in SUBSCRIPTION_CADENCES -> "Cadence must be weekly, monthly, quarterly or yearly"
+            form.direction !in SUBSCRIPTION_DIRECTIONS -> "Direction must be expense or income"
+            form.nextRenewal.isBlank() ||
+                runCatching { LocalDate.parse(form.nextRenewal.trim()) }.isFailure ->
+                "Next renewal must be YYYY-MM-DD"
+            else -> null
+        }
+        if (validation != null) {
+            _state.update { it.copy(validationError = validation) }
+            return
+        }
+        if (current.busy) return
+        val renewal = form.nextRenewal.trim()
+        viewModelScope.launch {
+            _state.update {
+                it.copy(busy = true, validationError = null, error = null, requestId = null)
+            }
+            try {
+                if (form.id == null) {
+                    api.createSubscription(
+                        SubscriptionCreateRequest(
+                            merchant = merchant,
+                            amountMinor = amount!!,
+                            currency = currency,
+                            cadence = form.cadence,
+                            nextRenewal = renewal,
+                            status = "confirmed",
+                            confidence = 100,
+                            direction = form.direction,
+                        ),
+                    )
+                } else {
+                    api.updateSubscription(
+                        form.id,
+                        SubscriptionUpdateRequest(
+                            merchant = merchant,
+                            amountMinor = amount!!,
+                            currency = currency,
+                            cadence = form.cadence,
+                            nextRenewal = renewal,
+                            status = "confirmed",
+                            confidence = 100,
+                            direction = form.direction,
+                        ),
+                    )
+                }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        form = null,
+                        notice = if (form.id == null) "Subscription created" else "Subscription updated",
+                    )
+                }
+                try {
+                    val items = api.subscriptions()
+                    _state.update { it.copy(items = items) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep the previous list if the refresh fails.
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    onExpired()
+                    return@launch
+                }
+                _state.update { it.copy(busy = false, error = e.message, requestId = e.requestId) }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update { it.copy(busy = false, error = failure.message, requestId = failure.requestId) }
+            }
+        }
+    }
+
+    fun setStatus(id: String, status: String) = action(
+        when (status) {
+            "confirmed" -> "Subscription confirmed"
+            "ignored" -> "Subscription ignored"
+            "cancelled" -> "Subscription cancelled"
+            else -> "Subscription updated"
+        },
+    ) {
         api.updateSubscriptionStatus(id, status)
         null
     }
@@ -535,8 +683,15 @@ class SubscriptionsViewModel(
     fun clearNotice() = _state.update { it.copy(notice = null, error = null) }
 
     companion object {
-        fun factory(api: FeatureApi, onExpired: () -> Unit = {}): ViewModelProvider.Factory =
-            viewModelFactory { initializer { SubscriptionsViewModel(api, onExpired) } }
+        private val SUBSCRIPTION_CADENCES = setOf("weekly", "monthly", "quarterly", "yearly")
+        private val SUBSCRIPTION_DIRECTIONS = setOf("expense", "income")
+
+        fun factory(
+            api: FeatureApi,
+            baseCurrency: () -> String = { "EUR" },
+            onExpired: () -> Unit = {},
+        ): ViewModelProvider.Factory =
+            viewModelFactory { initializer { SubscriptionsViewModel(api, onExpired, baseCurrency) } }
     }
 }
 
@@ -774,16 +929,25 @@ class AskViewModel(
         val draft = turn.drafts.getOrNull(draftIndex) ?: return
         if (draft.confirming || draft.confirmed || draft.dismissed) return
         val action = draft.action
+        val currency = normalizeCurrency(action.currency)
+        val parsedDate = action.date?.takeIf { it.isNotBlank() }?.let {
+            runCatching { LocalDate.parse(it) }.getOrNull()
+        }
+        val needsDate = action.kind != "create_budget"
         val validation = when {
-            action.kind !in setOf("create_transaction", "create_planned_event") -> "Unsupported draft action."
-            action.currency.let { normalizeCurrency(it) }.let { !FEATURE_CURRENCY.matches(it) } -> FEATURE_CURRENCY_ERROR
-            action.date.isNullOrBlank() || runCatching { LocalDate.parse(action.date) }.isFailure ->
-                "Draft date must be YYYY-MM-DD"
+            action.kind !in DRAFT_KINDS -> "Unsupported draft action."
+            !FEATURE_CURRENCY.matches(currency) -> FEATURE_CURRENCY_ERROR
+            action.amountMinor == 0L -> "Draft amount must not be zero."
+            needsDate && parsedDate == null -> "Draft date must be YYYY-MM-DD"
             action.kind == "create_transaction" && action.accountId.isNullOrBlank() -> "Draft has no account."
-            action.kind == "create_transaction" && action.amountMinor == 0L -> "Draft amount must not be zero."
-            action.kind == "create_planned_event" && action.amountMinor == 0L -> "Draft amount must not be zero."
             action.kind == "create_planned_event" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
                 "Draft has no name."
+            action.kind == "create_subscription" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
+                "Draft has no name."
+            action.kind == "create_goal" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
+                "Draft has no name."
+            action.kind == "create_goal" && parsedDate!!.isBefore(LocalDate.now()) ->
+                "Target date must not be in the past"
             else -> null
         }
         if (validation != null) {
@@ -798,8 +962,8 @@ class AskViewModel(
                         TransactionCreateRequest(
                             accountId = action.accountId!!,
                             date = action.date!!,
-                            amountMinor = action.amountMinor,
-                            currency = normalizeCurrency(action.currency),
+                            amountMinor = signedAmount(action),
+                            currency = currency,
                             counterparty = action.counterparty,
                             description = action.description,
                             categoryId = action.categoryId,
@@ -814,15 +978,49 @@ class AskViewModel(
                             date = action.date!!,
                             direction = action.direction,
                             amountMinor = abs(action.amountMinor),
-                            currency = normalizeCurrency(action.currency),
+                            currency = currency,
                             scenario = "base",
                             status = "planned",
                             includeInProjection = true,
-                            recurrence = action.recurrence,
+                            recurrence = action.recurrence.takeIf { it in RECURRENCES } ?: "none",
                             accountId = action.accountId,
                             categoryId = action.categoryId,
                             counterparty = action.counterparty,
                             notes = action.notes,
+                        ),
+                    )
+                    "create_subscription" -> api.createSubscription(
+                        SubscriptionCreateRequest(
+                            merchant = action.name?.takeIf { it.isNotBlank() }
+                                ?: action.counterparty?.takeIf { it.isNotBlank() }
+                                ?: "Recurring item",
+                            amountMinor = abs(action.amountMinor),
+                            currency = currency,
+                            cadence = action.recurrence.takeIf { it in RECURRENCES && it != "none" } ?: "monthly",
+                            nextRenewal = action.date!!,
+                            status = "confirmed",
+                            confidence = 100,
+                            direction = action.direction,
+                        ),
+                    )
+                    "create_goal" -> api.createGoal(
+                        GoalCreateRequest(
+                            name = action.name?.takeIf { it.isNotBlank() }
+                                ?: action.counterparty?.takeIf { it.isNotBlank() }
+                                ?: "Goal",
+                            targetMinor = abs(action.amountMinor),
+                            currency = currency,
+                            targetDate = action.date!!,
+                            accountId = action.accountId,
+                        ),
+                    )
+                    "create_budget" -> api.createBudget(
+                        BudgetCreateRequest(
+                            categoryId = action.categoryId,
+                            period = action.period?.takeIf { it in BUDGET_PERIODS } ?: "month",
+                            amountMinor = abs(action.amountMinor),
+                            currency = currency,
+                            rollover = false,
                         ),
                     )
                 }
@@ -867,6 +1065,20 @@ class AskViewModel(
         private const val MAX_ATTACHMENTS = 4
         private const val MAX_ATTACHMENT_BASE64_CHARS = 7_000_000
         private val ALLOWED_MEDIA_TYPES = setOf("image/png", "image/jpeg", "image/webp", "application/pdf")
+        private val DRAFT_KINDS = setOf(
+            "create_transaction",
+            "create_planned_event",
+            "create_subscription",
+            "create_goal",
+            "create_budget",
+        )
+        private val RECURRENCES = setOf("none", "weekly", "monthly", "quarterly", "yearly")
+        private val BUDGET_PERIODS = setOf("week", "month", "quarter", "year")
+
+        private fun signedAmount(action: AIProposedActionDto): Long {
+            val magnitude = abs(action.amountMinor)
+            return if (action.direction == "income") magnitude else -magnitude
+        }
 
         fun factory(api: FeatureApi, onExpired: () -> Unit = {}): ViewModelProvider.Factory =
             viewModelFactory { initializer { AskViewModel(api, onExpired) } }

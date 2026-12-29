@@ -43,7 +43,7 @@ private val DATA_ENTRIES = listOf(
 )
 
 @Composable
-fun MoreScreen(local: Boolean, onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
+fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier = modifier
             .senalContentWidth()
@@ -53,24 +53,11 @@ fun MoreScreen(local: Boolean, onOpenFeature: (String) -> Unit, modifier: Modifi
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(title = "More", subtitle = "Planning, AI and data tools")
         Spacer(Modifier.height(16.dp))
-        if (local) {
-            SenalCard {
-                SenalSectionTitle("Server features")
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Budgets, goals, subscriptions, forecast, plan, framework, AI, receipts and imports need a " +
-                        "connected server. Connect to a server from Settings to use them.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Muted,
-                )
-            }
-        } else {
-            Section("Planning", PLANNING, onOpenFeature)
-            Spacer(Modifier.height(12.dp))
-            Section("AI", AI_ENTRIES, onOpenFeature)
-            Spacer(Modifier.height(12.dp))
-            Section("Data", DATA_ENTRIES, onOpenFeature)
-        }
+        Section("Planning", PLANNING, onOpenFeature)
+        Spacer(Modifier.height(12.dp))
+        Section("AI", AI_ENTRIES, onOpenFeature)
+        Spacer(Modifier.height(12.dp))
+        Section("Data", DATA_ENTRIES, onOpenFeature)
         Spacer(Modifier.height(32.dp))
     }
 }

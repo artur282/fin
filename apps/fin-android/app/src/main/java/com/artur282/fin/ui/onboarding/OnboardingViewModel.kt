@@ -70,8 +70,8 @@ data class OnboardingUiState(
 /**
  * First-run tour matching the web /onboarding flow: language, default
  * currency, AI provider/API key and first account. Server profiles persist
- * through PATCH /v1/me; local profiles persist in the profile store. Local
- * mode explains that AI needs a server.
+ * through PATCH /v1/me; local profiles persist in the profile store and keep
+ * AI provider metadata in Room with the key in Android Keystore-backed storage.
  */
 class OnboardingViewModel(
     private val api: FeatureApi?,
@@ -85,7 +85,7 @@ class OnboardingViewModel(
     val state: StateFlow<OnboardingUiState> = _state.asStateFlow()
 
     init {
-        if (!local) loadExisting()
+        loadExisting()
     }
 
     private fun initialState(): OnboardingUiState {
@@ -256,15 +256,17 @@ class OnboardingViewModel(
 
     fun continueFromAi() {
         val current = _state.value
-        if (current.local) {
-            _state.update { it.copy(step = OnboardingStep.ACCOUNT, error = null) }
-            return
-        }
         if (current.existingProviders.isNotEmpty()) {
             _state.update { it.copy(aiConfigured = true, step = OnboardingStep.ACCOUNT, error = null) }
             return
         }
-        val client = api ?: return
+        val client = api
+        if (client == null) {
+            if (current.local) {
+                _state.update { it.copy(step = OnboardingStep.ACCOUNT, error = null) }
+            }
+            return
+        }
         val model = current.model.trim()
         val provider = current.provider.trim().lowercase(Locale.ROOT)
         val baseUrl = current.baseUrl.trim()

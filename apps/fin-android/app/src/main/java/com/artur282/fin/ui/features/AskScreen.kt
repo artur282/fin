@@ -346,8 +346,23 @@ private fun DraftCard(
             )
             SenalDivider()
         }
+        if (action.kind == "create_subscription") {
+            SenalKeyValueRow(
+                label = "Cadence",
+                value = action.recurrence.ifBlank { "monthly" },
+            )
+            SenalDivider()
+        }
+        if (action.kind == "create_budget") {
+            SenalKeyValueRow(
+                label = "Period",
+                value = action.period?.ifBlank { "month" } ?: "month",
+            )
+            SenalDivider()
+        }
         val detail = when (action.kind) {
-            "create_planned_event" -> action.name ?: action.counterparty ?: action.notes
+            "create_planned_event", "create_subscription", "create_goal", "create_budget" ->
+                action.name ?: action.counterparty ?: action.notes
             else -> action.counterparty ?: action.description ?: action.notes
         }
         detail?.takeIf { it.isNotBlank() }?.let {
@@ -377,7 +392,13 @@ private fun DraftCard(
         if (draft.confirmed) {
             Spacer(Modifier.height(8.dp))
             Text(
-                text = if (action.kind == "create_planned_event") "Scheduled." else "Registered.",
+                text = when (action.kind) {
+                    "create_planned_event" -> "Scheduled."
+                    "create_subscription" -> "Recurring item saved."
+                    "create_goal" -> "Goal created."
+                    "create_budget" -> "Budget created."
+                    else -> "Registered."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = com.artur282.fin.ui.theme.Positive,
             )
@@ -410,6 +431,9 @@ private fun draftTitle(action: AIProposedActionDto): String {
     return when {
         recurring -> "Recurring " + action.direction + " draft"
         action.kind == "create_planned_event" -> "Planned " + action.direction + " draft"
+        action.kind == "create_subscription" -> "Recurring " + action.direction + " draft"
+        action.kind == "create_goal" -> "Savings goal draft"
+        action.kind == "create_budget" -> "Budget draft"
         action.direction == "income" -> "Income draft"
         else -> "Expense draft"
     }

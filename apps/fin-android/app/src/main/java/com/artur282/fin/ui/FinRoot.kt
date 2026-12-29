@@ -129,7 +129,7 @@ fun FinRoot(container: AppContainer) {
                 val onboardingViewModel: OnboardingViewModel = viewModel(
                     key = "onboarding-local-$onboardingRun",
                     factory = OnboardingViewModel.factory(
-                        api = null,
+                        api = container.localFeatureApi,
                         profiles = container.tokenStore,
                         localProfiles = container.localProfiles,
                         local = true,
@@ -365,6 +365,7 @@ private fun MainShell(
                 is DetailTarget.Feature -> FeatureDetail(
                     container = container,
                     feature = target.id,
+                    local = local,
                     onBack = popDetail,
                 )
 
@@ -402,14 +403,13 @@ private fun MainShell(
                             factory = ReportsViewModel.factory(
                                 ledger = ledger,
                                 session = container.session,
-                                features = if (local) null else container.api,
+                                features = if (local) container.localFeatureApi else container.api,
                             ),
                         )
-                        ReportsScreen(reportsViewModel, showAi = !local)
+                        ReportsScreen(reportsViewModel, showAi = true)
                     }
 
                     FinTab.MORE -> MoreScreen(
-                        local = local,
                         onOpenFeature = { feature ->
                             details = details + DetailTarget.Feature(feature)
                         },
@@ -483,73 +483,86 @@ private fun MainShell(
 
 
 @Composable
-private fun FeatureDetail(container: AppContainer, feature: String, onBack: () -> Unit) {
+private fun FeatureDetail(
+    container: AppContainer,
+    feature: String,
+    local: Boolean,
+    onBack: () -> Unit,
+) {
+    val api = if (local) container.localFeatureApi else container.api
     val onExpired = { container.session.onExpired() }
-    val baseCurrency = { container.tokenStore.baseCurrency() }
+    val baseCurrency = {
+        if (local) {
+            container.tokenStore.localProfile()?.baseCurrency
+                ?: com.artur282.fin.data.auth.LocalProfile.DEFAULT_BASE_CURRENCY
+        } else {
+            container.tokenStore.baseCurrency()
+        }
+    }
     when (feature) {
         FeatureIds.BUDGETS -> {
             val vm: BudgetsViewModel = viewModel(
-                factory = BudgetsViewModel.factory(container.api, baseCurrency, onExpired),
+                factory = BudgetsViewModel.factory(api, baseCurrency, onExpired),
             )
             BudgetsScreen(vm, onBack)
         }
         FeatureIds.GOALS -> {
             val vm: GoalsViewModel = viewModel(
-                factory = GoalsViewModel.factory(container.api, baseCurrency, onExpired),
+                factory = GoalsViewModel.factory(api, baseCurrency, onExpired),
             )
             GoalsScreen(vm, onBack)
         }
         FeatureIds.SUBSCRIPTIONS -> {
             val vm: SubscriptionsViewModel = viewModel(
-                factory = SubscriptionsViewModel.factory(container.api, onExpired),
+                factory = SubscriptionsViewModel.factory(api, baseCurrency, onExpired),
             )
             SubscriptionsScreen(vm, onBack)
         }
         FeatureIds.FORECAST -> {
             val vm: ForecastViewModel = viewModel(
-                factory = ForecastViewModel.factory(container.api, onExpired),
+                factory = ForecastViewModel.factory(api, onExpired),
             )
             ForecastScreen(vm, onBack)
         }
         FeatureIds.ASK -> {
             val vm: AskViewModel = viewModel(
-                factory = AskViewModel.factory(container.api, onExpired),
+                factory = AskViewModel.factory(api, onExpired),
             )
             AskScreen(vm, onBack)
         }
         FeatureIds.AI_PROVIDERS -> {
             val vm: AiProvidersViewModel = viewModel(
-                factory = AiProvidersViewModel.factory(container.api, onExpired),
+                factory = AiProvidersViewModel.factory(api, onExpired),
             )
             AiProvidersScreen(vm, onBack)
         }
         FeatureIds.RECEIPTS -> {
             val vm: ReceiptsViewModel = viewModel(
-                factory = ReceiptsViewModel.factory(container.api, onExpired),
+                factory = ReceiptsViewModel.factory(api, onExpired),
             )
             ReceiptsScreen(vm, onBack)
         }
         FeatureIds.IMPORTS -> {
             val vm: ImportsViewModel = viewModel(
-                factory = ImportsViewModel.factory(container.api, onExpired),
+                factory = ImportsViewModel.factory(api, onExpired),
             )
             ImportsScreen(vm, onBack)
         }
         FeatureIds.PLAN -> {
             val vm: PlanViewModel = viewModel(
-                factory = PlanViewModel.factory(container.api, baseCurrency, onExpired),
+                factory = PlanViewModel.factory(api, baseCurrency, onExpired),
             )
             PlanScreen(vm, onBack)
         }
         FeatureIds.FRAMEWORK -> {
             val vm: FrameworkViewModel = viewModel(
-                factory = FrameworkViewModel.factory(container.api, onExpired),
+                factory = FrameworkViewModel.factory(api, onExpired),
             )
             FrameworkScreen(vm, onBack)
         }
         FeatureIds.CATEGORIES -> {
             val vm: CategoriesViewModel = viewModel(
-                factory = CategoriesViewModel.factory(container.api, onExpired),
+                factory = CategoriesViewModel.factory(api, onExpired),
             )
             CategoriesScreen(vm, onBack)
         }

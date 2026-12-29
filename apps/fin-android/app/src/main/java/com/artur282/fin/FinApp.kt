@@ -13,6 +13,10 @@ import com.artur282.fin.data.db.FinDatabase
 import com.artur282.fin.data.db.LocalStore
 import com.artur282.fin.data.local.ApiConnectGateway
 import com.artur282.fin.data.local.ConnectRepository
+import com.artur282.fin.data.local.EncryptedLocalAiKeyStore
+import com.artur282.fin.data.local.LocalAiRepository
+import com.artur282.fin.data.local.LocalEntityWriter
+import com.artur282.fin.data.local.LocalFeatureApi
 import com.artur282.fin.data.local.LocalLedgerRepository
 import com.artur282.fin.data.local.LocalProfileRepository
 import com.artur282.fin.data.local.LocalSeedRepository
@@ -20,6 +24,12 @@ import com.artur282.fin.data.sync.SyncEngine
 import com.artur282.fin.data.sync.SyncGate
 import com.artur282.fin.data.sync.SyncScheduler
 import com.artur282.fin.data.update.UpdateManager
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
+import io.ktor.serialization.kotlinx.json.json
+import kotlinx.serialization.json.Json
 
 /**
  * Hand-rolled composition root. A scaffold this small does not justify a DI
@@ -46,9 +56,47 @@ class AppContainer(context: Context) {
     // Local mode (S1-S6): a profile with no tokens, a seed and Room-backed reads.
     private val localSeed: LocalSeedRepository = LocalSeedRepository(localStore)
     val localProfiles: LocalProfileRepository = LocalProfileRepository(tokenStore, localSeed)
-    val localLedger: LedgerReader = LocalLedgerRepository(
+    val localLedgerRepository: LocalLedgerRepository = LocalLedgerRepository(
         store = localStore,
-        baseCurrency = { tokenStore.baseCurrency() },
+        baseCurrency = { tokenStore.localProfile()?.baseCurrency ?: tokenStore.baseCurrency() },
+    )
+    val localLedger: LedgerReader = localLedgerRepository
+
+    private val localEntityWriter: LocalEntityWriter = LocalEntityWriter(localStore, syncGate)
+
+    private val localAiHttp: HttpClient = HttpClient(OkHttp.create()) {
+        expectSuccess = false
+        install(ContentNegotiation) {
+            json(
+                Json {
+                    ignoreUnknownKeys = true
+                    explicitNulls = false
+                    encodeDefaults = true
+                },
+            )
+        }
+        install(HttpTimeout) {
+            connectTimeoutMillis = 15_000
+            requestTimeoutMillis = 60_000
+        }
+    }
+    private val localAi: LocalAiRepository = LocalAiRepository(
+        store = localStore,
+        keys = EncryptedLocalAiKeyStore(appContext),
+        http = localAiHttp,
+        baseCurrency = { tokenStore.localProfile()?.baseCurrency ?: tokenStore.baseCurrency() },
+    )
+    val localFeatureApi: LocalFeatureApi = LocalFeatureApi(
+        store = localStore,
+        writer = localEntityWriter,
+        moves = movesRepository,
+        accountsRepository = accountsRepository,
+        fxRatesRepository = fxRatesRepository,
+        ledger = localLedgerRepository,
+        ai = localAi,
+        localProfiles = localProfiles,
+        profiles = tokenStore,
+        baseCurrency = { tokenStore.localProfile()?.baseCurrency ?: tokenStore.baseCurrency() },
     )
 
     val session: SessionRepository = SessionRepository(

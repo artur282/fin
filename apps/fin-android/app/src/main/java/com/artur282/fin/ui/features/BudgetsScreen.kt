@@ -285,7 +285,7 @@ private fun BudgetFormDialog(
             SenalLabel("Period")
             Spacer(Modifier.height(4.dp))
             Row(Modifier.fillMaxWidth()) {
-                listOf("month", "quarter", "year").forEach { option ->
+                listOf("week", "month", "quarter", "year").forEach { option ->
                     SenalButton(
                         text = option.replaceFirstChar { it.uppercase() },
                         onClick = { period = option },
