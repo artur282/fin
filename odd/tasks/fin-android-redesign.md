@@ -66,7 +66,7 @@ S9. **Release.** Bump 14 version files to 0.14.0 (versionCode 32), tag `v0.14.0`
 - T6 [S6] Ask redesign — inline — done.
 - T7 [S7] More redesign — inline — done.
 - T8 [S8] Tests, previews, design-system docs, AVD check, gate — inline — done.
-- T9 [S9] Release 0.14.0 — inline — pending.
+- T9 [S9] Release 0.14.0 — inline — done.
 
 ## Log
 
@@ -80,4 +80,5 @@ S9. **Release.** Bump 14 version files to 0.14.0 (versionCode 32), tag `v0.14.0`
 - L8: Docs updated: `apps/fin-android/docs/design-system.md` (motion, catalogue, screen patterns, tests) and `apps/fin-android/README.md` (Screen polish). Detail screens (AccountDetail ink balance, TransactionDetail ink amount) updated after the first gate.
 - L9: Final gate after detail screens and docs: BUILD SUCCESSFUL; 69 suites, 535 tests, 0 failures/errors/skipped.
 - L10: Feature commits: `12901d8` (feature doc), `0b67e36` (primitives + motion), `ccac724` (Home), `b79ad33` (Moves + sheets), `36e699d` (account form sheet + ink account balance), `08ea16e` (move detail ink card), `95051d3` (Reports), `b866c4a` (Ask), `95f1b43` (More), `f11ae4e` (docs). Issue #111 closed on GitHub after pushing main (`d5b7dae..7b27f6b`).
-- L11 (release): `7b27f6b` `chore(release): bump py-core, web, desktop and Android to 0.14.0 (#111)` updates the 14 manifests/locks/docs (Android `versionCode = 32`, `versionName = "0.14.0"`). Android gate after bump: BUILD SUCCESSFUL in 1 m 21 s, 69 suites, 535 tests, 0 failures/errors/skipped. Tag `v0.14.0` pushed with `main`; release workflow run `52604844425` started (result pending).
+- L11 (release): `7b27f6b` `chore(release): bump py-core, web, desktop and Android to 0.14.0 (#111)` updates the 14 manifests/locks/docs (Android `versionCode = 32`, `versionName = "0.14.0"`). Android gate after bump: BUILD SUCCESSFUL in 1 m 21 s, 69 suites, 535 tests, 0 failures/errors/skipped. Tag `v0.14.0` pushed with `main`; release workflow run `52604844425` started.
+- L12 (release result): Release workflow run `52604844425` completed successfully: Build release APK, Verify and checksum, Publish GitHub release and all jobs green (non-blocking Node 20 deprecation annotation on `softprops/action-gh-release`). GitHub release `v0.14.0` published at https://github.com/artur282/fin/releases/tag/v0.14.0 with assets `fin-android.apk`, `Fin_0.14.0_amd64.AppImage`, `Fin_0.14.0_x64-setup.exe`, `py_core-0.14.0-py3-none-any.whl`, `py_core-0.14.0.tar.gz`, `SHA256SUMS` and `SHA256SUMS.sig`.
