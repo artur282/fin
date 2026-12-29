@@ -217,6 +217,40 @@ rejects cleartext.
   passphrase the file is plaintext v1; with one it is the portable encrypted v2
   envelope. See [Backup and restore](#backup-and-restore).
 
+### UI and design system
+
+- **Señal implementation** — tokens are sourced from `design/senal/tokens.json`
+  and applied in `ui/theme` (`Color.kt`, `Type.kt`, `Theme.kt`): always light,
+  square (0 radius), 2 dp ink borders, no shadows and no Material You or
+  dynamic color. `ui/components` holds the primitives split by purpose
+  (surfaces, buttons, inputs, feedback, overlays, navigation, money, charts and
+  layout), with `FinTheme` previews in `SenalPreviews.kt`. See
+  [docs/design-system.md](docs/design-system.md).
+- **Adaptive navigation** — Navigation Compose 2.10.1 type-safe `@Serializable`
+  routes in `ui/navigation/AppRoutes.kt` cover the 5 top-level tabs plus
+  account, move, feature and connect destinations. `FinRoot` hosts the
+  `NavHost`, hides the bottom bar on details, swaps it for
+  `SenalNavigationRail` at ≥600 dp, keeps the 720 dp readable column and shares
+  hoisted `MovesViewModel`/`AccountsViewModel` instances between lists and
+  details.
+- **Screen polish** — More is a searchable hub of 11 destinations in 3 sections
+  with monogram rows and an empty state; Home uses flat monthly stat tiles;
+  Moves groups entries by day with a pinned **New move** action; Reports and
+  Forecast render flat Canvas signed bar charts (plus category meters) with
+  accessible summaries; Ask adds suggestions, IME insets, attachment rows and
+  Confirm/Dismiss draft cards; Settings is split into section files under
+  `ui/settings/`.
+- **Accessibility** — headings on page/section titles, button/tab/checkbox
+  roles, ≥48 dp targets, merged clickable rows, live regions and state
+  descriptions on loading/errors/validation, progress semantics where
+  implemented, chart `contentDescription` summaries and `translateUiText` for
+  spoken strings; text wraps instead of clipping at 200% font scale.
+- **Tests and gaps** — JVM unit tests cover tokens, routes, More filtering,
+  Home/Moves/Subscriptions presentation, charts, Ask helpers, Settings
+  formatting, onboarding accessibility and i18n (`LocalizedTextTest`). Compose
+  previews live in `SenalPreviews.kt`; screenshot/Compose UI test tooling is
+  intentionally deferred (D4).
+
 ## Backup and restore
 
 A local profile exports its ledger to a UTF-8 JSON document and restores it
