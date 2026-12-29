@@ -223,8 +223,8 @@ rejects cleartext.
   and applied in `ui/theme` (`Color.kt`, `Type.kt`, `Theme.kt`): always light,
   square (0 radius), 2 dp ink borders, no shadows and no Material You or
   dynamic color. `ui/components` holds the primitives split by purpose
-  (surfaces, buttons, inputs, feedback, overlays, navigation, money, charts and
-  layout), with `FinTheme` previews in `SenalPreviews.kt`. See
+  (surfaces, buttons, inputs, feedback, overlays, navigation, motion, money,
+  charts and layout), with `FinTheme` previews in `SenalPreviews.kt`. See
   [docs/design-system.md](docs/design-system.md).
 - **AI-first adaptive navigation** — Navigation Compose 2.10.1 type-safe
   `@Serializable` routes in `ui/navigation/AppRoutes.kt` cover the 5 top-level
@@ -235,15 +235,19 @@ rejects cleartext.
   visible), swaps it for `SenalNavigationRail` at ≥600 dp, keeps the 720 dp
   readable column and shares hoisted `MovesViewModel`/`AccountsViewModel`/
   `AskViewModel` instances across tabs and details.
-- **Screen polish** — More is a searchable hub of 11 destinations in 4 sections
-  (Planning 5, AI 2, Data 3, App 1) with monogram rows and an empty state;
-  Home uses flat monthly stat tiles; Moves groups entries by day with a pinned
-  **New move** action; Reports and Forecast render flat Canvas signed bar
-  charts (plus category meters) with accessible summaries; Ask is a
-  Gemini-style Señal chat (centered welcome, suggestions, LazyColumn thread,
-  fixed composer with Image/PDF/Text-Markdown attachments, local-provider
-  retries and Confirm/Dismiss draft cards); Settings is split into section
-  files under `ui/settings/`.
+- **Screen polish** — an editorial Señal layout: ink statement cards (Home
+  total balance, account balance, move amount, Ask welcome), `SenalSectionHeader`
+  headings with a hairline and trailing figure, square monogram plates,
+  square `SenalSheet` bottom sheets for move/transfer/account forms, animated
+  bar charts/meters, a flat hard-edged skeleton sweep and typing bars. Home
+  adds an income/expense split bar and monogram account rows; Moves groups
+  entries by day with day-net headers and monogram rows plus a pinned **New
+  move** action; Reports has a month stepper with directional month
+  transitions, a collapsed report-currency card (`Change`) and accessible
+  chart summaries; Ask opens with an ink welcome, ink user bubbles, animated
+  typing bars and Confirm/Dismiss draft cards; More is a searchable hub of 11
+  destinations in 4 sections with counted section headers and monogram rows;
+  Settings is split into section files under `ui/settings/`.
 - **Accessibility** — headings on page/section titles, button/tab/checkbox
   roles, ≥48 dp targets, merged clickable rows, live regions and state
   descriptions on loading/errors/validation, progress semantics where

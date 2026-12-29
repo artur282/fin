@@ -89,7 +89,8 @@ short (120-220 ms) and avoid scale or bounce.
 - **Buttons**: `SenalButton` and `SenalMicroButton` animate the pressed
   container through `InteractionSource` (120 ms): Primary `Signal` to
   `SignalDark`, Secondary `Paper` to `LightGray`, Danger `Ink` to `Muted`,
-  micro buttons `Paper` to `LightGray`.
+  micro buttons `Paper` to `LightGray`. `SenalIconButton` uses the same press
+  color and animates its background when it becomes enabled or disabled.
 - **Feedback**: `SenalErrorCard`, `SenalInlineError` and `NoticeCard` enter
   with `SenalAppear` (fade + vertical expand, 180-220 ms); `SenalDialog` fades
   in (`SenalAppear(expand = false)`).
@@ -97,7 +98,27 @@ short (120-220 ms) and avoid scale or bounce.
   `TransferFormDialog` and `ConfirmDeleteDialog` fire
   `HapticFeedbackType.Confirm`.
 - **Lists**: the Moves ledger is a `LazyColumn`; day cards use
-  `Modifier.animateItem()` so a new day animates into place.
+  `Modifier.animateItem()` so a new day animates into place. Ask turns use
+  `animateItem()` too, so a new question or answer slides into the thread.
+- **Sheets**: move, transfer and account forms open in `SenalSheet`, a square
+  `ModalBottomSheet` with an ink top rule and drag handle. It slides up from
+  the bottom and can be swiped down; `ConfirmDeleteDialog`, conflicts and
+  attach-file stay `SenalDialog`.
+- **Charts**: `SenalSignedBarChart` bars grow from the zero baseline
+  (`Animatable`, 420 ms); `SenalBarMeter` and `SenalSplitBar` animate their
+  fraction from zero on first composition and animate between values on later
+  changes.
+- **Loading**: `SenalSkeleton` bars keep their flat light-gray plates and are
+  swept by a hard-edged ink band (no gradient). The Ask pending turn uses
+  `SenalTypingIndicator`, four square signal bars rising in a wave, instead of
+  a spinner.
+- **Paged data and disclosure**: the Reports month body switches with
+  `AnimatedContent` that slides from the end for a newer `YYYY-MM` and from
+  the start for an older one (fade included, 180-220 ms); the report-currency
+  panel and the choice dropdowns in the move/account sheets expand with
+  `AnimatedVisibility` + `expandVertically`/`fadeIn`. Ask composer attach and
+  send buttons animate their background color when their enabled state
+  changes.
 
 ## Motion rules for new screens
 
@@ -106,6 +127,11 @@ short (120-220 ms) and avoid scale or bounce.
 - Add a transition only when a route changes context (tab vs detail); do not
   add per-element entrance animations on every mount.
 - Use `animateItem()` on lazy items that can be inserted or removed.
+- Use `AnimatedContent` when the user pages one data set (month, period) and
+  pick the slide direction from the old and new values.
+- Use `SenalSheet` for forms and `SenalDialog` for short decisions.
+- Keep durations between 120 and 240 ms, use linear/fast-out easing and never
+  add bounce, springs or gradient sweeps; system animator scale still applies.
 
 ## Component catalogue
 
@@ -113,15 +139,15 @@ All components live in `com.artur282.fin.ui.components`.
 
 | File | Composables / helpers | Notes |
 | --- | --- | --- |
-| `SenalSurfaces.kt` | `SenalCard`, `SenalLabel`, `SenalSectionTitle`, `SenalDivider`, `SenalKeyValueRow`, `SenalField` | Card is square, 2 dp ink border, 0 elevation, 16 dp padding. `SenalSectionTitle` adds `heading()` semantics. Labels are uppercased. Key-value values wrap instead of clipping. |
-| `SenalButtons.kt` | `SenalButton`, `SenalMicroButton`, `SenalButtonVariant` (`Primary`, `Secondary`, `Danger`) | Square, 2 dp ink border, zero elevation, 48 dp minimum height. `SenalMicroButton` is 48×48 dp minimum with `Role.Button`. |
+| `SenalSurfaces.kt` | `SenalCard`, `SenalLabel`, `SenalSectionTitle`, `SenalSectionHeader`, `SenalMonogram`, `SenalDivider`, `SenalKeyValueRow`, `SenalField` | Card is square, 2 dp ink border, 0 elevation, 16 dp padding; accepts `background` and `contentColor` (pass `Ink` + `Paper` for ink statement cards). `SenalSectionHeader` is the editorial heading: optional 8 dp `Signal` square, uppercase `heading()` title, 1 dp hairline filling the row and optional trailing label; works on paper and ink via `color`/`ruleColor`/`trailingColor`. `SenalMonogram` is the 40 dp square plate (light gray, 2 dp ink border) for rows. `SenalSectionTitle` adds `heading()` semantics. Labels are uppercased. Key-value values wrap instead of clipping. |
+| `SenalButtons.kt` | `SenalButton`, `SenalMicroButton`, `SenalIconButton`, `SenalButtonVariant` (`Primary`, `Secondary`, `Danger`) | Square, 2 dp ink border, zero elevation, 48 dp minimum height. `SenalMicroButton` is 48×48 dp minimum with `Role.Button`. `SenalIconButton` is a 48 dp square glyph button (`symbol`) that takes a translated `contentDescription` as its accessible name; used by the Reports month stepper. |
 | `SenalInputs.kt` | `SenalTextField` | Labelled `BasicTextField` with 2 dp ink border, placeholder, password mode, keyboard type and IME action/submit. |
-| `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState`, `SenalInlineError`, `SenalSkeleton` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading and skeleton are polite live regions + `stateDescription`; skeleton renders flat light-gray placeholder bars for first loads. `SenalInlineError` is the single inline form/dialog error. |
-| `SenalOverlays.kt` | `SenalDialog` | Square 2 dp border dialog; content scrolls inside `heightIn(max = 560.dp)` with `imePadding()`. |
+| `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState`, `SenalInlineError`, `SenalSkeleton` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading and skeleton are polite live regions + `stateDescription`; skeleton renders flat light-gray plates swept by a hard-edged ink band. `SenalInlineError` is the single inline form/dialog error. |
+| `SenalOverlays.kt` | `SenalDialog`, `SenalSheet` | Square 2 dp border dialog; content scrolls inside `heightIn(max = 560.dp)` with `imePadding()`. `SenalSheet` is the square `ModalBottomSheet` for forms: ink top rule, 40×4 dp drag handle, Paper container, zero radius, scrollable content up to 620 dp with `imePadding()`. |
 | `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. Bottom bar is the ink bar with 5 `Role.Tab` items, `heightIn(min = 60.dp)`, single-line labels (0.6 sp tracking) and a 1.3x font-scale cap; `barLabel()` uses `Movs` for Spanish Moves. Rail is the 96 dp paper/ink wide-layout navigation with the same label rules. |
-| `SenalMotion.kt` | `SenalAppear` | Enter-only fade (+vertical expand) for error, inline error, notice and dialog; one-shot standard Compose animation. |
-| `SenalMoney.kt` | `SenalMoney` | Money figure with `SenalNumber` by default and explicit color override (positive/ink/signal). |
-| `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged, localized `contentDescription` summary on the bar chart. Geometry is pure Kotlin. |
+| `SenalMotion.kt` | `SenalAppear`, `SenalTypingIndicator` | `SenalAppear` is the enter-only fade (+vertical expand) for error, inline error, notice and dialog. `SenalTypingIndicator` is the Ask pending state: four animated `Signal` square bars plus label, polite live region + `stateDescription`. |
+| `SenalMoney.kt` | `SenalMoney` | Money figure with `SenalNumber` by default and explicit color override (positive/ink/signal; `SignalOnDark` on ink cards). |
+| `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `SenalSplitBar`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalSplitFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged, localized `contentDescription` summary on the bar chart. Bars grow from the baseline and meter/split fractions animate from zero. `SenalSplitBar` is the decorative income/expense share bar (positive over signal track) whose share comes from the pure `senalSplitFraction`. Geometry and fractions are pure Kotlin. |
 | `SenalLayout.kt` | `Modifier.senalContentWidth()` | Caps content at 720 dp and fills available height/width. |
 
 Example composition:
@@ -139,15 +165,36 @@ SenalCard {
 }
 ```
 
+Statement surface (ink card):
+
+```kotlin
+SenalCard(background = Ink, contentColor = Paper) {
+    SenalSectionHeader(
+        title = "Total balance",
+        color = Paper,
+        ruleColor = Paper,
+    )
+    Spacer(Modifier.height(10.dp))
+    Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
+        SenalLabel("EUR", color = Gray)
+        SenalMoney("€1,475.50", color = Paper, style = SenalNumberLarge)
+    }
+}
+```
+
+On ink cards use `Paper` for primary text, `Gray` for secondary labels and
+`SignalOnDark` for negative figures.
+
 ## Previews
 
 - `ui/components/SenalPreviews.kt` is the Compose preview catalogue. Every
   preview is a private `@Preview` composable wrapped in `FinTheme` (through
   `SenalPreviewContainer` or directly for dialogs/bars) with
   `showBackground = true`; most container previews use `widthDp = 360`.
-- Covered primitives: page header, card, label, section title, key-value row,
-  field, primary/secondary/danger/micro buttons, text field, error card,
-  dialog, loading, skeleton, inline error, empty state, money, bottom bar and
+- Covered primitives: page header, card, label, section title, section header,
+  monogram, key-value row, field, primary/secondary/danger/micro/icon buttons,
+  text field, error card, dialog, loading, skeleton, inline error, empty state,
+  money, split bar, typing indicator, ink statement card, bottom bar and
   navigation rail. `AskScreen` adds previews for the AI welcome state and the
   chat composer.
 - Preview tooling dependencies are `compose-ui-tooling-preview` (implementation)
@@ -216,27 +263,41 @@ To add a destination:
 ## Screen patterns
 
 - **More hub** (`ui/features/MoreEntries.kt`, `MoreScreen.kt`): 11 destinations
-  in 4 ordered sections (Planning 5, AI 2, Data 3, App 1 — App holds Settings),
-  each a 56 dp clickable row with square monogram badge, title, one-line detail
-  and chevron. AI Ask is the top-level AI tab instead of a More entry.
-  `MoreScreen` keeps a `rememberSaveable` search query, filters via pure
+  in 4 ordered sections (Planning 5, AI 2, Data 3, App 1 — App holds Settings).
+  Each section renders a `SenalSectionHeader` with the entry count outside the
+  card, then a bordered card of 56 dp rows with a `SenalMonogram` plate, title,
+  one-line detail and chevron. AI Ask is the top-level AI tab instead of a More
+  entry. `MoreScreen` keeps a `rememberSaveable` search query, filters via pure
   `filterMoreSections(query)` (title/detail, case-insensitive, empty sections
   dropped), offers Clear and shows a `SenalEmptyState` when nothing matches.
-- **Home** (`ui/home/HomePresentation.kt`, `HomeScreen.kt`): total-balance
-  card, monthly overview with three flat `MonthStatTile`s (Income, Expenses,
-  Net) and account rows with `Role.Button`, merged semantics and chevron.
-  Pure helpers `balanceTotals` and `monthStats` keep formatting testable.
+- **Home** (`ui/home/HomePresentation.kt`, `HomeScreen.kt`): the total balance
+  is an ink statement card with one row per currency (`Gray` currency label,
+  `Paper` figure, `SignalOnDark` for negative). The month card uses
+  `SenalSectionHeader` with the month as trailing label, the income/expense
+  `SenalSplitBar` (`senalSplitFraction`) and three flat stat rows. Account rows
+  carry a `SenalMonogram` from `accountMonogram`, and `New account` sits above
+  side-by-side `All accounts` / `Archived` secondary buttons. Pure helpers
+  `balanceTotals`, `monthStats`, `accountMonogram` and `homeFailedWithoutData`
+  keep formatting and state testable.
 - **Moves** (`ui/moves/MovesPresentation.kt`, `MovesScreen.kt`): day-grouped
-  list using `groupMovesByDate` with date section titles, signed amounts
-  colored by `moveAmountTone`, pending/conflict labels, `New transfer`, and a
-  pinned `New move` bar at the bottom, separated by an ink divider. Sync,
-  conflicts and transfer flows are unchanged.
+  `LazyColumn` ledger. Each day opens with a `SenalSectionHeader` showing the
+  date and the day net (`dayNetMinor`, signed in the first item's currency,
+  colored by sign). Rows carry a monogram (`moveBadgeText`: `TR` for transfers,
+  category initial, counterparty initial or the amount sign `+`/`-`), signed
+  amounts colored by `moveAmountTone`, pending/conflict labels. Move and
+  transfer forms open in `SenalSheet`, account form too; `ChoiceField`
+  dropdowns expand with `AnimatedVisibility`. Sync, conflicts and transfer
+  flows are unchanged.
 - **Reports and Forecast** (`ui/reports/ReportsCharts.kt`, `ReportsScreen.kt`,
-  `ui/features/ForecastScreen.kt`): Reports renders a signed monthly cashflow
-  bar chart and top-category meter bars; Forecast renders projected-net bars
-  plus per-month cards. `monthlyCashflowBars`, `categoryShareFractions`,
-  `forecastNetBars` and `compactMonthLabel` convert existing DTOs without
-  changing ViewModel contracts.
+  `ui/features/ForecastScreen.kt`): Reports opens with a collapsed report
+  currency card (`SenalSectionHeader`, active currency as trailing, `Change`
+  micro button, expandable field/`Load currency`), then a month card with a
+  `SenalIconButton` stepper (`‹`/`›` with accessible names), the month body in
+  a directional `AnimatedContent`, a split bar and the income/expense/net
+  rows. Charts and cards use `SenalSectionHeader`; the signed bar chart and
+  category meters animate. Forecast renders projected-net bars plus per-month
+  cards. `monthlyCashflowBars`, `categoryShareFractions`, `forecastNetBars`,
+  `compactMonthLabel` and `senalSplitFraction` stay pure.
 - **Settings** (`ui/settings/SettingsScreen.kt`): a ~195-line orchestrator with
   its public signature preserved. Sections live in
   `SettingsProfileSection.kt` (local profile + session),
@@ -247,11 +308,14 @@ To add a destination:
   Destructive actions keep confirmation; `SettingsChoiceField` uses
   `Role.DropdownList` / `Role.RadioButton` with 48 dp options.
 - **Ask** (`ui/features/AskUi.kt`, `AskScreen.kt`): AI-first chat in Señal
-  skin (compact brand top bar, New chat, centered welcome with
-  greeting/suggestions/providers shortcut, `LazyColumn` thread with right
-  user bubbles and left assistant answers, fixed composer above the tab bar
-  and keyboard). Composer offers Image, PDF and Text/Markdown attachments;
-  local mode injects bounded text facts and local transport retries transient
+  skin (compact brand top bar, New chat, ink statement welcome card with
+  greeting, `Try asking` section header and suggestion rows, providers
+  shortcut, `LazyColumn` thread with right-aligned ink user bubbles and
+  left-aligned assistant answers, fixed composer above the tab bar and
+  keyboard). A pending answer shows `SenalTypingIndicator`; turns animate with
+  `animateItem()`; composer attach and send buttons animate their enabled
+  colors. Composer offers Image, PDF and Text/Markdown attachments; local mode
+  injects bounded text facts and local transport retries transient
   network/429/5xx failures with the HTTP timeout aligned to the 120 s chat
   timeout. Attachment rows have 48 dp Remove buttons, errors use
   `SenalInlineError`, and Draft cards keep Primary Confirm / Secondary Dismiss.
@@ -332,11 +396,11 @@ UI-related JVM tests (no network, no paid services):
 | `ui/FinTabTest` | Spanish bar label shortens only Moves (`Movs`), English stays `Moves` |
 | `ui/navigation/AppRoutesTest` | Route serialization round-trips, 5-tab mapping, detail routes, 600 dp rail breakpoint |
 | `ui/features/MoreEntriesTest` | 11 entries, 4 sections, Settings entry, monograms, case-insensitive filter, section omission, order |
-| `ui/home/HomePresentationTest` | `balanceTotals` grouping/sorting, `monthStats` formatting/tones and `homeFailedWithoutData` (error card only, no empty cards) |
-| `ui/moves/MovesPresentationTest` | `groupMovesByDate` ordering and `moveAmountTone` |
+| `ui/home/HomePresentationTest` | `balanceTotals` grouping/sorting, `monthStats` formatting/tones, `accountMonogram` and `homeFailedWithoutData` (error card only, no empty cards) |
+| `ui/moves/MovesPresentationTest` | `groupMovesByDate` ordering, `moveAmountTone`, `dayNetMinor` and `moveBadgeText` |
 | `ui/features/SubscriptionsPresentationTest` | Deterministic `orderSubscriptions` ordering and input immutability |
 | `ui/features/AskUiTest` | `canSend`, `canSubmit` (attachment-only), `askSuggestions`, attachment MIME/extension resolution and new chat copy |
-| `ui/components/SenalChartsTest` | Signed bar geometry, meter fraction and chart summary text |
+| `ui/components/SenalChartsTest` | Signed bar geometry, meter fraction, `senalSplitFraction` and chart summary text |
 | `ui/reports/ReportsChartsTest` | Cashflow bars, category fractions, forecast bars and month labels |
 | `ui/settings/SettingsFormatTest` | `formatBytes` and `updatePhaseLabel` |
 | `ui/onboarding/OnboardingAccessibilityTest` | Onboarding progress labels/fractions and choice field descriptions |
@@ -363,7 +427,10 @@ Expectations:
    by updating `tokens.json`, `Color.kt` and `SenalTokensTest`.
 2. **Components** — build from `ui/components` primitives; put new reusable
    primitives in the owning `Senal*.kt` file without changing public
-   signatures or adding elevation/rounding.
+   signatures or adding elevation/rounding. Forms and creation flows use
+   `SenalSheet`; short decisions use `SenalDialog`; section headings inside
+   cards and page groups use `SenalSectionHeader`; list rows open with a
+   `SenalMonogram`.
 3. **Previews** — add a private `@Preview` in `SenalPreviews.kt` (or the
    screen file) wrapped in `FinTheme` with `showBackground = true`.
 4. **Navigation** — add a `@Serializable` route in `AppRoutes.kt`; register a
