@@ -4,7 +4,7 @@
 # build.gradle.kts and the README).
 
 [versions]
-agp = "9.4.0"
+agp = "9.5.3"
 kotlin = "2.4.20"
 composeBom = "2026.09.00"
 coreKtx = "1.19.0"
