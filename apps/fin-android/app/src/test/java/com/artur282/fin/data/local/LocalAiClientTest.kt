@@ -476,6 +476,65 @@ class LocalAiClientTest {
     }
 
     @Test
+    fun transientNetworkAndServerFailuresRetryThenSucceed() = runTest {
+        var calls = 0
+        val engine = MockEngine {
+            calls += 1
+            when (calls) {
+                1 -> throw IOException("connection reset")
+                2 -> respond(
+                    content = "busy",
+                    status = HttpStatusCode.ServiceUnavailable,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                else -> respond(
+                    content = """{"choices":[{"message":{"role":"assistant","content":"recovered"}}]}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            }
+        }
+        val client = LocalAiClient(
+            HttpClient(engine) { expectSuccess = false },
+            maxRetries = 2,
+            retryDelayMillis = 0L,
+        )
+        val response = client.chat(
+            provider = provider("opencode", "deepseek-v4.1-flash"),
+            apiKey = "sk-secret",
+            messages = listOf(LocalAiMessage("user", "ping")),
+        )
+        assertEquals(3, calls)
+        assertEquals("recovered", response.text)
+        assertEquals("opencode", response.provider)
+    }
+
+    @Test
+    fun retriesStopAtTheConfiguredLimit() = runTest {
+        var calls = 0
+        val engine = MockEngine {
+            calls += 1
+            throw IOException("still down")
+        }
+        val client = LocalAiClient(
+            HttpClient(engine) { expectSuccess = false },
+            maxRetries = 2,
+            retryDelayMillis = 0L,
+        )
+        val error = runCatching {
+            client.chat(
+                provider = provider("opencode", "deepseek-v4.1-flash"),
+                apiKey = "sk-secret",
+                messages = listOf(LocalAiMessage("user", "ping")),
+            )
+        }.exceptionOrNull()
+        assertTrue(error is LocalAiCallException)
+        assertEquals(LocalAiErrorKind.NETWORK, (error as LocalAiCallException).kind)
+        assertEquals("Could not reach opencode.", error.message)
+        assertEquals(3, calls)
+    }
+
+    @Test
     fun missingKeyAndInvalidRequestsFailBeforeAnySocketCall() = runTest {
         var calls = 0
         val engine = MockEngine {

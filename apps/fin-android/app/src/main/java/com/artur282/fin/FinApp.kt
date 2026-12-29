@@ -78,7 +78,10 @@ class AppContainer(context: Context) {
         }
         install(HttpTimeout) {
             connectTimeoutMillis = 15_000
-            requestTimeoutMillis = 60_000
+            // Align with LocalAiClient.CHAT_TIMEOUT_MILLIS (120 s); the old 60 s
+            // request timeout cut long chat completions off as false network errors.
+            requestTimeoutMillis = 120_000
+            socketTimeoutMillis = 120_000
         }
     }
     private val localAiKeys = EncryptedLocalAiKeyStore(appContext)

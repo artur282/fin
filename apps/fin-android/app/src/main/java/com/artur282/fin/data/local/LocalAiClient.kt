@@ -14,6 +14,7 @@ import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -166,6 +167,8 @@ internal data class LocalAiChatResponse(
 internal class LocalAiClient(
     private val http: HttpClient,
     private val timeoutMillis: Long = CHAT_TIMEOUT_MILLIS,
+    private val maxRetries: Int = DEFAULT_MAX_RETRIES,
+    private val retryDelayMillis: Long = DEFAULT_RETRY_DELAY_MILLIS,
 ) {
 
     suspend fun chat(
@@ -441,38 +444,69 @@ internal class LocalAiClient(
     }
 
     private suspend fun execute(provider: String, built: BuiltRequest): String {
-        val status: Int
-        val text: String
-        try {
-            val result = withContext(Dispatchers.IO) {
-                withTimeout(timeoutMillis) {
-                    val response = http.post(built.url) {
-                        built.headers.forEach { (name, value) -> header(name, value) }
-                        contentType(ContentType.Application.Json)
-                        setBody(TextContent(built.body.toString(), ContentType.Application.Json))
+        var attempt = 0
+        while (true) {
+            val status: Int
+            val text: String
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    withTimeout(timeoutMillis) {
+                        val response = http.post(built.url) {
+                            built.headers.forEach { (name, value) -> header(name, value) }
+                            contentType(ContentType.Application.Json)
+                            setBody(TextContent(built.body.toString(), ContentType.Application.Json))
+                        }
+                        response.status.value to response.bodyAsText()
                     }
-                    response.status.value to response.bodyAsText()
                 }
+                status = result.first
+                text = result.second
+            } catch (e: TimeoutCancellationException) {
+                if (attempt < maxRetries) {
+                    waitBeforeRetry(attempt)
+                    attempt += 1
+                    continue
+                }
+                throw LocalAiCallException(
+                    LocalAiErrorKind.NETWORK,
+                    "Could not reach $provider.",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ResponseException) {
+                val code = e.response.status.value
+                if (isRetryableStatus(code) && attempt < maxRetries) {
+                    waitBeforeRetry(attempt)
+                    attempt += 1
+                    continue
+                }
+                throw statusError(provider, code)
+            } catch (e: Exception) {
+                if (attempt < maxRetries) {
+                    waitBeforeRetry(attempt)
+                    attempt += 1
+                    continue
+                }
+                throw LocalAiCallException(
+                    LocalAiErrorKind.NETWORK,
+                    "Could not reach $provider.",
+                )
             }
-            status = result.first
-            text = result.second
-        } catch (e: TimeoutCancellationException) {
-            throw LocalAiCallException(
-                LocalAiErrorKind.NETWORK,
-                "Could not reach $provider.",
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: ResponseException) {
-            throw statusError(provider, e.response.status.value)
-        } catch (e: Exception) {
-            throw LocalAiCallException(
-                LocalAiErrorKind.NETWORK,
-                "Could not reach $provider.",
-            )
+            if (isRetryableStatus(status) && attempt < maxRetries) {
+                waitBeforeRetry(attempt)
+                attempt += 1
+                continue
+            }
+            if (status !in 200..299) throw statusError(provider, status)
+            return text
         }
-        if (status !in 200..299) throw statusError(provider, status)
-        return text
+    }
+
+    private fun isRetryableStatus(status: Int): Boolean = status == 429 || status in 500..599
+
+    private suspend fun waitBeforeRetry(attempt: Int) {
+        if (retryDelayMillis <= 0L) return
+        delay(retryDelayMillis * (1L shl attempt))
     }
 
     private fun statusError(provider: String, status: Int): LocalAiCallException = when (status) {
@@ -657,6 +691,8 @@ internal class LocalAiClient(
 
     companion object {
         const val CHAT_TIMEOUT_MILLIS = 120_000L
+        const val DEFAULT_MAX_RETRIES = 2
+        const val DEFAULT_RETRY_DELAY_MILLIS = 250L
         const val MOCK_RECEIPT_JSON =
             """{"merchant":"Mock Merchant","date":"2026-01-15","amount_minor":1250,"currency":"EUR"}"""
         private const val HEX = "0123456789ABCDEF"
