@@ -43,39 +43,41 @@ fun SenalErrorCard(
     requestId: String? = null,
     onRetry: (() -> Unit)? = null,
 ) {
-    Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics {
-                liveRegion = LiveRegionMode.Assertive
-                stateDescription = message
-            },
-        shape = RectangleShape,
-        color = Paper,
-        contentColor = Signal,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(2.dp, Signal),
-    ) {
-        Column(Modifier.padding(16.dp)) {
-            SenalLabel("Error", color = Signal)
-            Spacer(Modifier.height(6.dp))
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
-            if (!requestId.isNullOrBlank()) {
+    SenalAppear {
+        Surface(
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics {
+                    liveRegion = LiveRegionMode.Assertive
+                    stateDescription = message
+                },
+            shape = RectangleShape,
+            color = Paper,
+            contentColor = Signal,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(2.dp, Signal),
+        ) {
+            Column(Modifier.padding(16.dp)) {
+                SenalLabel("Error", color = Signal)
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "REF $requestId",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
-                )
-            }
-            if (onRetry != null) {
-                Spacer(Modifier.height(12.dp))
-                SenalButton(
-                    text = "Retry",
-                    onClick = onRetry,
-                    variant = SenalButtonVariant.Secondary,
-                )
+                Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
+                if (!requestId.isNullOrBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "REF $requestId",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                }
+                if (onRetry != null) {
+                    Spacer(Modifier.height(12.dp))
+                    SenalButton(
+                        text = "Retry",
+                        onClick = onRetry,
+                        variant = SenalButtonVariant.Secondary,
+                    )
+                }
             }
         }
     }
@@ -117,14 +119,16 @@ fun SenalEmptyState(text: String, modifier: Modifier = Modifier) {
 /** Single inline error treatment used inside forms, dialogs and feature screens. */
 @Composable
 fun SenalInlineError(message: String, modifier: Modifier = Modifier) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = Signal,
-        modifier = modifier
-            .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
+    SenalAppear {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = Signal,
+            modifier = modifier
+                .fillMaxWidth()
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
 /**

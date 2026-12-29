@@ -21,9 +21,13 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -122,6 +126,16 @@ fun SenalBottomBar(
         ) {
             FinTab.entries.forEach { tab ->
                 val isSelected = tab == selected
+                val labelColor by animateColorAsState(
+                    targetValue = if (isSelected) Paper else Gray,
+                    animationSpec = tween(180),
+                    label = "tabLabelColor",
+                )
+                val indicator by animateFloatAsState(
+                    targetValue = if (isSelected) 1f else 0f,
+                    animationSpec = tween(200),
+                    label = "tabIndicator",
+                )
                 Column(
                     modifier = Modifier
                         .weight(1f)
@@ -137,7 +151,7 @@ fun SenalBottomBar(
                     Text(
                         text = barLabel(tab).upper(),
                         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                        color = if (isSelected) Paper else Gray,
+                        color = labelColor,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis,
@@ -148,7 +162,11 @@ fun SenalBottomBar(
                         Modifier
                             .width(18.dp)
                             .height(2.dp)
-                            .background(if (isSelected) Signal else Color.Transparent),
+                            .graphicsLayer {
+                                scaleX = indicator
+                                alpha = indicator
+                            }
+                            .background(Signal),
                     )
                 }
             }
@@ -182,6 +200,21 @@ fun SenalNavigationRail(
             ) {
                 FinTab.entries.forEach { tab ->
                     val isSelected = tab == selected
+                    val itemBackground by animateColorAsState(
+                        targetValue = if (isSelected) Ink else Paper,
+                        animationSpec = tween(180),
+                        label = "railItemBackground",
+                    )
+                    val labelColor by animateColorAsState(
+                        targetValue = if (isSelected) Paper else Ink,
+                        animationSpec = tween(180),
+                        label = "railLabelColor",
+                    )
+                    val indicator by animateFloatAsState(
+                        targetValue = if (isSelected) 1f else 0f,
+                        animationSpec = tween(200),
+                        label = "railIndicator",
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -191,14 +224,14 @@ fun SenalNavigationRail(
                                 role = Role.Tab,
                                 onClick = { onSelect(tab) },
                             )
-                            .background(if (isSelected) Ink else Paper),
+                            .background(itemBackground),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = barLabel(tab).upper(),
                             style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.6.sp),
-                            color = if (isSelected) Paper else Ink,
+                            color = labelColor,
                             maxLines = 1,
                             softWrap = false,
                             overflow = TextOverflow.Ellipsis,
@@ -209,7 +242,11 @@ fun SenalNavigationRail(
                             Modifier
                                 .width(18.dp)
                                 .height(2.dp)
-                                .background(if (isSelected) Signal else Color.Transparent),
+                                .graphicsLayer {
+                                    scaleX = indicator
+                                    alpha = indicator
+                                }
+                                .background(Signal),
                         )
                     }
                 }

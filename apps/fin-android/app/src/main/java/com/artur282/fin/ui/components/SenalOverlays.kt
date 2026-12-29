@@ -30,25 +30,27 @@ fun SenalDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            shape = RectangleShape,
-            color = Paper,
-            contentColor = Ink,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            border = BorderStroke(2.dp, Ink),
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 560.dp)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(16.dp),
+        SenalAppear(expand = false) {
+            Surface(
+                shape = RectangleShape,
+                color = Paper,
+                contentColor = Ink,
+                tonalElevation = 0.dp,
+                shadowElevation = 0.dp,
+                border = BorderStroke(2.dp, Ink),
             ) {
-                SenalSectionTitle(title)
-                Spacer(Modifier.height(12.dp))
-                content()
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 560.dp)
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(16.dp),
+                ) {
+                    SenalSectionTitle(title)
+                    Spacer(Modifier.height(12.dp))
+                    content()
+                }
             }
         }
     }

@@ -1,9 +1,14 @@
 package com.artur282.fin.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
@@ -13,6 +18,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
@@ -22,8 +29,10 @@ import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
+import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.SignalDark
 import java.util.Locale
 
 // Señal button primitives: square, bordered, flat.
@@ -45,11 +54,23 @@ fun SenalButton(
         SenalButtonVariant.Secondary -> Paper
         SenalButtonVariant.Danger -> Ink
     }
+    val pressedContainer = when (variant) {
+        SenalButtonVariant.Primary -> SignalDark
+        SenalButtonVariant.Secondary -> LightGray
+        SenalButtonVariant.Danger -> Muted
+    }
     val contentColor = when (variant) {
         SenalButtonVariant.Primary -> Paper
         SenalButtonVariant.Secondary -> Ink
         SenalButtonVariant.Danger -> Paper
     }
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val animatedContainer by animateColorAsState(
+        targetValue = if (pressed && enabled) pressedContainer else container,
+        animationSpec = tween(120),
+        label = "buttonContainer",
+    )
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = 48.dp),
@@ -57,7 +78,7 @@ fun SenalButton(
         shape = RectangleShape,
         border = BorderStroke(2.dp, Ink),
         colors = ButtonDefaults.buttonColors(
-            containerColor = container,
+            containerColor = animatedContainer,
             contentColor = contentColor,
             disabledContainerColor = LightGray,
             disabledContentColor = Gray,
@@ -70,6 +91,7 @@ fun SenalButton(
             disabledElevation = 0.dp,
         ),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+        interactionSource = interactionSource,
     ) {
         Text(text = text.upper(), style = MaterialTheme.typography.labelLarge)
     }
@@ -82,16 +104,29 @@ fun SenalMicroButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = if (enabled) (if (pressed) LightGray else Paper) else LightGray,
+        animationSpec = tween(120),
+        label = "microButtonBackground",
+    )
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .widthIn(min = 48.dp)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
         contentAlignment = Alignment.CenterStart,
     ) {
         Box(
             modifier = Modifier
-                .background(if (enabled) Paper else LightGray)
+                .background(background)
                 .border(2.dp, Ink)
                 .padding(horizontal = 10.dp, vertical = 6.dp),
         ) {

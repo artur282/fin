@@ -25,11 +25,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.CategoryEntity
+import com.artur282.fin.ui.components.SenalAppear
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalDialog
@@ -48,27 +51,29 @@ import com.artur282.fin.ui.theme.Signal
 
 @Composable
 internal fun NoticeCard(text: String, error: Boolean = false, onDismiss: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RectangleShape,
-        color = Paper,
-        contentColor = Ink,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-        border = BorderStroke(2.dp, if (error) Signal else Ink),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    SenalAppear {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RectangleShape,
+            color = Paper,
+            contentColor = Ink,
+            tonalElevation = 0.dp,
+            shadowElevation = 0.dp,
+            border = BorderStroke(2.dp, if (error) Signal else Ink),
         ) {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (error) Signal else Ink,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(8.dp))
-            SenalMicroButton(text = "Dismiss", onClick = onDismiss)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (error) Signal else Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                SenalMicroButton(text = "Dismiss", onClick = onDismiss)
+            }
         }
     }
 }
@@ -90,6 +95,7 @@ internal fun MoveFormDialog(
     onDismiss: () -> Unit,
     onDelete: (() -> Unit)?,
 ) {
+    val haptic = LocalHapticFeedback.current
     val selectableAccounts = accounts.filter { it.archivedAt == null || it.id == form.accountId }
     val currencies = selectableAccounts.map { it.currency }.distinct().sorted().let { list ->
         val selected = form.currency.ifBlank {
@@ -210,7 +216,10 @@ internal fun MoveFormDialog(
         Row(Modifier.fillMaxWidth()) {
             SenalButton(
                 text = if (form.saving) "Saving" else "Save",
-                onClick = onSave,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onSave()
+                },
                 enabled = !form.saving,
                 modifier = Modifier.weight(1f),
             )
@@ -265,6 +274,7 @@ internal fun TransferFormDialog(
     onSave: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val activeAccounts = accounts.filter { it.archivedAt == null }
     val fromAccount = activeAccounts.firstOrNull { it.id == form.fromAccountId }
     val toAccount = activeAccounts.firstOrNull { it.id == form.toAccountId }
@@ -288,7 +298,7 @@ internal fun TransferFormDialog(
         ChoiceField(
             label = "From account",
             value = fromName,
-            options = activeAccounts.map { it.id to "${it.name} · ${it.currency}" },
+            options = activeAccounts.map { it.id to "${translateUiText(it.name)} · ${it.currency}" },
             onSelect = { id -> id?.let(onFromAccountChange) },
             enabled = !form.saving && activeAccounts.isNotEmpty(),
         )
@@ -297,7 +307,7 @@ internal fun TransferFormDialog(
         ChoiceField(
             label = "To account",
             value = toName,
-            options = activeAccounts.map { it.id to "${it.name} · ${it.currency}" },
+            options = activeAccounts.map { it.id to "${translateUiText(it.name)} · ${it.currency}" },
             onSelect = { id -> id?.let(onToAccountChange) },
             enabled = !form.saving && activeAccounts.isNotEmpty(),
         )
@@ -378,7 +388,10 @@ internal fun TransferFormDialog(
         Row(Modifier.fillMaxWidth()) {
             SenalButton(
                 text = if (form.saving) "Saving" else "Save",
-                onClick = onSave,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onSave()
+                },
                 enabled = !form.saving,
                 modifier = Modifier.weight(1f),
             )
@@ -449,6 +462,7 @@ internal fun ConfirmDeleteDialog(
     val isTransfer = item.transferId != null
     val name = item.counterparty ?: item.description
         ?: if (isTransfer) "this transfer" else "this move"
+    val haptic = LocalHapticFeedback.current
     val title = if (isTransfer) "Delete transfer" else "Delete move"
     val message = if (isTransfer) {
         "Delete transfer? Both linked transactions will be deleted."
@@ -470,7 +484,10 @@ internal fun ConfirmDeleteDialog(
         Row(Modifier.fillMaxWidth()) {
             SenalButton(
                 text = "Delete",
-                onClick = onConfirm,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onConfirm()
+                },
                 variant = SenalButtonVariant.Danger,
                 modifier = Modifier.weight(1f),
             )

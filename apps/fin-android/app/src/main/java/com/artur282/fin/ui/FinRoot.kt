@@ -1,5 +1,11 @@
 package com.artur282.fin.ui
 
+import androidx.compose.animation.AnimatedContentTransitionScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
@@ -32,6 +38,7 @@ import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -414,6 +421,10 @@ private fun MainShell(
                         startDestination = AskRoute,
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
+                        enterTransition = navFadeEnter,
+                        exitTransition = navFadeExit,
+                        popEnterTransition = navFadeEnter,
+                        popExitTransition = navFadeExit,
                     ) {
                         composable<AskRoute> {
                             AskScreen(
@@ -478,7 +489,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<SettingsRoute> {
+                        composable<SettingsRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) {
                             val serverToolsContent: (@Composable () -> Unit)? = if (!local) {
                                 val exportViewModel: ServerExportViewModel = viewModel(
                                     key = "server-export",
@@ -543,7 +559,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<ConnectRoute> {
+                        composable<ConnectRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) {
                             val connectViewModel: ConnectViewModel = viewModel(
                                 factory = ConnectViewModel.factory(
                                     repository = container.connectRepository,
@@ -557,7 +578,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<AccountListRoute> { entry ->
+                        composable<AccountListRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) { entry ->
                             val route = entry.toRoute<AccountListRoute>()
                             AccountsScreen(
                                 viewModel = accountsViewModel,
@@ -579,7 +605,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<AccountDetailRoute> { entry ->
+                        composable<AccountDetailRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) { entry ->
                             val route = entry.toRoute<AccountDetailRoute>()
                             val accountViewModel: AccountDetailViewModel = viewModel(
                                 key = "account-${route.id}",
@@ -596,7 +627,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<MoveDetailRoute> { entry ->
+                        composable<MoveDetailRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) { entry ->
                             val route = entry.toRoute<MoveDetailRoute>()
                             TransactionDetailScreen(
                                 viewModel = movesViewModel,
@@ -606,7 +642,12 @@ private fun MainShell(
                             )
                         }
 
-                        composable<FeatureDetailRoute> { entry ->
+                        composable<FeatureDetailRoute>(
+                            enterTransition = detailSlideEnter,
+                            exitTransition = detailFadeExit,
+                            popEnterTransition = detailPopEnter,
+                            popExitTransition = detailSlideExit,
+                        ) { entry ->
                             val route = entry.toRoute<FeatureDetailRoute>()
                             FeatureDetail(
                                 container = container,
@@ -725,3 +766,26 @@ private fun FeatureDetail(
 
 private const val MODE_LOCAL = "local"
 private const val MODE_SERVER = "server"
+
+// Navigation motion: tabs cross-fade quickly; detail destinations slide in
+// from the end and slide back out on pop. Flat Señal surfaces, no scale.
+private val navFadeEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+    fadeIn(animationSpec = tween(180))
+}
+private val navFadeExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+    fadeOut(animationSpec = tween(140))
+}
+private val detailSlideEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+    slideIntoContainer(AnimatedContentTransitionScope.SlideDirection.Start, tween(220)) +
+        fadeIn(animationSpec = tween(220))
+}
+private val detailFadeExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+    fadeOut(animationSpec = tween(120))
+}
+private val detailPopEnter: AnimatedContentTransitionScope<NavBackStackEntry>.() -> EnterTransition = {
+    fadeIn(animationSpec = tween(180))
+}
+private val detailSlideExit: AnimatedContentTransitionScope<NavBackStackEntry>.() -> ExitTransition = {
+    slideOutOfContainer(AnimatedContentTransitionScope.SlideDirection.End, tween(200)) +
+        fadeOut(animationSpec = tween(200))
+}
