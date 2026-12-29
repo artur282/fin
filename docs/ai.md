@@ -56,10 +56,11 @@ fin ask "What is my forecast for the next three months?" --json
 
 The API builds a bounded context from real data: account balances (with
 `balance_formatted`), categories, the current month report, budgets, six
-forecast months, active subscriptions, aggregates, the user's
-`preferred_language` (`en` or `es`, set during onboarding or in Settings) and
-the last 20 transactions with `amount_formatted` major-unit strings (for
-example `-15,400.00 VES`). The system prompt tells the model to answer in that
+forecast months, active subscriptions, goals, planned events, investments,
+open reminders, the allocation settings, recent FX rates, aggregates, the
+user's `preferred_language` (`en` or `es`, set during onboarding or in
+Settings) and the last 20 transactions with `amount_formatted` major-unit
+strings (for example `-15,400.00 VES`). The system prompt tells the model to answer in that
 preferred language when present, otherwise in the question's language. The same
 preference localizes the web, desktop and Android interface in Spanish when set
 to `es` (#93); English is the default. The
@@ -76,12 +77,28 @@ counterparty, date, direction (`expense` or `income`), positive amount with
 
 Ask never writes to the ledger. Instead the model returns `proposed_actions`
 drafts: `create_transaction` (signed `amount_minor`, account/category ids
-validated against your real data, duplicate detection) or
-`create_planned_event` (with `recurrence` for monthly income/expenses). The web
-Ask page shows draft cards with **Confirm** / **Dismiss**; confirming calls the
-existing `POST /v1/transactions` or `POST /v1/planned-events` endpoint and
-refreshes the app data. Invalid drafts (unknown account/category or currency
-mismatch) are dropped server-side.
+validated against your real data, duplicate detection), `create_planned_event`
+(with `recurrence` for monthly income/expenses), `create_subscription`,
+`create_goal`, `create_budget`, `create_account` and `create_category`.
+Currencies are any 3-10 letter/digit code (for example USD, EUR, USDC, USDT,
+BTC), not a fixed list: when the user registers savings or money in a currency
+with no matching active account, the model proposes a `create_account` draft
+(name, currency, `account_type`, optional opening balance through
+`direction`/`amount_minor`) instead of saying the currency does not exist; a
+new category can be proposed with `create_category` (name, direction, optional
+`bucket`). The web Ask page shows draft cards with **Confirm** / **Dismiss**;
+confirming calls the existing `POST /v1/transactions`, `/v1/planned-events`,
+`/v1/subscriptions`, `/v1/goals`, `/v1/budgets`, `/v1/accounts` or
+`/v1/categories` endpoint and refreshes the app data. Invalid drafts (unknown
+account/category or currency mismatch) are dropped server-side.
+
+The web Ask composer accepts images/PDFs/text via the attach (+) button and
+also has a camera button that opens a live camera dialog (or falls back to a
+`capture="environment"` file input when `getUserMedia` is unavailable),
+capturing a JPEG of at most 1600 px on the longest side. Android has the same
+camera action using the system camera through a FileProvider URI and compresses
+oversized photos to the 5 MiB attachment limit. Local Android Ask mirrors the
+context, draft kinds and validation on-device with the configured provider.
 
 Without a provider, `/ask` returns `ai_unavailable` (503) and the CLI exits
 with code 3. `fin ask --no-ai` always exits 3 without a network call.
