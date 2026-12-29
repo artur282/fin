@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -14,6 +14,8 @@ const mocks = vi.hoisted(() => ({
   createSubscription: vi.fn(),
   createGoal: vi.fn(),
   createBudget: vi.fn(),
+  createAccount: vi.fn(),
+  createCategory: vi.fn(),
 }));
 
 vi.mock("../lib/api", () => ({
@@ -26,6 +28,8 @@ vi.mock("../lib/api", () => ({
     createSubscription: mocks.createSubscription,
     createGoal: mocks.createGoal,
     createBudget: mocks.createBudget,
+    createAccount: mocks.createAccount,
+    createCategory: mocks.createCategory,
   },
   describeError: (error: unknown) => ({
     message: error instanceof Error ? error.message : String(error),
@@ -190,10 +194,14 @@ describe("AskPage", () => {
     mocks.createSubscription.mockReset();
     mocks.createGoal.mockReset();
     mocks.createBudget.mockReset();
+    mocks.createAccount.mockReset();
+    mocks.createCategory.mockReset();
   });
 
   afterEach(() => {
     cleanup();
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("shows a disabled state with a link to AI settings when no provider is available", async () => {
@@ -615,6 +623,167 @@ describe("AskPage", () => {
         amount_minor: 6000,
         currency: "USD",
         rollover: false,
+      }),
+    );
+  });
+
+  it("confirms account and category drafts through their endpoints", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    const accountDraft: AIProposedAction = {
+      ...draftAction,
+      kind: "create_account",
+      direction: "income",
+      amount_minor: 150000,
+      amount_formatted: "1,500.00 USDC",
+      currency: "USDC",
+      account_id: null,
+      account_name: null,
+      date: null,
+      counterparty: null,
+      description: "Ahorro en USDC",
+      category_id: null,
+      category_name: null,
+      name: "Ahorro USDC",
+      recurrence: null,
+      account_type: "savings",
+      duplicate_transactions: [],
+    };
+    const categoryDraft: AIProposedAction = {
+      ...accountDraft,
+      kind: "create_category",
+      direction: "expense",
+      amount_minor: 0,
+      amount_formatted: "0.00 USD",
+      currency: "USD",
+      description: null,
+      name: "Cripto",
+      bucket: "savings",
+    };
+    mocks.askAI.mockResolvedValue({
+      ...answer,
+      proposed_actions: [accountDraft, categoryDraft],
+    });
+    mocks.createAccount.mockResolvedValue({
+      id: "acc-usdc",
+      name: "Ahorro USDC",
+      type: "savings",
+      currency: "USDC",
+      institution: null,
+      opening_balance_minor: 150000,
+      archived_at: null,
+      version: 1,
+      created_at: "2026-12-29T00:00:00Z",
+      updated_at: "2026-12-29T00:00:00Z",
+    });
+    mocks.createCategory.mockResolvedValue({
+      id: "cat-cripto",
+      parent_id: null,
+      name: "Cripto",
+      kind: "expense",
+      color: null,
+      bucket: "savings",
+      version: 1,
+      created_at: "2026-12-29T00:00:00Z",
+      updated_at: "2026-12-29T00:00:00Z",
+    });
+    renderPage();
+
+    await sendMessage("Registrá mi ahorro en USDC");
+    expect(await screen.findByText("Account draft")).toBeTruthy();
+    expect(screen.getByText("Ahorro USDC")).toBeTruthy();
+    expect(screen.getByText("Category draft")).toBeTruthy();
+    expect(screen.getByText("Cripto")).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.createAccount).toHaveBeenCalledWith({
+        name: "Ahorro USDC",
+        type: "savings",
+        currency: "USDC",
+        opening_balance_minor: 150000,
+      }),
+    );
+    expect(await screen.findByText('Created account "Ahorro USDC" (1500.00 USDC).')).toBeTruthy();
+
+    fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[0] as HTMLElement);
+    await waitFor(() =>
+      expect(mocks.createCategory).toHaveBeenCalledWith({
+        name: "Cripto",
+        kind: "expense",
+        bucket: "savings",
+      }),
+    );
+    expect(await screen.findByText('Created category "Cripto".')).toBeTruthy();
+  });
+
+  it("falls back to the capture file input when live camera is unavailable", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    renderPage();
+
+    const clickSpy = vi
+      .spyOn(HTMLInputElement.prototype, "click")
+      .mockImplementation(() => undefined);
+    fireEvent.click(await screen.findByRole("button", { name: "Take photo" }));
+
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    const capture = document.querySelector<HTMLInputElement>("#ask-camera-capture");
+    expect(capture?.getAttribute("capture")).toBe("environment");
+    expect(capture?.getAttribute("accept")).toBe("image/*");
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("captures a photo from the camera dialog and attaches it", async () => {
+    mocks.aiStatus.mockResolvedValue({ available: true, providers: 1, master_key: true });
+    mocks.askAI.mockResolvedValue(answer);
+    const stop = vi.fn();
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [{ stop }],
+    });
+    vi.stubGlobal("navigator", {
+      ...navigator,
+      mediaDevices: { getUserMedia },
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
+      drawImage: vi.fn(),
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation((callback) => {
+      callback(new Blob(["photo-bytes"], { type: "image/jpeg" }));
+    });
+    renderPage();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Take photo" }));
+    expect(await screen.findByRole("dialog", { name: "Camera" })).toBeTruthy();
+    await waitFor(() =>
+      expect(getUserMedia).toHaveBeenCalledWith({
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
+      }),
+    );
+    const video = document.querySelector("video") as HTMLVideoElement;
+    Object.defineProperty(video, "videoWidth", { value: 640, configurable: true });
+    Object.defineProperty(video, "videoHeight", { value: 480, configurable: true });
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Camera" })).getByRole("button", {
+        name: "Take photo",
+      }),
+    );
+
+    expect(await screen.findByText(/^photo-\d{8}-\d{6}\.jpg$/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(stop).toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    await waitFor(() =>
+      expect(mocks.askAI).toHaveBeenCalledWith({
+        question: "",
+        attachments: [
+          {
+            filename: expect.stringMatching(/^photo-\d{8}-\d{6}\.jpg$/),
+            media_type: "image/jpeg",
+            data_base64: btoa("photo-bytes"),
+          },
+        ],
       }),
     );
   });

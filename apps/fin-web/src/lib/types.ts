@@ -610,7 +610,9 @@ export interface AIProposedAction {
     | "create_planned_event"
     | "create_subscription"
     | "create_goal"
-    | "create_budget";
+    | "create_budget"
+    | "create_account"
+    | "create_category";
   direction: "income" | "expense";
   amount_minor: number;
   amount_formatted: string;
@@ -627,6 +629,8 @@ export interface AIProposedAction {
   period?: string | null;
   notes: string | null;
   duplicate_transactions?: Transaction[];
+  account_type?: string | null;
+  bucket?: string | null;
 }
 
 export interface AIAskResponse {

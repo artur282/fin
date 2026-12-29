@@ -24,6 +24,9 @@ import {
   ASK_ATTACHMENT_ACCEPT,
   MAX_ASK_ATTACHMENTS,
   askAttachmentError,
+  cameraErrorMessage,
+  cameraSupported,
+  captureCameraFrame,
   readAskAttachment,
   type SelectedAskAttachment,
 } from "../lib/askAttachments";
@@ -32,6 +35,7 @@ import { t } from "../lib/i18n";
 import { formatMinor } from "../lib/money";
 import { useAIStatus } from "../lib/queries";
 import type {
+  AccountType,
   AIAskHistoryMessage,
   AIAskInput,
   AIAskResponse,
@@ -93,86 +97,110 @@ function AnswerCard({ answer }: { answer: AIAskResponse }) {
   const usage = formatTokenUsage(answer.usage);
 
   return (
-    <Card title="Answer">
-      <div className="space-y-5">
-        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
-          <span className="font-medium text-slate-700">
-            {providerLabel(answer.provider)} · {answer.model}
-          </span>
-          {usage ? <span>· {usage}</span> : null}
-          {answer.tools_used && answer.tools_used.length > 0 ? (
-            <span>· Tools: {answer.tools_used.join(", ")}</span>
-          ) : null}
-        </p>
+    <article data-testid="ask-answer" className="flex items-start gap-3">
+      <span
+        aria-hidden="true"
+        className="grid h-8 w-8 shrink-0 place-items-center border-2 border-[#111] bg-[#c7261b] text-[10px] font-black text-white"
+      >
+        AI
+      </span>
+      <div className="min-w-0 flex-1 space-y-3 border-2 border-[#111] bg-white p-3">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <h2 className="text-[10px] font-bold uppercase tracking-[0.12em] text-[#111]">
+            Answer
+          </h2>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+            <span className="font-medium text-slate-700">
+              {providerLabel(answer.provider)} · {answer.model}
+            </span>
+            {usage ? <span>· {usage}</span> : null}
+            {answer.tools_used && answer.tools_used.length > 0 ? (
+              <span>· Tools: {answer.tools_used.join(", ")}</span>
+            ) : null}
+          </p>
+        </div>
 
-        <p className="whitespace-pre-wrap text-sm leading-6 text-slate-900">
+        <p className="whitespace-pre-wrap text-sm leading-6 text-[#111]">
           {answer.answer}
         </p>
 
         {answer.insufficient_data ? (
-          <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-            <span className="font-medium">Insufficient data:</span> the answer could not be
-            fully grounded in the available data.
+          <p className="border-2 border-[#b36b00] bg-[#fff4df] px-3 py-2 text-sm text-[#7a4a00]">
+            <span className="font-bold uppercase tracking-[0.06em]">Insufficient data:</span>{" "}
+            the answer could not be fully grounded in the available data.
           </p>
         ) : null}
 
-        <section>
-          <h3 className="text-sm font-semibold text-slate-900">Cited transactions</h3>
-          {answer.cited_transactions.length === 0 ? (
-            <p className="mt-1 text-sm text-slate-500">No transactions were cited.</p>
-          ) : (
-            <div className="mt-2 overflow-x-auto">
-              <table className="min-w-full divide-y divide-slate-200 text-sm">
-                <caption className="sr-only">Cited transactions</caption>
-                <thead>
-                  <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
-                    <th scope="col" className="whitespace-nowrap py-2 pr-4">
-                      Date
-                    </th>
-                    <th scope="col" className="py-2 pr-4">
-                      Counterparty
-                    </th>
-                    <th scope="col" className="py-2 pl-4 text-right">
-                      Amount
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100">
-                  {answer.cited_transactions.map((transaction) => (
-                    <CitedTransactionRow key={transaction.id} transaction={transaction} />
+        <details className="border-t-2 border-[#111] pt-2">
+          <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-[0.12em] text-[#111]">
+            Sources
+          </summary>
+          <div className="mt-3 space-y-3">
+            <section>
+              <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-slate-700">
+                Cited transactions
+              </h3>
+              {answer.cited_transactions.length === 0 ? (
+                <p className="mt-1 text-sm text-slate-500">No transactions were cited.</p>
+              ) : (
+                <div className="mt-2 overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-sm">
+                    <caption className="sr-only">Cited transactions</caption>
+                    <thead>
+                      <tr className="text-left text-xs font-medium uppercase tracking-wide text-slate-500">
+                        <th scope="col" className="whitespace-nowrap py-2 pr-4">
+                          Date
+                        </th>
+                        <th scope="col" className="py-2 pr-4">
+                          Counterparty
+                        </th>
+                        <th scope="col" className="py-2 pl-4 text-right">
+                          Amount
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {answer.cited_transactions.map((transaction) => (
+                        <CitedTransactionRow key={transaction.id} transaction={transaction} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {answer.citations.aggregate_ids.length > 0 ? (
+              <section>
+                <h3 className="text-xs font-bold uppercase tracking-[0.08em] text-slate-700">
+                  Cited aggregates
+                </h3>
+                <ul className="mt-1 flex flex-wrap gap-2">
+                  {answer.citations.aggregate_ids.map((aggregateId) => (
+                    <li
+                      key={aggregateId}
+                      className="border border-[#111] bg-white px-2 py-1 font-mono text-xs text-slate-700"
+                    >
+                      {aggregateId}
+                    </li>
                   ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
+                </ul>
+              </section>
+            ) : null}
+          </div>
+        </details>
 
-        {answer.citations.aggregate_ids.length > 0 ? (
-          <section>
-            <h3 className="text-sm font-semibold text-slate-900">Cited aggregates</h3>
-            <ul className="mt-1 flex flex-wrap gap-2">
-              {answer.citations.aggregate_ids.map((aggregateId) => (
-                <li
-                  key={aggregateId}
-                  className="rounded bg-slate-100 px-2 py-1 font-mono text-xs text-slate-700"
-                >
-                  {aggregateId}
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
-
-        <section>
-          <h3 className="text-sm font-semibold text-slate-900">Context used</h3>
-          <p className="mt-1 text-sm text-slate-500">{answer.context_summary}</p>
-        </section>
+        <details className="border-t-2 border-[#111] pt-2">
+          <summary className="cursor-pointer text-[10px] font-bold uppercase tracking-[0.12em] text-[#111]">
+            Context
+          </summary>
+          <p className="mt-2 text-sm text-slate-500">{answer.context_summary}</p>
+        </details>
 
         <p className="text-xs text-slate-500">
           AI answers can be wrong. Check the cited rows before acting on them.
         </p>
       </div>
-    </Card>
+    </article>
   );
 }
 
@@ -224,23 +252,35 @@ function DraftCard({
   const active = draft.status === "pending" || draft.status === "confirming";
   const recurring =
     action.kind === "create_planned_event" || action.kind === "create_subscription";
-  const title = recurring
-    ? `${action.direction === "income" ? "Recurring income" : "Recurring expense"} draft`
-    : action.kind === "create_goal"
-      ? "Goal draft"
-      : action.kind === "create_budget"
-        ? "Budget draft"
-        : `${action.direction === "income" ? "Income" : "Expense"} draft`;
+  const title =
+    action.kind === "create_account"
+      ? "Account draft"
+      : action.kind === "create_category"
+        ? "Category draft"
+        : recurring
+          ? `${action.direction === "income" ? "Recurring income" : "Recurring expense"} draft`
+          : action.kind === "create_goal"
+            ? "Goal draft"
+            : action.kind === "create_budget"
+              ? "Budget draft"
+              : `${action.direction === "income" ? "Income" : "Expense"} draft`;
   const duplicates = action.duplicate_transactions ?? [];
   const headline =
-    recurring
-      ? action.name ?? action.counterparty ?? "Recurring item"
-      : action.kind === "create_goal"
-        ? action.name ?? "Savings goal"
-        : action.kind === "create_budget"
-          ? action.category_name ?? "All expense categories"
-          : action.counterparty ?? action.description ?? "Transaction";
-  const showsDirection = !action.kind.includes("goal") && !action.kind.includes("budget");
+    action.kind === "create_account" || action.kind === "create_category"
+      ? (action.name ?? "—")
+      : recurring
+        ? action.name ?? action.counterparty ?? "Recurring item"
+        : action.kind === "create_goal"
+          ? action.name ?? "Savings goal"
+          : action.kind === "create_budget"
+            ? action.category_name ?? "All expense categories"
+            : action.counterparty ?? action.description ?? "Transaction";
+  const showsDirection =
+    !action.kind.includes("goal") &&
+    !action.kind.includes("budget") &&
+    action.kind !== "create_account" &&
+    action.kind !== "create_category";
+  const showsAmount = action.kind !== "create_category";
 
   return (
     <div className="border-2 border-[#111] bg-white p-3" data-testid="ask-draft">
@@ -254,14 +294,47 @@ function DraftCard({
               {action.direction === "income" ? "Income" : "Expense"}
             </Badge>
           ) : null}
-          <span className="font-semibold tabular-nums">
-            {formatMinor(action.amount_minor, action.currency)}
-          </span>
+          {showsAmount ? (
+            <span className="font-semibold tabular-nums">
+              {formatMinor(action.amount_minor, action.currency)}
+            </span>
+          ) : null}
         </div>
       </div>
       <p className="mt-1 text-sm font-semibold text-[#111]">{headline}</p>
       <dl className="mt-2 grid gap-x-4 gap-y-1 text-xs text-slate-600 sm:grid-cols-2">
-        {action.kind !== "create_budget" && action.kind !== "create_subscription" ? (
+        {action.kind === "create_account" ? (
+          <>
+            <div className="flex gap-1">
+              <dt className="font-medium">Type:</dt>
+              <dd>{action.account_type ?? "other"}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt className="font-medium">Currency:</dt>
+              <dd>{action.currency}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt className="font-medium">Opening balance:</dt>
+              <dd>{action.amount_formatted}</dd>
+            </div>
+          </>
+        ) : null}
+        {action.kind === "create_category" ? (
+          <>
+            <div className="flex gap-1">
+              <dt className="font-medium">Kind:</dt>
+              <dd>{action.direction === "income" ? "Income" : "Expense"}</dd>
+            </div>
+            <div className="flex gap-1">
+              <dt className="font-medium">Bucket:</dt>
+              <dd>{action.bucket ?? "None"}</dd>
+            </div>
+          </>
+        ) : null}
+        {action.kind !== "create_budget" &&
+        action.kind !== "create_subscription" &&
+        action.kind !== "create_account" &&
+        action.kind !== "create_category" ? (
           <div className="flex gap-1">
             <dt className="font-medium">Account:</dt>
             <dd>
@@ -392,6 +465,21 @@ function SendIcon() {
   );
 }
 
+function CameraIcon() {
+  return (
+    <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+      <path
+        d="M3 6h3l1.2-2h5.6L14 6h3v10H3V6Z"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinejoin="miter"
+        fill="none"
+      />
+      <circle cx="10" cy="11" r="2.8" stroke="currentColor" strokeWidth="1.8" fill="none" />
+    </svg>
+  );
+}
+
 interface ComposerProps {
   question: string;
   onQuestionChange: (value: string) => void;
@@ -399,10 +487,12 @@ interface ComposerProps {
   fileError: string | null;
   onFiles: (event: ChangeEvent<HTMLInputElement>) => void;
   onRemoveAttachment: (index: number) => void;
+  onCamera: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   asking: boolean;
   sendDisabled: boolean;
   fileInputRef: RefObject<HTMLInputElement | null>;
+  captureInputRef: RefObject<HTMLInputElement | null>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
   providers: AIProvider[];
   providerId: string;
@@ -416,10 +506,12 @@ function AskComposer({
   fileError,
   onFiles,
   onRemoveAttachment,
+  onCamera,
   onSubmit,
   asking,
   sendDisabled,
   fileInputRef,
+  captureInputRef,
   textareaRef,
   providers,
   providerId,
@@ -496,6 +588,27 @@ function AskComposer({
           onChange={onFiles}
           className="sr-only"
         />
+        <input
+          ref={captureInputRef}
+          id="ask-camera-capture"
+          type="file"
+          accept="image/*"
+          capture="environment"
+          onChange={onFiles}
+          aria-hidden="true"
+          tabIndex={-1}
+          className="sr-only"
+        />
+        <button
+          type="button"
+          aria-label={t("Take photo")}
+          title={t("Take photo")}
+          onClick={onCamera}
+          disabled={asking || selectedFiles.length >= MAX_ASK_ATTACHMENTS}
+          className="grid h-10 w-10 shrink-0 place-items-center border-2 border-[#111] bg-white text-[#111] transition pointer-coarse:min-h-11 hover:bg-[#111] hover:text-white disabled:cursor-not-allowed disabled:border-[#bdbdbd] disabled:bg-[#e9e9e9] disabled:text-[#8a8a8a]"
+        >
+          <CameraIcon />
+        </button>
         <button
           type="button"
           aria-label={t("Attach files")}
@@ -565,10 +678,16 @@ function AskComposer({
 export function AskPage() {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const captureInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraVideoRef = useRef<HTMLVideoElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [question, setQuestion] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<SelectedAskAttachment[]>([]);
   const [fileError, setFileError] = useState<string | null>(null);
+  const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraFacing, setCameraFacing] = useState<"environment" | "user">("environment");
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraBusy, setCameraBusy] = useState(false);
   const [turns, setTurns] = useState<ChatTurn[]>(() => cachedTurns);
   const [asking, setAsking] = useState(false);
   const [providerId, setProviderId] = useState("");
@@ -591,6 +710,96 @@ export function AskPage() {
   useEffect(() => {
     cachedTurns = turns;
   }, [turns]);
+
+  useEffect(() => {
+    if (!cameraOpen) {
+      return;
+    }
+    const video = cameraVideoRef.current;
+    let cancelled = false;
+    let stream: MediaStream | null = null;
+    setCameraError(null);
+    setCameraBusy(true);
+    navigator.mediaDevices
+      .getUserMedia({
+        video: { facingMode: { ideal: cameraFacing } },
+        audio: false,
+      })
+      .then((media) => {
+        if (cancelled) {
+          media.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        stream = media;
+        if (video !== null) {
+          video.srcObject = media;
+          try {
+            const started = video.play();
+            if (started && typeof started.catch === "function") {
+              void started.catch(() => undefined);
+            }
+          } catch {
+            // Autoplay/preview failures do not block capture.
+          }
+        }
+        setCameraBusy(false);
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setCameraError(cameraErrorMessage(error));
+          setCameraBusy(false);
+        }
+      });
+    return () => {
+      cancelled = true;
+      stream?.getTracks().forEach((track) => track.stop());
+      stream = null;
+      if (video !== null) {
+        video.srcObject = null;
+      }
+    };
+  }, [cameraOpen, cameraFacing]);
+
+  function openCamera() {
+    setFileError(null);
+    if (!cameraSupported()) {
+      captureInputRef.current?.click();
+      return;
+    }
+    setCameraFacing("environment");
+    setCameraError(null);
+    setCameraOpen(true);
+  }
+
+  function closeCamera() {
+    setCameraOpen(false);
+    setCameraError(null);
+    setCameraBusy(false);
+  }
+
+  async function takePhoto() {
+    const video = cameraVideoRef.current;
+    if (video === null || cameraBusy) {
+      return;
+    }
+    setCameraBusy(true);
+    try {
+      const attachment = await captureCameraFrame(video);
+      if (selectedFiles.length >= MAX_ASK_ATTACHMENTS) {
+        setCameraError(t(`Up to ${MAX_ASK_ATTACHMENTS} attachments per message.`));
+        return;
+      }
+      setSelectedFiles((previous) => [...previous, attachment]);
+      setFileError(null);
+      closeCamera();
+    } catch (caught) {
+      setCameraError(
+        caught instanceof Error ? caught.message : t("Could not capture the photo."),
+      );
+    } finally {
+      setCameraBusy(false);
+    }
+  }
 
   function patchTurn(turnId: string, update: (turn: ChatTurn) => ChatTurn) {
     setTurns((previous) =>
@@ -786,6 +995,24 @@ export function AskPage() {
           created.amount_minor,
           created.currency,
         )}).`;
+      } else if (action.kind === "create_account") {
+        const created = await api.createAccount({
+          name: action.name ?? "Account",
+          type: (action.account_type ?? "other") as AccountType,
+          currency: action.currency,
+          opening_balance_minor: action.amount_minor,
+        });
+        confirmedLabel = `Created account "${created.name}" (${formatMinor(
+          created.opening_balance_minor ?? 0,
+          created.currency,
+        )}).`;
+      } else if (action.kind === "create_category") {
+        const created = await api.createCategory({
+          name: action.name ?? "Category",
+          kind: action.direction === "income" ? "income" : "expense",
+          bucket: (action.bucket ?? null) as "needs" | "wants" | "savings" | null,
+        });
+        confirmedLabel = `Created category "${created.name}".`;
       } else if (action.kind === "create_transaction") {
         if (!action.account_id || !action.date) {
           throw new Error("The draft is missing an account or date.");
@@ -869,10 +1096,12 @@ export function AskPage() {
       fileError={fileError}
       onFiles={(event) => void handleFiles(event)}
       onRemoveAttachment={removeAttachment}
+      onCamera={openCamera}
       onSubmit={(event) => void handleSubmit(event)}
       asking={asking}
       sendDisabled={sendDisabled}
       fileInputRef={fileInputRef}
+      captureInputRef={captureInputRef}
       textareaRef={textareaRef}
       providers={providers}
       providerId={activeProviderId}
@@ -880,8 +1109,70 @@ export function AskPage() {
     />
   );
 
+  const cameraDialog = cameraOpen ? (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={t("Camera")}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4"
+    >
+      <div className="w-full max-w-xl border-2 border-[#111] bg-white p-3">
+        <div className="flex items-center justify-between gap-2 pb-2">
+          <h2 className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#111]">
+            {t("Camera")}
+          </h2>
+          <button
+            type="button"
+            aria-label={t("Close camera")}
+            onClick={closeCamera}
+            className="grid h-8 w-8 place-items-center border-2 border-[#111] text-sm font-bold text-[#111] hover:bg-[#111] hover:text-white"
+          >
+            ×
+          </button>
+        </div>
+        {cameraError !== null ? (
+          <p
+            role="alert"
+            className="mb-2 border-2 border-[#b36b00] bg-[#fff4df] px-3 py-2 text-xs font-semibold text-[#7a4a00]"
+          >
+            {cameraError}
+          </p>
+        ) : null}
+        <video
+          ref={cameraVideoRef}
+          playsInline
+          muted
+          className="aspect-video w-full border-2 border-[#111] bg-[#111] object-cover"
+        />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <Button
+            type="button"
+            onClick={() => void takePhoto()}
+            disabled={cameraBusy || cameraError !== null}
+          >
+            {t("Take photo")}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() =>
+              setCameraFacing((facing) => (facing === "environment" ? "user" : "environment"))
+            }
+            disabled={cameraBusy}
+          >
+            {t("Flip camera")}
+          </Button>
+          <Button type="button" variant="secondary" onClick={closeCamera}>
+            Cancel
+          </Button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
   return (
     <>
+      {cameraDialog}
       {statusError ? (
         <div className="mb-4">
           <ErrorBanner message={statusError.message} requestId={statusError.requestId} />

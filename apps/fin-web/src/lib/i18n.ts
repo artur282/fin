@@ -457,6 +457,14 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     replace: (m) => `Se creó la meta "${m[1]}" (${m[2]}).`,
   },
   {
+    regex: /^Created account "(.+)" \((.+)\)\.$/i,
+    replace: (m) => `Se creó la cuenta "${m[1]}" (${m[2]}).`,
+  },
+  {
+    regex: /^Created category "(.+)"\.$/i,
+    replace: (m) => `Se creó la categoría "${m[1]}".`,
+  },
+  {
     regex: /^Created budget \((.+)\)\.$/i,
     replace: (m) => `Se creó el presupuesto (${m[1]}).`,
   },
