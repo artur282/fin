@@ -14,7 +14,10 @@ contracts have their own tests and review rules.
 - **Señal is always light.** No dark theme, no Material You, no Material
   Expressive, no dynamic color. `FinTheme` wraps a single `lightColorScheme`.
 - **Square and flat.** Zero corner radius (`RectangleShape` / 0 dp shapes),
-  2 dp ink borders, no shadows, no tonal elevation, no gradients.
+  2 dp ink borders, no shadows, no tonal elevation, no gradients. The only
+  rounded exception is the navigation chrome: the floating bottom capsule
+  (28 dp), its icon pills and the rail icon pills (16 dp), requested on
+  2026-12-29.
 - **Palette is paper, ink and one signal red** plus positive green and warning
   amber. Do not invent colors. Changing a color means updating
   `design/senal/tokens.json`, `ui/theme/Color.kt` and `SenalTokensTest`.
@@ -38,7 +41,7 @@ contracts have their own tests and review rules.
 | Do | Don't |
 | --- | --- |
 | Compose screens from `ui/components` primitives | Rebuild cards, buttons or fields inline |
-| Use `SenalCard`, `SenalSectionTitle`, `SenalKeyValueRow` | Add `elevation`, `shadowElevation` or `RoundedCornerShape` |
+| Use `SenalCard`, `SenalSectionTitle`, `SenalKeyValueRow` | Add `elevation`, `shadowElevation` or `RoundedCornerShape` outside the navigation capsule/pills |
 | Import `ui.i18n.Text` for all copy | Call Material `Text` directly for user-visible strings |
 | Add English strings to `ES_DICTIONARY` (lowercase key) | Leave untranslated UI copy or use uppercase keys |
 | Use `Role.Button` / `Role.Tab` / `Role.Checkbox` and ≥48 dp targets | Use bare `clickable {}` rows without a role or minimum size |
@@ -78,9 +81,9 @@ or rounding. Use standard Compose animation APIs (`animateColorAsState`,
 animator duration scale (`Remove animations`) still applies. Keep durations
 short (120-220 ms) and avoid scale or bounce.
 
-- **Tabs**: `SenalBottomBar` animates the label color (180 ms) and the 18x2 dp
-  signal indicator's `scaleX`/`alpha` (200 ms); `SenalNavigationRail` also
-  animates the selected item background.
+- **Tabs**: `SenalBottomBar` animates the active pill color (180 ms) and the
+  icon and label colors. `SenalNavigationRail` animates the pill and colors
+  the same way.
 - **Destinations**: `FinRoot` sets `NavHost` transitions. Top-level tabs
   cross-fade (180 ms in, 140 ms out). Detail routes (`SettingsRoute`,
   `ConnectRoute`, `AccountListRoute`, `AccountDetailRoute`, `MoveDetailRoute`,
@@ -144,7 +147,7 @@ All components live in `com.artur282.fin.ui.components`.
 | `SenalInputs.kt` | `SenalTextField` | Labelled `BasicTextField` with 2 dp ink border, placeholder, password mode, keyboard type and IME action/submit. |
 | `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState`, `SenalInlineError`, `SenalSkeleton` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading and skeleton are polite live regions + `stateDescription`; skeleton renders flat light-gray plates swept by a hard-edged ink band. `SenalInlineError` is the single inline form/dialog error. |
 | `SenalOverlays.kt` | `SenalDialog`, `SenalSheet` | Square 2 dp border dialog; content scrolls inside `heightIn(max = 560.dp)` with `imePadding()`. `SenalSheet` is the square `ModalBottomSheet` for forms: ink top rule, 40×4 dp drag handle, Paper container, zero radius, scrollable content up to 620 dp with `imePadding()`. |
-| `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. Bottom bar is the ink bar with 5 `Role.Tab` items, `heightIn(min = 60.dp)`, single-line labels (0.6 sp tracking) and a 1.3x font-scale cap; `barLabel()` uses `Movs` for Spanish Moves. Rail is the 96 dp paper/ink wide-layout navigation with the same label rules. |
+| `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. `SenalBottomBar` is a floating rounded Ink capsule (28 dp, Paper margin 16 dp horizontal / 8 dp vertical above the system navigation inset) with five `Role.Tab` items. Each tab is a hand-authored vector icon (`ic_nav_*` in `res/drawable`: sparkle AI, home, swap arrows Moves, bars Reports, dots More) inside a 46×28 dp rounded pill (16 dp; `Signal` with a `Paper` icon when selected, transparent with a `Gray` icon otherwise) and a one-line uppercase label `barLabel()` (0.4 sp tracking, 1.3x font-scale cap, `Movs` for Spanish Moves) kept for TalkBack and glanceability. Rail is the 96 dp paper/ink wide-layout navigation with the same icons, rounded Signal pill (56×32 dp) and label rules. |
 | `SenalMotion.kt` | `SenalAppear`, `SenalTypingIndicator` | `SenalAppear` is the enter-only fade (+vertical expand) for error, inline error, notice and dialog. `SenalTypingIndicator` is the Ask pending state: four animated `Signal` square bars plus label, polite live region + `stateDescription`. |
 | `SenalMoney.kt` | `SenalMoney` | Money figure with `SenalNumber` by default and explicit color override (positive/ink/signal; `SignalOnDark` on ink cards). |
 | `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `SenalSplitBar`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalSplitFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged, localized `contentDescription` summary on the bar chart. Bars grow from the baseline and meter/split fractions animate from zero. `SenalSplitBar` is the decorative income/expense share bar (positive over signal track) whose share comes from the pure `senalSplitFraction`. Geometry and fractions are pure Kotlin. |
@@ -230,6 +233,10 @@ in `ui/navigation/AppRoutes.kt`.
   while the IME is visible so the fixed chat composer clears the keyboard.
   Detail destinations hide both; when the bottom bar is not shown, the content
   container pads the navigation-bar inset.
+- Navigation icons are hand-authored vector drawables (`res/drawable/ic_nav_ai.xml`,
+  `ic_nav_home.xml`, `ic_nav_moves.xml`, `ic_nav_reports.xml`,
+  `ic_nav_more.xml`), mapped from `FinTab` in `SenalNavigation.kt`; no icon
+  dependency was added.
 - Tab switching uses `popUpTo(findStartDestination()) { saveState = true }` +
   `launchSingleTop = true` + `restoreState = true`. Detail navigation uses
   `navController.navigate(...)` and `onBack = { navController.popBackStack() }`.

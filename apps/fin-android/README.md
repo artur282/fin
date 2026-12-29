@@ -221,11 +221,17 @@ rejects cleartext.
 
 - **Señal implementation** — tokens are sourced from `design/senal/tokens.json`
   and applied in `ui/theme` (`Color.kt`, `Type.kt`, `Theme.kt`): always light,
-  square (0 radius), 2 dp ink borders, no shadows and no Material You or
-  dynamic color. `ui/components` holds the primitives split by purpose
+  square (0 radius, except the rounded floating navigation capsule and its
+  icon pills), 2 dp ink borders, no shadows and no Material You or dynamic
+  color. `ui/components` holds the primitives split by purpose
   (surfaces, buttons, inputs, feedback, overlays, navigation, motion, money,
   charts and layout), with `FinTheme` previews in `SenalPreviews.kt`. See
   [docs/design-system.md](docs/design-system.md).
+- **Icon navigation** — the bottom bar is a floating rounded Ink capsule with
+  hand-authored vector icons for AI (sparkle), Home, Moves (swap arrows),
+  Reports (bars) and More (dots); the active tab sits on a rounded Signal
+  pill, and the small label stays under each icon. The wide-layout rail uses
+  the same icons and pill.
 - **AI-first adaptive navigation** — Navigation Compose 2.10.1 type-safe
   `@Serializable` routes in `ui/navigation/AppRoutes.kt` cover the 5 top-level
   tabs (AI, Home, Moves, Reports, More) plus account, move, feature, Settings
