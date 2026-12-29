@@ -171,6 +171,9 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("^Delete 1 (.+) = (.+) (.+) on (.+)\\? The rate stops applying to local reports and budgets immediately\\.$", RegexOption.IGNORE_CASE) to { m ->
         "¿Eliminar 1 ${m.groupValues[1]} = ${m.groupValues[2]} ${m.groupValues[3]} del ${m.groupValues[4]}? El tipo de cambio deja de aplicarse a reportes y presupuestos locales de inmediato."
     },
+    Regex("^Showing first (\\d+) of (\\d+) rows$", RegexOption.IGNORE_CASE) to { m ->
+        "Mostrando ${m.groupValues[1]} de ${m.groupValues[2]} filas"
+    },
 )
 
 private fun translateCore(core: String): String {
