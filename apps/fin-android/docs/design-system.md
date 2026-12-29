@@ -70,6 +70,43 @@ contracts have their own tests and review rules.
   `design/senal/tokens.json` and asserts the palette in `Color.kt` matches
   every color token (keys and hex values).
 
+## Motion
+
+Señal is flat and square, never static: motion gives feedback without shadows
+or rounding. Use standard Compose animation APIs (`animateColorAsState`,
+`animateFloatAsState`, `AnimatedVisibility`, `animateItem`) so the system
+animator duration scale (`Remove animations`) still applies. Keep durations
+short (120-220 ms) and avoid scale or bounce.
+
+- **Tabs**: `SenalBottomBar` animates the label color (180 ms) and the 18x2 dp
+  signal indicator's `scaleX`/`alpha` (200 ms); `SenalNavigationRail` also
+  animates the selected item background.
+- **Destinations**: `FinRoot` sets `NavHost` transitions. Top-level tabs
+  cross-fade (180 ms in, 140 ms out). Detail routes (`SettingsRoute`,
+  `ConnectRoute`, `AccountListRoute`, `AccountDetailRoute`, `MoveDetailRoute`,
+  `FeatureDetailRoute`) slide horizontally from the end with a fade (220 ms)
+  and slide back out on pop (200 ms).
+- **Buttons**: `SenalButton` and `SenalMicroButton` animate the pressed
+  container through `InteractionSource` (120 ms): Primary `Signal` to
+  `SignalDark`, Secondary `Paper` to `LightGray`, Danger `Ink` to `Muted`,
+  micro buttons `Paper` to `LightGray`.
+- **Feedback**: `SenalErrorCard`, `SenalInlineError` and `NoticeCard` enter
+  with `SenalAppear` (fade + vertical expand, 180-220 ms); `SenalDialog` fades
+  in (`SenalAppear(expand = false)`).
+- **Haptics**: save and delete confirmations in `MoveFormDialog`,
+  `TransferFormDialog` and `ConfirmDeleteDialog` fire
+  `HapticFeedbackType.Confirm`.
+- **Lists**: the Moves ledger is a `LazyColumn`; day cards use
+  `Modifier.animateItem()` so a new day animates into place.
+
+## Motion rules for new screens
+
+- Wrap new one-shot feedback cards in `SenalAppear`; do not animate page
+  layout or continuous properties.
+- Add a transition only when a route changes context (tab vs detail); do not
+  add per-element entrance animations on every mount.
+- Use `animateItem()` on lazy items that can be inserted or removed.
+
 ## Component catalogue
 
 All components live in `com.artur282.fin.ui.components`.
@@ -81,7 +118,8 @@ All components live in `com.artur282.fin.ui.components`.
 | `SenalInputs.kt` | `SenalTextField` | Labelled `BasicTextField` with 2 dp ink border, placeholder, password mode, keyboard type and IME action/submit. |
 | `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState`, `SenalInlineError`, `SenalSkeleton` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading and skeleton are polite live regions + `stateDescription`; skeleton renders flat light-gray placeholder bars for first loads. `SenalInlineError` is the single inline form/dialog error. |
 | `SenalOverlays.kt` | `SenalDialog` | Square 2 dp border dialog; content scrolls inside `heightIn(max = 560.dp)` with `imePadding()`. |
-| `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. Bottom bar is the ink bar with 5 `Role.Tab` items. Rail is the 96 dp paper/ink wide-layout navigation. |
+| `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. Bottom bar is the ink bar with 5 `Role.Tab` items, `heightIn(min = 60.dp)`, single-line labels (0.6 sp tracking) and a 1.3x font-scale cap; `barLabel()` uses `Movs` for Spanish Moves. Rail is the 96 dp paper/ink wide-layout navigation with the same label rules. |
+| `SenalMotion.kt` | `SenalAppear` | Enter-only fade (+vertical expand) for error, inline error, notice and dialog; one-shot standard Compose animation. |
 | `SenalMoney.kt` | `SenalMoney` | Money figure with `SenalNumber` by default and explicit color override (positive/ink/signal). |
 | `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged, localized `contentDescription` summary on the bar chart. Geometry is pure Kotlin. |
 | `SenalLayout.kt` | `Modifier.senalContentWidth()` | Caps content at 720 dp and fills available height/width. |
@@ -154,6 +192,13 @@ in `ui/navigation/AppRoutes.kt`.
   `ViewModelStore`.
 - Predictive back is enabled in `AndroidManifest.xml`
   (`android:enableOnBackInvokedCallback="true"`).
+- Navigation motion lives in `FinRoot.kt`: tabs cross-fade (180 ms); the six
+  detail routes slide in from the end with a fade (220 ms) and slide back out
+  on pop (200 ms).
+- The Moves ledger (`MovesScreen`) scrolls with a `LazyColumn`: header, sync,
+  notices, buttons, one day header plus one bordered day card per date
+  (`Modifier.animateItem()`) and the footer are items. The pinned New move bar
+  stays outside the list.
 - `AppRoutesTest` covers serialization round-trips, the 5-tab mapping, detail
   routes not being top-level, and the 600 dp breakpoint.
 
@@ -250,7 +295,8 @@ To add a destination:
   (used in `PlanScreen`, `AiProvidersScreen` and `OnboardingScreen`).
 - **Text scaling**: avoid fixed heights on text containers so 200% font scale
   does not clip; use `heightIn(min = …)`, wrapping values and scrollable
-  dialogs.
+  dialogs. The bottom bar and rail cap their label font scale at 1.3x so the
+  five tabs keep one-line labels instead of wrapping or overlapping.
 
 ## Internationalization
 
@@ -283,9 +329,10 @@ UI-related JVM tests (no network, no paid services):
 | Test | Guards |
 | --- | --- |
 | `ui/theme/SenalTokensTest` | `Color.kt` palette matches every hex token in `design/senal/tokens.json` |
+| `ui/FinTabTest` | Spanish bar label shortens only Moves (`Movs`), English stays `Moves` |
 | `ui/navigation/AppRoutesTest` | Route serialization round-trips, 5-tab mapping, detail routes, 600 dp rail breakpoint |
 | `ui/features/MoreEntriesTest` | 11 entries, 4 sections, Settings entry, monograms, case-insensitive filter, section omission, order |
-| `ui/home/HomePresentationTest` | `balanceTotals` grouping/sorting and `monthStats` formatting/tones |
+| `ui/home/HomePresentationTest` | `balanceTotals` grouping/sorting, `monthStats` formatting/tones and `homeFailedWithoutData` (error card only, no empty cards) |
 | `ui/moves/MovesPresentationTest` | `groupMovesByDate` ordering and `moveAmountTone` |
 | `ui/features/SubscriptionsPresentationTest` | Deterministic `orderSubscriptions` ordering and input immutability |
 | `ui/features/AskUiTest` | `canSend`, `canSubmit` (attachment-only), `askSuggestions`, attachment MIME/extension resolution and new chat copy |
