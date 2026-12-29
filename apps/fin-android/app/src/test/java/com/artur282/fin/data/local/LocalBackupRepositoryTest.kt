@@ -197,6 +197,7 @@ class LocalBackupRepositoryTest {
                 "notes",
                 "source",
                 "external_id",
+                "transfer_id",
                 "version",
                 "created_at",
                 "updated_at",
@@ -247,6 +248,7 @@ class LocalBackupRepositoryTest {
                 "to_currency",
                 "rate_date",
                 "rate_micros",
+                "source",
                 "version",
                 "created_at",
                 "updated_at",
@@ -339,7 +341,7 @@ class LocalBackupRepositoryTest {
             Json.parseToJsonElement(activeAccount.payloadJson).jsonObject["archived"],
         )
         assertEquals(
-            setOf("name", "kind", "parent_id", "color"),
+            setOf("name", "kind", "parent_id", "color", "bucket"),
             payloadKeys(byEntity.getValue("category").first()),
         )
         assertEquals(
@@ -366,6 +368,7 @@ class LocalBackupRepositoryTest {
                 "next_renewal",
                 "status",
                 "confidence",
+                "direction",
             ),
             payloadKeys(byEntity.getValue("subscription").first()),
         )
@@ -374,7 +377,7 @@ class LocalBackupRepositoryTest {
             payloadKeys(byEntity.getValue("budget").first()),
         )
         assertEquals(
-            setOf("name", "target_minor", "currency", "target_date", "account_id"),
+            setOf("name", "target_minor", "currency", "target_date", "account_id", "priority"),
             payloadKeys(byEntity.getValue("goal").first()),
         )
     }
@@ -475,7 +478,7 @@ class LocalBackupRepositoryTest {
         assertEquals("create", fxCreate.op)
         assertEquals(0, fxCreate.baseVersion)
         assertEquals(
-            setOf("from_currency", "to_currency", "rate_date", "rate_micros"),
+            setOf("from_currency", "to_currency", "rate_date", "rate_micros", "source"),
             payloadKeys(fxCreate),
         )
     }

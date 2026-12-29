@@ -37,8 +37,10 @@ import com.artur282.fin.data.api.ImportPreviewDto
 import com.artur282.fin.data.api.ImportPreviewRequest
 import com.artur282.fin.data.api.ImportRowDto
 import com.artur282.fin.data.api.MonthlyReportDto
+import com.artur282.fin.data.api.SubscriptionCreateRequest
 import com.artur282.fin.data.api.SubscriptionDetectionDto
 import com.artur282.fin.data.api.SubscriptionDto
+import com.artur282.fin.data.api.SubscriptionUpdateRequest
 import com.artur282.fin.data.api.TransactionCreateRequest
 import com.artur282.fin.data.api.TransactionDto
 import com.artur282.fin.data.api.UserDto
@@ -76,6 +78,8 @@ private class FakeFeatureApi : FeatureApi {
     var updatedBudget: BudgetUpdateRequest? = null
     var createdGoal: GoalCreateRequest? = null
     var updatedGoal: List<String?>? = null
+    var createdSubscription: SubscriptionCreateRequest? = null
+    var updatedSubscription: Pair<String, SubscriptionUpdateRequest>? = null
     var detectResult = SubscriptionDetectionDto(detected = 1, updated = 2, skipped = 0)
     var forecastResult = ForecastDto(currency = "EUR", method = "average_of_last_3_months", basedOnMonths = 3)
     var forecastMonths = -1
@@ -167,12 +171,41 @@ private class FakeFeatureApi : FeatureApi {
         createdGoal = request
         return GoalDto(id = "g-new", name = request.name, targetMinor = request.targetMinor, currency = request.currency, targetDate = request.targetDate, accountId = request.accountId)
     }
-    override suspend fun updateGoal(id: String, name: String, targetMinor: Long, currency: String, targetDate: String, accountId: String?): GoalDto {
+    override suspend fun updateGoal(id: String, name: String, targetMinor: Long, currency: String, targetDate: String, accountId: String?, priority: Int?): GoalDto {
         updatedGoal = listOf(id, name, targetMinor.toString(), currency, targetDate, accountId)
-        return GoalDto(id = id, name = name, targetMinor = targetMinor, currency = currency, targetDate = targetDate, accountId = accountId)
+        return GoalDto(id = id, name = name, targetMinor = targetMinor, currency = currency, targetDate = targetDate, accountId = accountId, priority = priority ?: 100)
     }
     override suspend fun deleteGoal(id: String) { deleted += id }
     override suspend fun subscriptions(): List<SubscriptionDto> = subscriptionList
+    override suspend fun createSubscription(request: SubscriptionCreateRequest): SubscriptionDto {
+        createdSubscription = request
+        return SubscriptionDto(
+            id = "sub-new",
+            merchant = request.merchant,
+            amountMinor = request.amountMinor,
+            currency = request.currency,
+            cadence = request.cadence,
+            nextRenewal = request.nextRenewal,
+            status = request.status,
+            confidence = request.confidence,
+            direction = request.direction,
+        )
+    }
+    override suspend fun updateSubscription(id: String, request: SubscriptionUpdateRequest): SubscriptionDto {
+        updatedSubscription = id to request
+        val current = subscriptionList.firstOrNull { it.id == id }
+        return (current ?: SubscriptionDto(id = id, merchant = "", amountMinor = 1, currency = "EUR", nextRenewal = "2026-12-31"))
+            .copy(
+                merchant = request.merchant ?: current?.merchant ?: "",
+                amountMinor = request.amountMinor ?: current?.amountMinor ?: 1,
+                currency = request.currency ?: current?.currency ?: "EUR",
+                cadence = request.cadence ?: current?.cadence ?: "monthly",
+                nextRenewal = request.nextRenewal ?: current?.nextRenewal ?: "2026-12-31",
+                status = request.status ?: current?.status ?: "detected",
+                confidence = request.confidence ?: current?.confidence ?: 50,
+                direction = request.direction ?: current?.direction ?: "expense",
+            )
+    }
     override suspend fun detectSubscriptions(): SubscriptionDetectionDto = detectResult
     override suspend fun updateSubscriptionStatus(id: String, status: String): SubscriptionDto {
         updatedStatuses += id to status

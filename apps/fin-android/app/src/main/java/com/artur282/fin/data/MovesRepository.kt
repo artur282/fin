@@ -19,6 +19,8 @@ data class MoveInput(
     val description: String? = null,
     val categoryId: String? = null,
     val notes: String? = null,
+    val externalId: String? = null,
+    val source: String = "android",
 )
 
 /**
@@ -54,8 +56,8 @@ class MovesRepository(
                     description = input.description,
                     categoryId = input.categoryId,
                     notes = input.notes,
-                    source = SOURCE_ANDROID,
-                    externalId = null,
+                    source = input.source,
+                    externalId = input.externalId?.trim()?.takeIf { it.isNotEmpty() },
                     version = 0,
                     createdAt = stamp,
                     updatedAt = stamp,
@@ -248,8 +250,8 @@ private fun MoveInput.createPayload(currency: String) = TransactionCreatePayload
     description = description,
     categoryId = categoryId,
     notes = notes,
-    source = MoveInputDefaults.SOURCE,
-    externalId = null,
+    source = source,
+    externalId = externalId?.trim()?.takeIf { it.isNotEmpty() },
 )
 
 private fun MoveInput.updatePayload(currency: String) = TransactionUpdatePayload(

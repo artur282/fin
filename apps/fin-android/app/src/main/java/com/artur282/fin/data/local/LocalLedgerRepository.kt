@@ -68,7 +68,9 @@ class LocalLedgerRepository(
         val categories = store.allCategories().associate { it.id to it.name }
         val resolver = resolver()
         val tracker = ConversionTracker()
-        val inMonth = store.allTransactions().filter { it.date >= start && it.date < end }
+        val inMonth = store.allTransactions().filter {
+            it.date >= start && it.date < end && it.transferId == null
+        }
         val nativeRows = inMonth.filter { it.currency == target }
         val nativeExpenses = nativeRows.filter { it.amountMinor < 0 }
 
@@ -203,43 +205,66 @@ class LocalLedgerRepository(
         val categories = store.activeCategories()
         val byId = categories.associateBy { it.id }
         val children = categories.groupBy { it.parentId }
-        val expenses = store.allTransactions().filter { it.amountMinor < 0 }
+        val expenses = store.allTransactions().filter {
+            it.amountMinor < 0 && it.transferId == null
+        }
         val resolver = resolver()
 
         return store.allBudgets()
             .filter { period == null || it.period == period }
             .map { budget ->
-                val (start, end) = LocalPeriods.periodBounds(budget.period, month)
-                val windowStart = start.toString()
-                val windowEnd = end.toString()
-                val subtree = budget.categoryId?.let { collectSubtree(it, children) }
-                val inWindow = expenses.asSequence()
-                    .filter { it.date >= windowStart && it.date < windowEnd }
-                    .filter { row ->
-                        val categoryId = row.categoryId
-                        subtree == null || (categoryId != null && subtree.contains(categoryId))
-                    }
-                    .toList()
-                var spent = inWindow
-                    .filter { it.currency == budget.currency }
-                    .sumOf { -it.amountMinor }
                 val tracker = ConversionTracker()
-                for (row in inWindow) {
-                    if (row.currency == budget.currency) continue
-                    val converted = resolver.convert(
-                        row.amountMinor,
-                        row.currency,
-                        budget.currency,
-                        LocalDate.parse(row.date),
-                    )
-                    if (converted == null) {
-                        tracker.recordExcluded()
-                        continue
+                val startsEnds: Pair<String, String>
+                val windows: List<Pair<LocalDate, LocalDate>>
+                if (budget.period == "week") {
+                    val (monthStart, monthEnd) = LocalPeriods.periodBounds("month", month)
+                    val list = mutableListOf<Pair<LocalDate, LocalDate>>()
+                    var cursor = monthStart
+                    while (cursor < monthEnd) {
+                        val windowEnd = minOf(cursor.plusDays(7), monthEnd)
+                        list.add(cursor to windowEnd)
+                        cursor = windowEnd
                     }
-                    val (amount, rate) = converted
-                    tracker.recordConversion(rate)
-                    spent += -amount
+                    windows = list
+                    startsEnds = monthStart.toString() to monthEnd.toString()
+                } else {
+                    val bounds = LocalPeriods.periodBounds(budget.period, month)
+                    windows = listOf(bounds)
+                    startsEnds = bounds.first.toString() to bounds.second.toString()
                 }
+                val subtree = budget.categoryId?.let { collectSubtree(it, children) }
+                var spent = 0L
+                for ((startDate, endDate) in windows) {
+                    val windowStart = startDate.toString()
+                    val windowEnd = endDate.toString()
+                    val inWindow = expenses.asSequence()
+                        .filter { it.date >= windowStart && it.date < windowEnd }
+                        .filter { row ->
+                            val categoryId = row.categoryId
+                            subtree == null || (categoryId != null && subtree.contains(categoryId))
+                        }
+                        .toList()
+                    spent += inWindow
+                        .filter { it.currency == budget.currency }
+                        .sumOf { -it.amountMinor }
+                    for (row in inWindow) {
+                        if (row.currency == budget.currency) continue
+                        val converted = resolver.convert(
+                            row.amountMinor,
+                            row.currency,
+                            budget.currency,
+                            LocalDate.parse(row.date),
+                        )
+                        if (converted == null) {
+                            tracker.recordExcluded()
+                            continue
+                        }
+                        val (amount, rate) = converted
+                        tracker.recordConversion(rate)
+                        spent += -amount
+                    }
+                }
+                val (windowStart, windowEnd) = startsEnds
                 val remaining = budget.amountMinor - spent
                 val percent = if (budget.amountMinor != 0L) {
                     Math.floorDiv(spent * 100, budget.amountMinor).toInt()

@@ -116,6 +116,9 @@ interface SubscriptionDao {
     @Query("SELECT * FROM subscriptions WHERE deletedAt IS NULL ORDER BY nextRenewal, id")
     suspend fun listActive(): List<SubscriptionEntity>
 
+    @Query("SELECT * FROM subscriptions WHERE id = :id")
+    suspend fun get(id: String): SubscriptionEntity?
+
     @Query("SELECT COUNT(*) FROM subscriptions")
     suspend fun count(): Int
 
@@ -143,6 +146,9 @@ interface BudgetDao {
     @Query("SELECT * FROM budgets WHERE deletedAt IS NULL ORDER BY createdAt, id")
     suspend fun listActive(): List<BudgetEntity>
 
+    @Query("SELECT * FROM budgets WHERE id = :id")
+    suspend fun get(id: String): BudgetEntity?
+
     @Query("SELECT COUNT(*) FROM budgets")
     suspend fun count(): Int
 
@@ -169,6 +175,9 @@ interface GoalDao {
 
     @Query("SELECT * FROM goals WHERE deletedAt IS NULL")
     suspend fun listActive(): List<GoalEntity>
+
+    @Query("SELECT * FROM goals WHERE id = :id")
+    suspend fun get(id: String): GoalEntity?
 
     @Query("SELECT COUNT(*) FROM goals")
     suspend fun count(): Int
@@ -302,5 +311,137 @@ interface SyncStateDao {
     suspend fun resetCursor()
 
     @Query("DELETE FROM sync_state")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface PlanningSettingsDao {
+    @Query("SELECT * FROM planning_settings WHERE id = 1")
+    suspend fun get(): PlanningSettingsEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: PlanningSettingsEntity)
+
+    @Query("DELETE FROM planning_settings")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface PlannedEventDao {
+    @Query("SELECT * FROM planned_events ORDER BY date ASC, createdAt ASC, id ASC")
+    suspend fun listAll(): List<PlannedEventEntity>
+
+    @Query("SELECT * FROM planned_events WHERE id = :id")
+    suspend fun get(id: String): PlannedEventEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: PlannedEventEntity)
+
+    @Query("DELETE FROM planned_events WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM planned_events WHERE id = :id AND status = 'posted'")
+    suspend fun deleteIfPosted(id: String)
+
+    @Query("DELETE FROM planned_events")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface ReminderDao {
+    @Query("SELECT * FROM reminders ORDER BY dueDate ASC, createdAt ASC, id ASC")
+    suspend fun listAll(): List<ReminderEntity>
+
+    @Query("SELECT * FROM reminders WHERE id = :id")
+    suspend fun get(id: String): ReminderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: ReminderEntity)
+
+    @Query("DELETE FROM reminders WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM reminders")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface InvestmentDao {
+    @Query("SELECT * FROM investments ORDER BY createdAt ASC, id ASC")
+    suspend fun listAll(): List<InvestmentEntity>
+
+    @Query("SELECT * FROM investments WHERE id = :id")
+    suspend fun get(id: String): InvestmentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: InvestmentEntity)
+
+    @Query("DELETE FROM investments WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM investments")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface GoalMilestoneDao {
+    @Query("SELECT * FROM goal_milestones ORDER BY goalId ASC, targetDate ASC, createdAt ASC, id ASC")
+    suspend fun listAll(): List<GoalMilestoneEntity>
+
+    @Query("DELETE FROM goal_milestones WHERE goalId = :goalId")
+    suspend fun deleteForGoal(goalId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: GoalMilestoneEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(rows: List<GoalMilestoneEntity>)
+
+    @Query("DELETE FROM goal_milestones")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface FrameworkDocumentDao {
+    @Query("SELECT * FROM framework_documents ORDER BY createdAt DESC LIMIT 1")
+    suspend fun latest(): FrameworkDocumentEntity?
+
+    @Query("SELECT * FROM framework_documents WHERE id = :id")
+    suspend fun get(id: String): FrameworkDocumentEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: FrameworkDocumentEntity)
+
+    @Query("DELETE FROM framework_documents")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LocalAiProviderDao {
+    @Query("SELECT * FROM local_ai_providers ORDER BY createdAt ASC, id ASC")
+    suspend fun listAll(): List<LocalAiProviderEntity>
+
+    @Query("SELECT * FROM local_ai_providers WHERE id = :id")
+    suspend fun get(id: String): LocalAiProviderEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: LocalAiProviderEntity)
+
+    @Query("DELETE FROM local_ai_providers WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("DELETE FROM local_ai_providers")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LocalImportDao {
+    @Query("SELECT * FROM local_imports WHERE id = :id")
+    suspend fun get(id: String): LocalImportEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: LocalImportEntity)
+
+    @Query("DELETE FROM local_imports")
     suspend fun deleteAll()
 }

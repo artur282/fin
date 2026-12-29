@@ -1,5 +1,6 @@
 package com.artur282.fin.data.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
@@ -32,6 +33,7 @@ data class CategoryEntity(
     val name: String,
     val kind: String = "expense",
     val color: String? = null,
+    val bucket: String? = null,
     val version: Int = 1,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -51,6 +53,7 @@ data class TransactionEntity(
     val notes: String? = null,
     val source: String = "android",
     val externalId: String? = null,
+    val transferId: String? = null,
     val version: Int = 0,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -67,6 +70,7 @@ data class SubscriptionEntity(
     val nextRenewal: String,
     val status: String = "detected",
     val confidence: Int = 50,
+    @ColumnInfo(defaultValue = "'expense'") val direction: String = "expense",
     val version: Int = 1,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -95,6 +99,7 @@ data class GoalEntity(
     val currency: String,
     val targetDate: String,
     val accountId: String? = null,
+    @ColumnInfo(defaultValue = "100") val priority: Int = 100,
     val version: Int = 1,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -119,6 +124,7 @@ data class FxRateEntity(
     val toCurrency: String,
     val rateDate: String,
     val rateMicros: Long,
+    @ColumnInfo(defaultValue = "'manual'") val source: String = "manual",
     val version: Int = 1,
     val createdAt: String? = null,
     val updatedAt: String? = null,
@@ -166,4 +172,110 @@ data class SyncStateEntity(
     val clientId: String,
     /** Message of the last failed or offline run; null after a successful sync. */
     val lastError: String? = null,
+)
+
+// --- local-only tables (never sent through /v1/sync) -----------------------
+
+/** One row (id = 1) with the 50/30/20 allocation settings of the local profile. */
+@Entity(tableName = "planning_settings")
+data class PlanningSettingsEntity(
+    @PrimaryKey val id: Int = 1,
+    val needsPct: Int = 50,
+    val wantsPct: Int = 30,
+    val savingsPct: Int = 20,
+    val expectedMonthlyIncomeMinor: Long? = null,
+)
+
+@Entity(tableName = "planned_events", indices = [Index("date"), Index("scenario")])
+data class PlannedEventEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val date: String,
+    val direction: String,
+    val amountMinor: Long,
+    val currency: String,
+    val scenario: String = "base",
+    val status: String = "planned",
+    val includeInProjection: Boolean = true,
+    val recurrence: String = "none",
+    val accountId: String? = null,
+    val categoryId: String? = null,
+    val counterparty: String? = null,
+    val notes: String? = null,
+    val createdAt: String? = null,
+)
+
+@Entity(tableName = "reminders", indices = [Index("dueDate")])
+data class ReminderEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val dueDate: String,
+    val cadence: String = "none",
+    val notes: String? = null,
+    val completedAt: String? = null,
+    val createdAt: String? = null,
+)
+
+@Entity(tableName = "investments")
+data class InvestmentEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val symbol: String? = null,
+    val assetClass: String = "fund",
+    val investedMinor: Long = 0,
+    val currentValueMinor: Long = 0,
+    val currency: String,
+    val notes: String? = null,
+    val createdAt: String? = null,
+)
+
+@Entity(tableName = "goal_milestones", indices = [Index("goalId")])
+data class GoalMilestoneEntity(
+    @PrimaryKey val id: String,
+    val goalId: String,
+    val name: String,
+    val targetMinor: Long,
+    val targetDate: String? = null,
+    val createdAt: String? = null,
+)
+
+@Entity(tableName = "framework_documents")
+data class FrameworkDocumentEntity(
+    @PrimaryKey val id: String,
+    val filename: String,
+    val status: String,
+    val draftJson: String,
+    val warningsJson: String = "[]",
+    val provider: String? = null,
+    val model: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val appliedAt: String? = null,
+)
+
+@Entity(tableName = "local_ai_providers")
+data class LocalAiProviderEntity(
+    @PrimaryKey val id: String,
+    val provider: String,
+    val model: String,
+    val baseUrl: String? = null,
+    val enabled: Boolean = true,
+    val lastUsedAt: String? = null,
+    val lastError: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+)
+
+@Entity(tableName = "local_imports")
+data class LocalImportEntity(
+    @PrimaryKey val id: String,
+    val accountId: String,
+    val filename: String,
+    val mappingJson: String,
+    val rowsJson: String,
+    val rowsOk: Int = 0,
+    val rowsError: Int = 0,
+    val status: String = "previewed",
+    val createdAt: String? = null,
+    val committedAt: String? = null,
 )

@@ -185,6 +185,7 @@ class LocalBackupFormatTest {
                 "to_currency",
                 "rate_date",
                 "rate_micros",
+                "source",
                 "version",
                 "created_at",
                 "updated_at",

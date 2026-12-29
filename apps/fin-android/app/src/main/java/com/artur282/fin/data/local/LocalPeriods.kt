@@ -32,6 +32,7 @@ internal object LocalPeriods {
     fun monthBounds(month: LocalDate): Pair<LocalDate, LocalDate> = month to addMonths(month, 1)
 
     fun periodBounds(period: String, month: LocalDate): Pair<LocalDate, LocalDate> = when (period) {
+        "week" -> month to month.plusDays(7)
         "month" -> monthBounds(month)
         "quarter" -> {
             val start = LocalDate.of(month.year, ((month.monthValue - 1) / 3) * 3 + 1, 1)
@@ -41,7 +42,7 @@ internal object LocalPeriods {
             val start = LocalDate.of(month.year, 1, 1)
             start to addMonths(start, 12)
         }
-        else -> throw IllegalArgumentException("period must be month, quarter or year")
+        else -> throw IllegalArgumentException("period must be week, month, quarter or year")
     }
 
     /** Same value the API returns in MonthlyReport.month, e.g. 2026-12. */

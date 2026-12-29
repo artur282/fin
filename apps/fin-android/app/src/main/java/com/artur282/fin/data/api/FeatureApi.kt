@@ -37,11 +37,14 @@ interface FeatureApi {
         currency: String,
         targetDate: String,
         accountId: String?,
+        priority: Int? = null,
     ): GoalDto
     suspend fun deleteGoal(id: String)
 
     // --- subscriptions ---
     suspend fun subscriptions(): List<SubscriptionDto>
+    suspend fun createSubscription(request: SubscriptionCreateRequest): SubscriptionDto
+    suspend fun updateSubscription(id: String, request: SubscriptionUpdateRequest): SubscriptionDto
     suspend fun detectSubscriptions(): SubscriptionDetectionDto
     suspend fun updateSubscriptionStatus(id: String, status: String): SubscriptionDto
     suspend fun deleteSubscription(id: String)

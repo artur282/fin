@@ -287,6 +287,7 @@ internal object LocalBackupParser {
         name = requiredName(row, path, "name"),
         kind = enum(row, path, "kind", CATEGORY_KINDS),
         color = optionalString(row, path, "color"),
+        bucket = optionalEnum(row, path, "bucket", CATEGORY_BUCKETS),
         version = version(row, path),
         createdAt = requireInstant(row, path, "created_at"),
         updatedAt = requireInstant(row, path, "updated_at"),
@@ -308,6 +309,7 @@ internal object LocalBackupParser {
             notes = optionalString(row, path, "notes"),
             source = optionalString(row, path, "source") ?: DEFAULT_SOURCE,
             externalId = optionalString(row, path, "external_id"),
+            transferId = optionalString(row, path, "transfer_id"),
             version = version(row, path),
             createdAt = requireInstant(row, path, "created_at"),
             updatedAt = requireInstant(row, path, "updated_at"),
@@ -331,6 +333,7 @@ internal object LocalBackupParser {
             nextRenewal = requireDate(row, path, "next_renewal"),
             status = enum(row, path, "status", SUBSCRIPTION_STATUSES),
             confidence = confidence,
+            direction = optionalEnum(row, path, "direction", SUBSCRIPTION_DIRECTIONS) ?: "expense",
             version = version(row, path),
             createdAt = requireInstant(row, path, "created_at"),
             updatedAt = requireInstant(row, path, "updated_at"),
@@ -365,6 +368,7 @@ internal object LocalBackupParser {
             currency = currency(row, path, "currency"),
             targetDate = requireDate(row, path, "target_date"),
             accountId = optionalCanonicalId(row, path, "account_id"),
+            priority = optionalPriority(row, path),
             version = version(row, path),
             createdAt = requireInstant(row, path, "created_at"),
             updatedAt = requireInstant(row, path, "updated_at"),
@@ -388,6 +392,7 @@ internal object LocalBackupParser {
             toCurrency = to,
             rateDate = requireDate(row, path, "rate_date"),
             rateMicros = rateMicros,
+            source = optionalSource(row, path),
             version = version(row, path),
             createdAt = requireInstant(row, path, "created_at"),
             updatedAt = requireInstant(row, path, "updated_at"),
@@ -471,6 +476,37 @@ internal object LocalBackupParser {
             throw Rejected(pathOf(path, name) + " must be a string or null")
         }
         return primitive.content
+    }
+
+    private fun optionalEnum(row: JsonObject, path: String, name: String, allowed: Set<String>): String? {
+        val value = optionalString(row, path, name) ?: return null
+        if (value !in allowed) {
+            throw Rejected(
+                pathOf(path, name) + " must be one of ${allowed.joinToString(", ")}" +
+                    " (found \"$value\")",
+            )
+        }
+        return value
+    }
+
+    private fun optionalPriority(row: JsonObject, path: String): Int {
+        val element = row["priority"] ?: return 100
+        if (element is JsonNull) return 100
+        val primitive = element as? JsonPrimitive
+        if (primitive == null || primitive.isString) {
+            throw Rejected("$path.priority must be a number")
+        }
+        val value = primitive.longOrNull ?: throw Rejected("$path.priority must be a whole number")
+        if (value !in 0L..10_000L) throw Rejected("$path.priority must be between 0 and 10000")
+        return value.toInt()
+    }
+
+    private fun optionalSource(row: JsonObject, path: String): String {
+        val value = optionalString(row, path, "source") ?: return "manual"
+        if (value.isEmpty() || value.length > 40) {
+            throw Rejected("$path.source must be 1 to 40 characters")
+        }
+        return value
     }
 
     private fun requireLong(row: JsonObject, path: String, name: String): Long {
@@ -576,6 +612,8 @@ internal object LocalBackupParser {
     }
 
     private const val DEFAULT_SOURCE = "manual"
+    private val CATEGORY_BUCKETS = setOf("needs", "wants", "savings")
+    private val SUBSCRIPTION_DIRECTIONS = setOf("expense", "income")
     private const val NOT_A_BACKUP = "The file is not a Fin backup"
     private const val SERVER_EXPORT =
         "This file is a server export, not a local backup. Use the server export instead."

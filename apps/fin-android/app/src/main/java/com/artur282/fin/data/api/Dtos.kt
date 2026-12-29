@@ -208,6 +208,7 @@ data class TransactionDto(
     val notes: String? = null,
     val source: String = "manual",
     @SerialName("external_id") val externalId: String? = null,
+    @SerialName("transfer_id") val transferId: String? = null,
     val version: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
@@ -224,10 +225,35 @@ data class SubscriptionDto(
     @SerialName("next_renewal") val nextRenewal: String,
     val status: String = "detected",
     val confidence: Int = 50,
+    val direction: String = "expense",
     val version: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
     @SerialName("deleted_at") val deletedAt: String? = null,
+)
+
+@Serializable
+data class SubscriptionCreateRequest(
+    val merchant: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    val currency: String,
+    val cadence: String = "monthly",
+    @SerialName("next_renewal") val nextRenewal: String,
+    val status: String = "detected",
+    val confidence: Int = 50,
+    val direction: String = "expense",
+)
+
+@Serializable
+data class SubscriptionUpdateRequest(
+    val merchant: String? = null,
+    @SerialName("amount_minor") val amountMinor: Long? = null,
+    val currency: String? = null,
+    val cadence: String? = null,
+    @SerialName("next_renewal") val nextRenewal: String? = null,
+    val status: String? = null,
+    val confidence: Int? = null,
+    val direction: String? = null,
 )
 
 @Serializable
@@ -253,6 +279,10 @@ data class GoalDto(
     @SerialName("target_date") val targetDate: String,
     @SerialName("account_id") val accountId: String? = null,
     @SerialName("progress_minor") val progressMinor: Long = 0,
+    val priority: Int = 100,
+    @SerialName("required_monthly_minor") val requiredMonthlyMinor: Long = 0,
+    @SerialName("months_left") val monthsLeft: Int = 0,
+    @SerialName("buffer_minor") val bufferMinor: Long = 0,
     val version: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
@@ -266,6 +296,7 @@ data class FxRateDto(
     @SerialName("to_currency") val toCurrency: String,
     @SerialName("rate_date") val rateDate: String,
     @SerialName("rate_micros") val rateMicros: Long,
+    val source: String = "manual",
     val version: Int = 1,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("updated_at") val updatedAt: String? = null,
@@ -384,6 +415,7 @@ data class GoalCreateRequest(
     val currency: String,
     @SerialName("target_date") val targetDate: String,
     @SerialName("account_id") val accountId: String? = null,
+    val priority: Int = 100,
 )
 
 @Serializable
@@ -513,6 +545,7 @@ data class AIProposedActionDto(
     @SerialName("category_name") val categoryName: String? = null,
     val name: String? = null,
     val recurrence: String = "none",
+    val period: String? = null,
     val notes: String? = null,
     @SerialName("duplicate_transactions") val duplicateTransactions: List<TransactionDto> = emptyList(),
 )

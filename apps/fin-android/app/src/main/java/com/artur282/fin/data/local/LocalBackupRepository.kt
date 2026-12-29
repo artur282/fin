@@ -254,6 +254,7 @@ private fun CategoryEntity.toCreatePayload(): String = PayloadJson.encodeToStrin
         kind = kind,
         parentId = parentId,
         color = color,
+        bucket = bucket,
     ),
 )
 
@@ -281,6 +282,7 @@ private fun SubscriptionEntity.toCreatePayload(): String = PayloadJson.encodeToS
         nextRenewal = nextRenewal,
         status = status,
         confidence = confidence,
+        direction = direction,
     ),
 )
 
@@ -301,6 +303,7 @@ private fun GoalEntity.toCreatePayload(): String = PayloadJson.encodeToString(
         currency = currency,
         targetDate = targetDate,
         accountId = accountId,
+        priority = priority,
     ),
 )
 
@@ -310,6 +313,7 @@ private fun FxRateEntity.toCreatePayload(): String = PayloadJson.encodeToString(
         toCurrency = toCurrency,
         rateDate = rateDate,
         rateMicros = rateMicros,
+        source = source,
     ),
 )
 
@@ -335,6 +339,7 @@ private data class BackupCategoryPayload(
     val kind: String,
     @SerialName("parent_id") val parentId: String? = null,
     val color: String? = null,
+    val bucket: String? = null,
 )
 
 @Serializable
@@ -360,6 +365,7 @@ private data class BackupSubscriptionPayload(
     @SerialName("next_renewal") val nextRenewal: String,
     val status: String,
     val confidence: Int,
+    val direction: String = "expense",
 )
 
 @Serializable
@@ -378,6 +384,7 @@ private data class BackupGoalPayload(
     val currency: String,
     @SerialName("target_date") val targetDate: String,
     @SerialName("account_id") val accountId: String? = null,
+    val priority: Int = 100,
 )
 
 @Serializable
@@ -386,4 +393,5 @@ private data class BackupFxRatePayload(
     @SerialName("to_currency") val toCurrency: String,
     @SerialName("rate_date") val rateDate: String,
     @SerialName("rate_micros") val rateMicros: Long,
+    val source: String = "manual",
 )

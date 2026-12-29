@@ -96,8 +96,73 @@ class MigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun migrates3To4AddingCurrentApiFieldsAndLocalTables() {
+        helper.createDatabase(DATABASE_NAME_34, 3).apply {
+            execSQL(
+                "INSERT INTO accounts (id, name, type, currency, openingBalanceMinor, version) " +
+                    "VALUES ('a1', 'Cash', 'cash', 'EUR', 0, 1)",
+            )
+            execSQL(
+                "INSERT INTO categories (id, name, kind, version) " +
+                    "VALUES ('c1', 'Food', 'expense', 1)",
+            )
+            execSQL(
+                "INSERT INTO transactions (id, accountId, date, amountMinor, currency, categoryId, source, version) " +
+                    "VALUES ('t1', 'a1', '2026-05-01', -500, 'EUR', 'c1', 'android', 1)",
+            )
+            execSQL(
+                "INSERT INTO subscriptions (id, merchant, amountMinor, currency, cadence, nextRenewal, status, confidence, version) " +
+                    "VALUES ('s1', 'Netflix', 1200, 'EUR', 'monthly', '2026-06-01', 'confirmed', 80, 1)",
+            )
+            execSQL(
+                "INSERT INTO goals (id, name, targetMinor, currency, targetDate, version) " +
+                    "VALUES ('g1', 'Trip', 100000, 'EUR', '2026-12-01', 1)",
+            )
+            execSQL(
+                "INSERT INTO fx_rates (id, fromCurrency, toCurrency, rateDate, rateMicros, version) " +
+                    "VALUES ('r1', 'USD', 'EUR', '2026-05-01', 800000, 1)",
+            )
+            close()
+        }
+
+        val migrated = helper.runMigrationsAndValidate(
+            DATABASE_NAME_34,
+            4,
+            true,
+            FinDatabase.MIGRATION_3_4,
+        )
+
+        migrated.query("SELECT bucket FROM categories WHERE id = 'c1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+        }
+        migrated.query("SELECT direction FROM subscriptions WHERE id = 's1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("expense", cursor.getString(0))
+        }
+        migrated.query("SELECT priority FROM goals WHERE id = 'g1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(100, cursor.getInt(0))
+        }
+        migrated.query("SELECT rateMicros, source FROM fx_rates WHERE id = 'r1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals(800_000L, cursor.getLong(0))
+            assertEquals("manual", cursor.getString(1))
+        }
+        migrated.query("SELECT transferId FROM transactions WHERE id = 't1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertTrue(cursor.isNull(0))
+        }
+        migrated.execSQL(
+            "INSERT INTO planning_settings (id, needsPct, wantsPct, savingsPct) VALUES (1, 50, 30, 20)",
+        )
+        migrated.close()
+    }
+
     private companion object {
         const val DATABASE_NAME = "migration-test.db"
         const val DATABASE_NAME_23 = "migration-2-3-test.db"
+        const val DATABASE_NAME_34 = "migration-3-4-test.db"
     }
 }

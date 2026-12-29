@@ -248,6 +248,7 @@ class FinApiClient(
         currency: String,
         targetDate: String,
         accountId: String?,
+        priority: Int?,
     ): GoalDto {
         val payload = buildJsonObject {
             put("name", name)
@@ -255,6 +256,7 @@ class FinApiClient(
             put("currency", currency)
             put("target_date", targetDate)
             if (accountId != null) put("account_id", accountId) else put("account_id", JsonNull)
+            priority?.let { put("priority", it) }
         }
         return authorizedJson(HttpMethod.Patch, "/v1/goals/$id", payload.toString()).body()
     }
@@ -265,6 +267,19 @@ class FinApiClient(
 
     override suspend fun subscriptions(): List<SubscriptionDto> =
         authorizedGet("/v1/subscriptions").body()
+
+    override suspend fun createSubscription(request: SubscriptionCreateRequest): SubscriptionDto =
+        authorizedJson(HttpMethod.Post, "/v1/subscriptions", encode(request)).body()
+
+    override suspend fun updateSubscription(
+        id: String,
+        request: SubscriptionUpdateRequest,
+    ): SubscriptionDto =
+        authorizedJson(
+            HttpMethod.Patch,
+            "/v1/subscriptions/$id",
+            encode(request),
+        ).body()
 
     override suspend fun detectSubscriptions(): SubscriptionDetectionDto =
         authorizedJson(HttpMethod.Post, "/v1/subscriptions/detect").body()

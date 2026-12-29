@@ -68,7 +68,11 @@ class Migration23Test {
         }
 
         val opened = Room.databaseBuilder(context(), FinDatabase::class.java, NAME)
-            .addMigrations(FinDatabase.MIGRATION_1_2, FinDatabase.MIGRATION_2_3)
+            .addMigrations(
+                FinDatabase.MIGRATION_1_2,
+                FinDatabase.MIGRATION_2_3,
+                FinDatabase.MIGRATION_3_4,
+            )
             .allowMainThreadQueries()
             .build()
         db = opened

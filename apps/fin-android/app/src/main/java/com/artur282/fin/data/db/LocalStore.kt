@@ -35,6 +35,14 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     private val fxRates = db.fxRateDao()
     private val outbox = db.outboxDao()
     private val syncState = db.syncStateDao()
+    private val planningSettings = db.planningSettingsDao()
+    private val plannedEvents = db.plannedEventDao()
+    private val reminders = db.reminderDao()
+    private val investments = db.investmentDao()
+    private val milestones = db.goalMilestoneDao()
+    private val frameworkDocuments = db.frameworkDocumentDao()
+    private val localAiProviders = db.localAiProviderDao()
+    private val localImports = db.localImportDao()
 
     // --- SyncStore --------------------------------------------------------
 
@@ -158,6 +166,81 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     suspend fun allGoals(): List<GoalEntity> = goals.listActive()
 
     suspend fun allFxRates(): List<FxRateEntity> = fxRates.listActive()
+
+    suspend fun category(id: String): CategoryEntity? = categories.get(id)
+
+    suspend fun budget(id: String): BudgetEntity? = budgets.get(id)
+
+    suspend fun goal(id: String): GoalEntity? = goals.get(id)
+
+    suspend fun subscription(id: String): SubscriptionEntity? = subscriptions.get(id)
+
+    suspend fun putBudget(row: BudgetEntity) = budgets.upsert(row)
+
+    suspend fun putGoal(row: GoalEntity) = goals.upsert(row)
+
+    suspend fun putSubscription(row: SubscriptionEntity) = subscriptions.upsert(row)
+
+    suspend fun deleteCategory(id: String) = categories.delete(id)
+
+    suspend fun deleteBudget(id: String) = budgets.delete(id)
+
+    suspend fun deleteGoal(id: String) = goals.delete(id)
+
+    suspend fun deleteSubscription(id: String) = subscriptions.delete(id)
+
+    // --- local-only reads/writes (device profile, never synced) --------------
+
+    suspend fun planningSettings(): PlanningSettingsEntity =
+        planningSettings.get() ?: PlanningSettingsEntity()
+
+    suspend fun putPlanningSettings(row: PlanningSettingsEntity) = planningSettings.upsert(row)
+
+    suspend fun allPlannedEvents(): List<PlannedEventEntity> = plannedEvents.listAll()
+
+    suspend fun plannedEvent(id: String): PlannedEventEntity? = plannedEvents.get(id)
+
+    suspend fun putPlannedEvent(row: PlannedEventEntity) = plannedEvents.upsert(row)
+
+    suspend fun deletePlannedEvent(id: String) = plannedEvents.delete(id)
+
+    suspend fun allReminders(): List<ReminderEntity> = reminders.listAll()
+
+    suspend fun reminder(id: String): ReminderEntity? = reminders.get(id)
+
+    suspend fun putReminder(row: ReminderEntity) = reminders.upsert(row)
+
+    suspend fun deleteReminder(id: String) = reminders.delete(id)
+
+    suspend fun allInvestments(): List<InvestmentEntity> = investments.listAll()
+
+    suspend fun investment(id: String): InvestmentEntity? = investments.get(id)
+
+    suspend fun putInvestment(row: InvestmentEntity) = investments.upsert(row)
+
+    suspend fun deleteInvestment(id: String) = investments.delete(id)
+
+    suspend fun allMilestones(): List<GoalMilestoneEntity> = milestones.listAll()
+
+    suspend fun putMilestones(rows: List<GoalMilestoneEntity>) = milestones.upsertAll(rows)
+
+    suspend fun latestFrameworkDocument(): FrameworkDocumentEntity? = frameworkDocuments.latest()
+
+    suspend fun frameworkDocument(id: String): FrameworkDocumentEntity? = frameworkDocuments.get(id)
+
+    suspend fun putFrameworkDocument(row: FrameworkDocumentEntity) = frameworkDocuments.upsert(row)
+
+    suspend fun allLocalAiProviders(): List<LocalAiProviderEntity> = localAiProviders.listAll()
+
+    suspend fun localAiProvider(id: String): LocalAiProviderEntity? = localAiProviders.get(id)
+
+    suspend fun putLocalAiProvider(row: LocalAiProviderEntity) = localAiProviders.upsert(row)
+
+    suspend fun deleteLocalAiProvider(id: String) = localAiProviders.delete(id)
+
+    suspend fun localImport(id: String): LocalImportEntity? = localImports.get(id)
+
+    suspend fun putLocalImport(row: LocalImportEntity) = localImports.upsert(row)
 
     /**
      * True when none of the seven mirrors has a row, tombstones included. Local
@@ -344,6 +427,14 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             budgets.deleteAll()
             goals.deleteAll()
             fxRates.deleteAll()
+            planningSettings.deleteAll()
+            plannedEvents.deleteAll()
+            reminders.deleteAll()
+            investments.deleteAll()
+            milestones.deleteAll()
+            frameworkDocuments.deleteAll()
+            localAiProviders.deleteAll()
+            localImports.deleteAll()
             syncState.deleteAll()
         }
     }
@@ -421,6 +512,7 @@ private fun CategoryDto.toEntity() = CategoryEntity(
     name = name,
     kind = kind,
     color = color,
+    bucket = bucket,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,
@@ -439,6 +531,7 @@ private fun TransactionDto.toEntity() = TransactionEntity(
     notes = notes,
     source = source,
     externalId = externalId,
+    transferId = transferId,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,
@@ -454,6 +547,7 @@ private fun SubscriptionDto.toEntity() = SubscriptionEntity(
     nextRenewal = nextRenewal,
     status = status,
     confidence = confidence,
+    direction = direction,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,
@@ -480,6 +574,7 @@ private fun GoalDto.toEntity() = GoalEntity(
     currency = currency,
     targetDate = targetDate,
     accountId = accountId,
+    priority = priority,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,
@@ -492,6 +587,7 @@ private fun FxRateDto.toEntity() = FxRateEntity(
     toCurrency = toCurrency,
     rateDate = rateDate,
     rateMicros = rateMicros,
+    source = source,
     version = version,
     createdAt = createdAt,
     updatedAt = updatedAt,

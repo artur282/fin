@@ -19,6 +19,7 @@ data class FxRateInput(
     val toCurrency: String,
     val rateDate: String,
     val rateMicros: Long,
+    val source: String = "manual",
 )
 
 /**
@@ -55,6 +56,7 @@ class FxRatesRepository(
                     toCurrency = clean.toCurrency,
                     rateDate = clean.rateDate,
                     rateMicros = clean.rateMicros,
+                    source = clean.source,
                     version = 0,
                     createdAt = stamp,
                     updatedAt = stamp,
@@ -102,6 +104,7 @@ class FxRatesRepository(
                         toCurrency = clean.toCurrency,
                         rateDate = clean.rateDate,
                         rateMicros = clean.rateMicros,
+                        source = clean.source,
                         updatedAt = stamp,
                     ),
                 )
@@ -174,6 +177,7 @@ class FxRatesRepository(
         val toCurrency: String,
         val rateDate: String,
         val rateMicros: Long,
+        val source: String,
     )
 
     private fun normalize(input: FxRateInput): CleanFxRate {
@@ -190,11 +194,14 @@ class FxRatesRepository(
         if (input.rateMicros <= 0L) {
             throw IllegalArgumentException("Rate must be greater than zero")
         }
+        val source = input.source.trim().ifEmpty { "manual" }
+        if (source.length > 40) throw IllegalArgumentException("Source must be at most 40 characters")
         return CleanFxRate(
             fromCurrency = from,
             toCurrency = to,
             rateDate = date,
             rateMicros = input.rateMicros,
+            source = source,
         )
     }
 
@@ -211,6 +218,7 @@ class FxRatesRepository(
         toCurrency = toCurrency,
         rateDate = rateDate,
         rateMicros = rateMicros,
+        source = source.takeIf { it != "manual" },
     )
 
     companion object {
@@ -223,9 +231,9 @@ class FxRatesRepository(
         const val CONFLICT_MESSAGE = "Resolve the conflict on this FX rate first"
         const val DUPLICATE_MESSAGE = "An active FX rate already exists for this pair and date"
 
-        /** Explicit nulls and defaults so the payload matches FxRateCreate. */
+        /** Explicit defaults so the payload matches FxRateCreate; a manual source is omitted. */
         internal val PayloadJson = Json {
-            explicitNulls = true
+            explicitNulls = false
             encodeDefaults = true
         }
     }
@@ -237,4 +245,5 @@ private data class FxRateCreatePayload(
     @SerialName("to_currency") val toCurrency: String,
     @SerialName("rate_date") val rateDate: String,
     @SerialName("rate_micros") val rateMicros: Long,
+    val source: String? = null,
 )
