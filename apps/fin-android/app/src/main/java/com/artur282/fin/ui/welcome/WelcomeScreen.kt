@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -21,6 +22,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.ui.components.SenalButton
@@ -51,12 +56,16 @@ fun WelcomeScreen(
             .senalContentWidth()
             .background(Paper)
             .windowInsetsPadding(WindowInsets.safeDrawing)
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(28.dp))
 
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+        ) {
             Text(text = "FIN", style = MaterialTheme.typography.displayLarge, color = Ink)
             Text(
                 text = "ANDROID",
@@ -93,7 +102,7 @@ fun WelcomeScreen(
                 text = if (state.starting) "Starting" else "Use on this device",
                 onClick = viewModel::useOnThisDevice,
                 enabled = !state.starting,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().busyLiveRegion(state.starting),
             )
             Spacer(Modifier.height(8.dp))
             Text(
@@ -123,3 +132,6 @@ fun WelcomeScreen(
         Spacer(Modifier.height(32.dp))
     }
 }
+
+private fun Modifier.busyLiveRegion(busy: Boolean): Modifier =
+    if (busy) semantics { liveRegion = LiveRegionMode.Polite } else this

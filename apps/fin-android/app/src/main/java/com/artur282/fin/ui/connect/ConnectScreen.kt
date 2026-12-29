@@ -15,6 +15,9 @@ import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -120,6 +123,7 @@ fun ConnectScreen(
                     text = message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = Signal,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
                 if (!state.requestId.isNullOrBlank()) {
                     Spacer(Modifier.height(4.dp))
@@ -132,7 +136,7 @@ fun ConnectScreen(
                 text = if (state.submitting) "Connecting" else "Connect",
                 onClick = submit,
                 enabled = !state.submitting,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().busyLiveRegion(state.submitting),
             )
         }
     }
@@ -166,6 +170,7 @@ fun ConnectScreen(
                         text = message,
                         style = MaterialTheme.typography.bodySmall,
                         color = Positive,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
                 backupState.error?.let { message ->
@@ -174,6 +179,7 @@ fun ConnectScreen(
                         text = message,
                         style = MaterialTheme.typography.bodySmall,
                         color = Signal,
+                        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
                 Spacer(Modifier.height(8.dp))
@@ -204,3 +210,6 @@ fun ConnectScreen(
         }
     }
 }
+
+private fun Modifier.busyLiveRegion(busy: Boolean): Modifier =
+    if (busy) semantics { liveRegion = LiveRegionMode.Polite } else this

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -22,6 +23,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -79,6 +84,7 @@ fun LoginScreen(
             .background(Paper)
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .imePadding()
+            .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp),
     ) {
@@ -89,7 +95,10 @@ fun LoginScreen(
             Spacer(Modifier.height(12.dp))
         }
 
-        Row(verticalAlignment = Alignment.Bottom) {
+        Row(
+            verticalAlignment = Alignment.Bottom,
+            modifier = Modifier.semantics(mergeDescendants = true) { heading() },
+        ) {
             Text(
                 text = "FIN",
                 style = MaterialTheme.typography.displayLarge,
@@ -150,16 +159,7 @@ fun LoginScreen(
                     )
 
                     if (state.error != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.error.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Signal,
-                        )
-                        if (!state.requestId.isNullOrBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            SenalLabel("Ref ${state.requestId}", color = Gray)
-                        }
+                        InlineLoginError(message = state.error.orEmpty(), requestId = state.requestId)
                     }
 
                     Spacer(Modifier.height(20.dp))
@@ -167,7 +167,7 @@ fun LoginScreen(
                         text = if (state.submitting) "Sending" else "Send reset email",
                         onClick = sendReset,
                         enabled = !state.submitting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().busyLiveRegion(state.submitting),
                     )
                     Spacer(Modifier.height(10.dp))
                     SenalButton(
@@ -196,6 +196,7 @@ fun LoginScreen(
                             text = message,
                             style = MaterialTheme.typography.bodyMedium,
                             color = Ink,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
                     Spacer(Modifier.height(16.dp))
@@ -235,16 +236,7 @@ fun LoginScreen(
                     )
 
                     if (state.error != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.error.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Signal,
-                        )
-                        if (!state.requestId.isNullOrBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            SenalLabel("Ref ${state.requestId}", color = Gray)
-                        }
+                        InlineLoginError(message = state.error.orEmpty(), requestId = state.requestId)
                     }
 
                     Spacer(Modifier.height(20.dp))
@@ -252,7 +244,7 @@ fun LoginScreen(
                         text = if (state.submitting) "Resetting" else "Reset password",
                         onClick = submitReset,
                         enabled = !state.submitting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().busyLiveRegion(state.submitting),
                     )
                     Spacer(Modifier.height(10.dp))
                     SenalButton(
@@ -319,6 +311,9 @@ fun LoginScreen(
                             label = "Default currency",
                             placeholder = "USD, EUR or USDC",
                             enabled = !state.submitting,
+                            keyboardType = KeyboardType.Ascii,
+                            imeAction = ImeAction.Done,
+                            onSubmit = submit,
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -335,20 +330,12 @@ fun LoginScreen(
                             text = state.notice.orEmpty(),
                             style = MaterialTheme.typography.bodyMedium,
                             color = Positive,
+                            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                         )
                     }
 
                     if (state.error != null) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = state.error.orEmpty(),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Signal,
-                        )
-                        if (!state.requestId.isNullOrBlank()) {
-                            Spacer(Modifier.height(4.dp))
-                            SenalLabel("Ref ${state.requestId}", color = Gray)
-                        }
+                        InlineLoginError(message = state.error.orEmpty(), requestId = state.requestId)
                     }
 
                     Spacer(Modifier.height(20.dp))
@@ -361,7 +348,7 @@ fun LoginScreen(
                         },
                         onClick = submit,
                         enabled = !state.submitting,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().busyLiveRegion(state.submitting),
                     )
                     Spacer(Modifier.height(10.dp))
                     if (state.registerMode) {
@@ -413,5 +400,23 @@ fun LoginScreen(
             color = Gray,
         )
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+private fun Modifier.busyLiveRegion(busy: Boolean): Modifier =
+    if (busy) semantics { liveRegion = LiveRegionMode.Polite } else this
+
+@Composable
+private fun InlineLoginError(message: String, requestId: String?) {
+    Spacer(Modifier.height(12.dp))
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodyMedium,
+        color = Signal,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+    if (!requestId.isNullOrBlank()) {
+        Spacer(Modifier.height(4.dp))
+        SenalLabel("Ref $requestId", color = Gray)
     }
 }
