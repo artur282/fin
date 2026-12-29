@@ -17,6 +17,10 @@ private val CAMERA_FILENAME_FORMAT: DateTimeFormatter =
 internal fun cameraPhotoFilename(timestampMillis: Long): String =
     "photo-${CAMERA_FILENAME_FORMAT.format(Instant.ofEpochMilli(timestampMillis))}.jpg"
 
+/** True for attachments that can be previewed as an image thumbnail. */
+internal fun isImageAttachment(mediaType: String): Boolean =
+    mediaType.trim().lowercase(Locale.ROOT).startsWith("image/")
+
 /**
  * Downscales/recompresses a camera JPEG until it fits the upload limit.
  * Returns the original bytes when it already fits; never grows the image.

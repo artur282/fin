@@ -1,11 +1,13 @@
 package com.artur282.fin.ui.features
 
+import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,8 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -458,9 +463,20 @@ private fun AskTurnItem(
                     if (turn.question.isNotBlank()) {
                         Text(text = turn.question, style = MaterialTheme.typography.bodyMedium, color = Paper)
                     }
-                    turn.attachments.forEach { attachment ->
-                        if (turn.question.isNotBlank()) Spacer(Modifier.height(4.dp))
-                        SenalLabel("Attachment: " + attachment.filename, color = Gray)
+                    turn.attachments.forEachIndexed { index, attachment ->
+                        if (turn.question.isNotBlank() || index > 0) Spacer(Modifier.height(4.dp))
+                        if (isImageAttachment(attachment.mediaType)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AttachmentThumbnail(attachment, 56.dp)
+                                Spacer(Modifier.width(8.dp))
+                                SenalLabel(attachment.filename, color = Gray)
+                            }
+                        } else {
+                            SenalLabel("Attachment: " + attachment.filename, color = Gray)
+                        }
                     }
                 }
             }
@@ -614,7 +630,7 @@ private fun AskComposer(
                 if (attachments.isNotEmpty()) {
                     attachments.forEachIndexed { index, attachment ->
                         AttachmentRow(
-                            filename = attachment.filename,
+                            attachment = attachment,
                             enabled = !asking,
                             onRemove = { onRemoveAttachment(index) },
                         )
@@ -764,18 +780,21 @@ private fun CameraGlyph(color: Color) {
 }
 
 @Composable
-private fun AttachmentRow(filename: String, enabled: Boolean, onRemove: () -> Unit) {
+private fun AttachmentRow(attachment: AskAttachment, enabled: Boolean, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(Paper)
             .border(2.dp, Ink)
-            .padding(start = 12.dp, end = 4.dp),
+            .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (isImageAttachment(attachment.mediaType)) {
+            AttachmentThumbnail(attachment, 40.dp)
+        }
         Text(
-            text = filename,
+            text = attachment.filename,
             style = MaterialTheme.typography.bodySmall,
             color = Ink,
             maxLines = 1,
@@ -788,6 +807,39 @@ private fun AttachmentRow(filename: String, enabled: Boolean, onRemove: () -> Un
             enabled = enabled,
         )
     }
+}
+
+@Composable
+private fun AttachmentThumbnail(attachment: AskAttachment, size: Dp) {
+    val bitmap = remember(attachment.dataBase64) { decodeAttachmentThumbnail(attachment) }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap,
+            contentDescription = attachment.filename,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(size).border(1.dp, Ink),
+        )
+    }
+}
+
+private fun decodeAttachmentThumbnail(attachment: AskAttachment): ImageBitmap? {
+    if (!isImageAttachment(attachment.mediaType)) return null
+    return runCatching {
+        val bytes = Base64.decode(attachment.dataBase64, Base64.DEFAULT)
+        if (bytes.isEmpty()) return@runCatching null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var sample = 1
+        val maxEdge = 320
+        while (
+            bounds.outWidth / (sample * 2) >= maxEdge ||
+            bounds.outHeight / (sample * 2) >= maxEdge
+        ) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+    }.getOrNull()
 }
 
 @Composable

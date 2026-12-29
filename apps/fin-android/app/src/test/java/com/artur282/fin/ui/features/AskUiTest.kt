@@ -87,4 +87,14 @@ class AskUiTest {
         assertEquals(small, cameraJpegBytes(small))
         assertTrue(MAX_ASK_ATTACHMENT_BYTES == 5 * 1024 * 1024)
     }
+
+    @Test
+    fun imageAttachmentsAreDetectedForThumbnails() {
+        assertTrue(isImageAttachment("image/jpeg"))
+        assertTrue(isImageAttachment("IMAGE/PNG"))
+        assertTrue(isImageAttachment(" image/webp "))
+        assertFalse(isImageAttachment("application/pdf"))
+        assertFalse(isImageAttachment("text/markdown"))
+        assertFalse(isImageAttachment(""))
+    }
 }
