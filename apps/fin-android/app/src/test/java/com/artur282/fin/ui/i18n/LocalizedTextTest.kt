@@ -56,6 +56,7 @@ class LocalizedTextTest {
         assertEquals("Configuración", translateUiText("Setup", "es"))
         assertEquals("CONFIGURACIÓN", translateUiText("SETUP", "es"))
         assertEquals("Ocultar", translateUiText("Dismiss", "es"))
+        assertEquals("Cambiar", translateUiText("Change", "es"))
         assertEquals(
             "Perfil, idioma, respaldo, sincronización, actualizaciones y servidor",
             translateUiText("Profile, language, backup, sync, updates and server", "es"),

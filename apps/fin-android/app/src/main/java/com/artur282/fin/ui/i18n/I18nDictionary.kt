@@ -207,6 +207,7 @@ internal val ES_DICTIONARY: Map<String, String> = mapOf(
     "cashflow and balances computed from your real transactions." to "Flujo de caja y saldos calculados con tus transacciones reales.",
     "categories" to "Categorías",
     "categories created" to "Categorías creadas",
+    "change" to "Cambiar",
     "category" to "Categoría",
     "category added" to "Categoría agregada",
     "category buckets" to "Buckets de categoría",
