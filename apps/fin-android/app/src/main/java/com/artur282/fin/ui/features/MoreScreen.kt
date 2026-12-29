@@ -35,8 +35,9 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMicroButton
+import com.artur282.fin.ui.components.SenalMonogram
 import com.artur282.fin.ui.components.SenalPageHeader
-import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSectionHeader
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.i18n.Text
@@ -75,7 +76,12 @@ fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
             }
         } else {
             sections.forEachIndexed { index, section ->
-                if (index > 0) Spacer(Modifier.height(12.dp))
+                if (index > 0) Spacer(Modifier.height(20.dp))
+                SenalSectionHeader(
+                    title = section.title,
+                    trailing = section.entries.size.toString(),
+                )
+                Spacer(Modifier.height(8.dp))
                 MoreSectionCard(section = section, onOpenFeature = onOpenFeature)
             }
         }
@@ -86,13 +92,6 @@ fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
 @Composable
 private fun MoreSectionCard(section: MoreSection, onOpenFeature: (String) -> Unit) {
     SenalCard(contentPadding = PaddingValues(0.dp)) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-        ) {
-            SenalSectionTitle(section.title)
-        }
         section.entries.forEachIndexed { index, entry ->
             if (index > 0) SenalDivider()
             MoreRow(
@@ -114,16 +113,7 @@ private fun MoreRow(entry: MoreEntry, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .background(LightGray)
-                .border(2.dp, Ink)
-                .clearAndSetSemantics {},
-            contentAlignment = Alignment.Center,
-        ) {
-            SenalLabel(text = entry.monogram, color = Ink)
-        }
+        SenalMonogram(text = entry.monogram)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
