@@ -16,8 +16,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
@@ -75,95 +74,124 @@ fun MovesScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val sync = syncStatus?.state?.collectAsStateWithLifecycle()?.value
     var showConflicts by rememberSaveable { mutableStateOf(false) }
+    val groupedMoves = remember(state.items) { groupMovesByDate(state.items) }
 
     Box(modifier = modifier.senalContentWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
+        // The ledger is a LazyColumn: day cards compose only when visible and
+        // a new day animates in with animateItem().
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(horizontal = 20.dp),
         ) {
-            Spacer(Modifier.height(16.dp))
-            SenalPageHeader(
-                title = "Moves",
-                subtitle = if (syncStatus == null) "Local ledger" else "Offline ledger",
-                onRefresh = syncStatus?.let { status -> { status.syncNow() } },
-                refreshing = sync?.busy == true,
-            )
-            Spacer(Modifier.height(16.dp))
+            item(key = "header") {
+                Spacer(Modifier.height(16.dp))
+                SenalPageHeader(
+                    title = "Moves",
+                    subtitle = if (syncStatus == null) "Local ledger" else "Offline ledger",
+                    onRefresh = syncStatus?.let { status -> { status.syncNow() } },
+                    refreshing = sync?.busy == true,
+                )
+                Spacer(Modifier.height(16.dp))
+            }
 
             if (syncStatus != null && sync != null) {
-                SyncCard(sync) { syncStatus.syncNow() }
-                Spacer(Modifier.height(12.dp))
+                item(key = "sync-card") {
+                    SyncCard(sync) { syncStatus.syncNow() }
+                    Spacer(Modifier.height(12.dp))
+                }
 
                 if (sync.conflicts.isNotEmpty()) {
-                    ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
-                    Spacer(Modifier.height(12.dp))
+                    item(key = "conflict-banner") {
+                        ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
+                        Spacer(Modifier.height(12.dp))
+                    }
                 }
 
                 sync.error?.let { message ->
-                    SenalErrorCard(
-                        message = message,
-                        onRetry = {
-                            syncStatus.clearMessage()
-                            syncStatus.syncNow()
-                        },
-                    )
-                    Spacer(Modifier.height(12.dp))
+                    item(key = "sync-error") {
+                        SenalErrorCard(
+                            message = message,
+                            onRetry = {
+                                syncStatus.clearMessage()
+                                syncStatus.syncNow()
+                            },
+                        )
+                        Spacer(Modifier.height(12.dp))
+                    }
                 }
                 sync.message?.let { message ->
-                    NoticeCard(message) { syncStatus.clearMessage() }
-                    Spacer(Modifier.height(12.dp))
+                    item(key = "sync-message") {
+                        NoticeCard(message) { syncStatus.clearMessage() }
+                        Spacer(Modifier.height(12.dp))
+                    }
                 }
             }
             state.error?.let { message ->
-                SenalErrorCard(message = message)
-                Spacer(Modifier.height(4.dp))
-                SenalMicroButton(text = "Dismiss", onClick = viewModel::clearNotice)
-                Spacer(Modifier.height(12.dp))
+                item(key = "error") {
+                    SenalErrorCard(message = message)
+                    Spacer(Modifier.height(4.dp))
+                    SenalMicroButton(text = "Dismiss", onClick = viewModel::clearNotice)
+                    Spacer(Modifier.height(12.dp))
+                }
             }
             state.notice?.let { message ->
-                NoticeCard(message) { viewModel.clearNotice() }
-                Spacer(Modifier.height(12.dp))
+                item(key = "notice") {
+                    NoticeCard(message) { viewModel.clearNotice() }
+                    Spacer(Modifier.height(12.dp))
+                }
             }
 
-            SenalButton(
-                text = "New transfer",
-                onClick = viewModel::openTransfer,
-                variant = SenalButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(16.dp))
+            item(key = "new-transfer") {
+                SenalButton(
+                    text = "New transfer",
+                    onClick = viewModel::openTransfer,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(16.dp))
+            }
 
             when {
                 state.loading && state.items.isEmpty() -> {
-                    SenalCard { SenalSkeleton("Loading moves") }
-                    Spacer(Modifier.height(16.dp))
+                    item(key = "loading") {
+                        SenalCard { SenalSkeleton("Loading moves") }
+                        Spacer(Modifier.height(16.dp))
+                    }
                 }
                 state.items.isEmpty() -> {
-                    SenalCard { SenalEmptyState("No moves yet") }
-                    Spacer(Modifier.height(16.dp))
+                    item(key = "empty") {
+                        SenalCard { SenalEmptyState("No moves yet") }
+                        Spacer(Modifier.height(16.dp))
+                    }
                 }
                 else -> {
-                    val groups = remember(state.items) { groupMovesByDate(state.items) }
-                    groups.forEach { group ->
-                        SenalSectionTitle(group.date)
-                        Spacer(Modifier.height(8.dp))
-                        SenalCard(contentPadding = PaddingValues(0.dp)) {
-                            group.items.forEachIndexed { index, item ->
-                                if (index > 0) SenalDivider()
-                                MoveRow(item, showPending = syncStatus != null) {
-                                    onOpenMove(item.id)
+                    groupedMoves.forEach { group ->
+                        item(key = "day-${group.date}") {
+                            SenalSectionTitle(group.date)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                        item(key = "card-${group.date}") {
+                            SenalCard(
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.animateItem(),
+                            ) {
+                                group.items.forEachIndexed { index, item ->
+                                    if (index > 0) SenalDivider()
+                                    MoveRow(item, showPending = syncStatus != null) {
+                                        onOpenMove(item.id)
+                                    }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(16.dp))
+                        item(key = "gap-${group.date}") { Spacer(Modifier.height(16.dp)) }
                     }
                 }
             }
 
-            SenalLabel("Ledger stored on this device · fin.db", color = Muted)
-            Spacer(Modifier.height(112.dp))
+            item(key = "footer") {
+                SenalLabel("Ledger stored on this device · fin.db", color = Muted)
+                Spacer(Modifier.height(112.dp))
+            }
         }
 
         Column(

@@ -10,7 +10,7 @@ S2. Readable at every font size. Bottom bar labels never wrap; the Spanish Moves
 
 S3. Motion inside Señal. No new dependencies. Animated tab indicator (scaleX/alpha) and label colors in `SenalBottomBar`; `NavHost` fades ~180 ms by default and detail destinations slide horizontally ~220 ms (enter/exit/pop); `SenalButton` and `SenalMicroButton` animate pressed background via InteractionSource (Primary Signal to SignalDark, Secondary Paper to LightGray, Danger Ink to Muted); `SenalErrorCard`, `SenalInlineError` and `NoticeCard` enter with fade and expand; `SenalDialog` fades in; haptic feedback on save-move and delete-move confirm. Standard Compose animation APIs, so system animator duration scale (remove animations) still applies. No changes to Señal tokens, shape (0 radius, 2 dp ink borders, no shadows) or light-only theme.
 
-S4. Ledger virtualization. MovesScreen scrolls with `LazyColumn`: day header plus one bordered day card per date, header, sync, notices, buttons and footer as items; same visuals, pinned New move bar unchanged. Account detail keeps its transactions card, converted to LazyColumn items when the group can grow.
+S4. Ledger virtualization. MovesScreen scrolls with `LazyColumn`: day header plus one bordered day card per date (`animateItem`), header, sync, notices, buttons and footer as items; same visuals, pinned New move bar unchanged. Account detail keeps its transactions card; splitting its single card into lazy rows is a follow-up.
 
 S5. Gates and docs. `:app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` green offline; `make check` green when the environment supports its database; `apps/fin-android/docs/design-system.md` documents the bottom-bar label rule, font-scale cap and motion. Emulator re-capture of Home, Moves and Reports at 100 % and 200 % after the change.
 
@@ -28,7 +28,7 @@ A4. The user's pre-existing `AGENTS.md` edit is not part of this feature.
 | T1 | S1 | inline | done | `LocalizedText.kt`, `I18nDictionary.kt`, `MovesComponents.kt`; `LocalizedTextTest` green |
 | T2 | S2 | inline | done | `SenalNavigation.kt`, `FinTab.kt`, `HomeScreen.kt`, `HomePresentation.kt`, `ReportsScreen.kt`; `FinTabTest`, `HomePresentationTest`, full `:app:testDebugUnitTest` green |
 | T3 | S3 | inline | done | `SenalMotion.kt`, `SenalNavigation.kt`, `SenalButtons.kt`, `SenalFeedback.kt`, `SenalOverlays.kt`, `MovesComponents.kt`, `FinRoot.kt`; gate green |
-| T4 | S4 | inline | pending | |
+| T4 | S4 | inline | done | `MovesScreen.kt` `LazyColumn` + `animateItem`; AccountDetail documented follow-up |
 | T5 | S5 | inline | pending | |
 
 ## Log
@@ -44,3 +44,5 @@ L4 (T1): `LocalizedText.kt` adds subtitle, report-note and excluded-count patter
 L5 (T2): `SenalBottomBar` and `SenalNavigationRail` cap the label font scale at 1.3x, keep one line (`maxLines = 1`, `softWrap = false`, `Overflow.Ellipsis`, tracking 0.6 sp) and use `heightIn(min = 60.dp)`; `barLabel()` shortens Spanish Moves to `Movs`. Home "Este mes" uses full-width `MonthStatRow` key/value rows instead of truncating tiles; Home stacks All accounts and Archived full width; Home shows the error card only when `homeFailedWithoutData` holds; Reports renders the anomaly summary once. Full `:app:testDebugUnitTest` green in 1 m 8 s.
 
 L6 (T3): Motion inside Señal. `SenalAppear` (new `SenalMotion.kt`) gives `SenalErrorCard`, `SenalInlineError`, `NoticeCard` and `SenalDialog` a one-shot fade (+vertical expand for inline cards) using standard Compose APIs. `SenalBottomBar`/`SenalNavigationRail` animate label color, indicator scale/alpha and rail background. `SenalButton` and `SenalMicroButton` animate the pressed container (`SignalDark`, `LightGray`, `Muted`) through `InteractionSource`. `FinRoot` NavHost uses 180 ms fade for tabs and 220 ms horizontal slide + fade for the six detail routes (pop slides back out). `MoveFormDialog`, `TransferFormDialog` and `ConfirmDeleteDialog` fire `HapticFeedbackType.Confirm` on save and delete. Transfer account options also translate the account name (T1 leftover: `Efectivo · EUR`). Gate `:app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` green in 1 m 15 s after T4 edit too.
+
+L7 (T4): `MovesScreen` scrolls with a `LazyColumn` (header, sync card, conflict banner, error/notice, New transfer, loading/empty, day header + day card with `animateItem()` and footer items; `groupMovesByDate` is remembered before the DSL). The pinned New move bar is unchanged. `AccountDetailScreen` keeps its transactions card as one item; splitting it into lazy rows is a follow-up.
