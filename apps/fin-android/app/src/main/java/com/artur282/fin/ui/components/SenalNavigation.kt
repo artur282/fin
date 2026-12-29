@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
@@ -124,5 +127,67 @@ fun SenalBottomBar(
                 )
             }
         }
+    }
+}
+
+/**
+ * Wide-layout navigation: a square Señal rail on the left with visible labels.
+ * Navigation bar insets are consumed here so the items clear the system bar.
+ */
+@Composable
+fun SenalNavigationRail(
+    selected: FinTab,
+    onSelect: (FinTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxHeight()
+            .background(Paper),
+    ) {
+        Column(
+            modifier = Modifier
+                .width(96.dp)
+                .fillMaxHeight()
+                .windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+                .padding(vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            FinTab.entries.forEach { tab ->
+                val isSelected = tab == selected
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 56.dp)
+                        .selectable(
+                            selected = isSelected,
+                            role = Role.Tab,
+                            onClick = { onSelect(tab) },
+                        )
+                        .background(if (isSelected) Ink else Paper),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = tab.label.upper(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isSelected) Paper else Ink,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier
+                            .width(18.dp)
+                            .height(2.dp)
+                            .background(if (isSelected) Signal else Color.Transparent),
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .width(2.dp)
+                .fillMaxHeight()
+                .background(Ink),
+        )
     }
 }

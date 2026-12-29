@@ -1,13 +1,17 @@
 package com.artur282.fin.ui
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -23,12 +27,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
-import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import com.artur282.fin.AppContainer
 import com.artur282.fin.data.LedgerReader
 import com.artur282.fin.data.SessionState
+import com.artur282.fin.data.api.TransferCreateRequest
+import com.artur282.fin.data.api.TransferDto
 import com.artur282.fin.data.auth.LocalProfile
 import com.artur282.fin.data.local.LocalBackupRepository
 import com.artur282.fin.ui.accounts.AccountDetailScreen
@@ -38,6 +50,7 @@ import com.artur282.fin.ui.accounts.AccountsScreen
 import com.artur282.fin.ui.accounts.AccountsViewModel
 import com.artur282.fin.ui.accounts.normalizeFilter
 import com.artur282.fin.ui.components.SenalBottomBar
+import com.artur282.fin.ui.components.SenalNavigationRail
 import com.artur282.fin.ui.connect.ConnectScreen
 import com.artur282.fin.ui.connect.ConnectViewModel
 import com.artur282.fin.ui.features.AiProvidersScreen
@@ -53,13 +66,13 @@ import com.artur282.fin.ui.features.ForecastScreen
 import com.artur282.fin.ui.features.ForecastViewModel
 import com.artur282.fin.ui.features.FrameworkScreen
 import com.artur282.fin.ui.features.FrameworkViewModel
-import com.artur282.fin.ui.features.PlanScreen
-import com.artur282.fin.ui.features.PlanViewModel
 import com.artur282.fin.ui.features.GoalsScreen
 import com.artur282.fin.ui.features.GoalsViewModel
 import com.artur282.fin.ui.features.ImportsScreen
 import com.artur282.fin.ui.features.ImportsViewModel
 import com.artur282.fin.ui.features.MoreScreen
+import com.artur282.fin.ui.features.PlanScreen
+import com.artur282.fin.ui.features.PlanViewModel
 import com.artur282.fin.ui.features.ReceiptsScreen
 import com.artur282.fin.ui.features.ReceiptsViewModel
 import com.artur282.fin.ui.features.SubscriptionsScreen
@@ -67,30 +80,43 @@ import com.artur282.fin.ui.features.SubscriptionsViewModel
 import com.artur282.fin.ui.home.HomeScreen
 import com.artur282.fin.ui.home.HomeViewModel
 import com.artur282.fin.ui.i18n.UiLanguage
-import com.artur282.fin.data.api.TransferCreateRequest
-import com.artur282.fin.data.api.TransferDto
-import com.artur282.fin.ui.moves.TransferActions
 import com.artur282.fin.ui.login.LoginScreen
 import com.artur282.fin.ui.login.LoginViewModel
 import com.artur282.fin.ui.moves.MovesScreen
 import com.artur282.fin.ui.moves.MovesViewModel
 import com.artur282.fin.ui.moves.TransactionDetailScreen
+import com.artur282.fin.ui.moves.TransferActions
+import com.artur282.fin.ui.navigation.AccountDetailRoute
+import com.artur282.fin.ui.navigation.AccountListRoute
+import com.artur282.fin.ui.navigation.ConnectRoute
+import com.artur282.fin.ui.navigation.FeatureDetailRoute
+import com.artur282.fin.ui.navigation.HomeRoute
+import com.artur282.fin.ui.navigation.MoreRoute
+import com.artur282.fin.ui.navigation.MoveDetailRoute
+import com.artur282.fin.ui.navigation.MovesRoute
+import com.artur282.fin.ui.navigation.ReportsRoute
+import com.artur282.fin.ui.navigation.SettingsRoute
+import com.artur282.fin.ui.navigation.isTopLevelDestination
+import com.artur282.fin.ui.navigation.routeForTab
+import com.artur282.fin.ui.navigation.shouldUseNavigationRail
+import com.artur282.fin.ui.navigation.topLevelTab
 import com.artur282.fin.ui.onboarding.OnboardingScreen
 import com.artur282.fin.ui.onboarding.OnboardingViewModel
 import com.artur282.fin.ui.reports.ReportsScreen
-import com.artur282.fin.ui.settings.DevicesViewModel
-import com.artur282.fin.ui.settings.ServerExportViewModel
-import com.artur282.fin.ui.settings.ServerToolsSection
-import com.artur282.fin.ui.settings.currentDeviceIdFromAccessToken
 import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.BackupViewModel
+import com.artur282.fin.ui.settings.DevicesViewModel
 import com.artur282.fin.ui.settings.FxRatesViewModel
 import com.artur282.fin.ui.settings.PreferencesViewModel
+import com.artur282.fin.ui.settings.ServerExportViewModel
+import com.artur282.fin.ui.settings.ServerToolsSection
 import com.artur282.fin.ui.settings.SettingsScreen
+import com.artur282.fin.ui.settings.currentDeviceIdFromAccessToken
 import com.artur282.fin.ui.sync.SyncStatusViewModel
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.welcome.WelcomeScreen
 import com.artur282.fin.ui.welcome.WelcomeViewModel
+import kotlin.math.roundToInt
 
 @Composable
 fun FinRoot(container: AppContainer) {
@@ -218,11 +244,11 @@ private fun MainShell(
     local: Boolean,
     onReplayOnboarding: () -> Unit = {},
 ) {
-    var selectedTab by rememberSaveable { mutableStateOf(FinTab.HOME) }
-    var details by rememberSaveable(stateSaver = DetailTargetStackSaver) {
-        mutableStateOf(emptyList<DetailTarget>())
-    }
-    var showConnect by rememberSaveable { mutableStateOf(false) }
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentDestination = backStackEntry?.destination
+    val selectedTab = currentDestination?.topLevelTab() ?: FinTab.HOME
+    val isTopLevel = currentDestination?.isTopLevelDestination() ?: true
     val email = remember { container.tokenStore.email() }
     val baseUrl = remember { container.tokenStore.baseUrl() }
     var localProfile by remember(local) {
@@ -321,192 +347,248 @@ private fun MainShell(
         }
     }
 
-    val popDetail = { details = details.dropLast(1) }
-    BackHandler(enabled = details.isNotEmpty()) { popDetail() }
-
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = Paper,
-        contentWindowInsets = WindowInsets.safeDrawing.only(
-            WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
-        ),
-        bottomBar = {
-            if (details.isEmpty()) {
-                SenalBottomBar(selected = selectedTab, onSelect = { selectedTab = it })
-            }
-        },
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier.fillMaxSize().padding(innerPadding),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            val target = details.lastOrNull()
-            when (target) {
-                is DetailTarget.Account -> {
-                    val accountViewModel: AccountDetailViewModel = viewModel(
-                        key = "account-${target.id}",
-                        factory = AccountDetailViewModel.factory(
-                            container.localStore,
-                            target.id,
-                        ),
-                    )
-                    AccountDetailScreen(
-                        viewModel = accountViewModel,
-                        accountsViewModel = accountsViewModel,
-                        onBack = popDetail,
-                        showSyncState = !local,
-                    )
+    val onSelectTab: (FinTab) -> Unit = { tab ->
+        if (tab != selectedTab) {
+            navController.navigate(routeForTab(tab)) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
                 }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
-                is DetailTarget.AccountList -> AccountsScreen(
-                    viewModel = accountsViewModel,
-                    filter = target.filter,
-                    onFilterChange = { filter ->
-                        details = details.dropLast(1) +
-                            DetailTarget.AccountList(normalizeFilter(filter))
-                    },
-                    onOpenAccount = {
-                        accountsViewModel.clearNotice()
-                        details = details + DetailTarget.Account(it)
-                    },
-                    onBack = popDetail,
-                    showSyncState = !local,
-                )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val useRail = shouldUseNavigationRail(maxWidth.value.roundToInt())
+        val showBottomBar = !useRail && isTopLevel
 
-                is DetailTarget.Move -> TransactionDetailScreen(
-                    viewModel = movesViewModel,
-                    moveId = target.id,
-                    onBack = popDetail,
-                    showSyncState = !local,
-                )
-
-                is DetailTarget.Feature -> FeatureDetail(
-                    container = container,
-                    feature = target.id,
-                    local = local,
-                    onBack = popDetail,
-                )
-
-                null -> when (selectedTab) {
-                    FinTab.HOME -> {
-                        val homeViewModel: HomeViewModel = viewModel(
-                            key = if (local) "home-local" else "home-server",
-                            factory = HomeViewModel.factory(ledger, container.session),
-                        )
-                        HomeScreen(
-                            viewModel = homeViewModel,
-                            accountsViewModel = accountsViewModel,
-                            onAccountClick = {
-                                accountsViewModel.clearNotice()
-                                details = details + DetailTarget.Account(it)
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Paper,
+            contentWindowInsets = WindowInsets.safeDrawing.only(
+                WindowInsetsSides.Horizontal + WindowInsetsSides.Top,
+            ),
+            bottomBar = {
+                if (showBottomBar) {
+                    SenalBottomBar(selected = selectedTab, onSelect = onSelectTab)
+                }
+            },
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            ) {
+                if (useRail && isTopLevel) {
+                    SenalNavigationRail(selected = selectedTab, onSelect = onSelectTab)
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(
+                            if (showBottomBar) {
+                                Modifier
+                            } else {
+                                Modifier.windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(WindowInsetsSides.Bottom),
+                                )
                             },
-                            onOpenAccounts = { filter ->
-                                details = details + DetailTarget.AccountList(filter)
-                            },
-                        )
-                    }
-
-                    FinTab.MOVES -> MovesScreen(
-                        viewModel = movesViewModel,
-                        syncStatus = syncStatus,
-                        onOpenMove = {
-                            movesViewModel.clearNotice()
-                            details = details + DetailTarget.Move(it)
-                        },
-                    )
-
-                    FinTab.REPORTS -> {
-                        val reportsViewModel: ReportsViewModel = viewModel(
-                            key = if (local) "reports-local" else "reports-server",
-                            factory = ReportsViewModel.factory(
-                                ledger = ledger,
-                                session = container.session,
-                                features = if (local) container.localFeatureApi else container.api,
-                            ),
-                        )
-                        ReportsScreen(reportsViewModel, showAi = true)
-                    }
-
-                    FinTab.MORE -> MoreScreen(
-                        onOpenFeature = { feature ->
-                            details = details + DetailTarget.Feature(feature)
-                        },
-                    )
-
-                    FinTab.SETTINGS -> if (showConnect) {
-                        val connectViewModel: ConnectViewModel = viewModel(
-                            factory = ConnectViewModel.factory(
-                                repository = container.connectRepository,
-                                defaultBaseUrl = baseUrl,
-                            ),
-                        )
-                        ConnectScreen(
-                            viewModel = connectViewModel,
-                            onBack = { showConnect = false },
-                            backup = backup,
-                        )
-                    } else {
-                        val serverToolsContent: (@Composable () -> Unit)? = if (!local) {
-                            val exportViewModel: ServerExportViewModel = viewModel(
-                                key = "server-export",
-                                factory = ServerExportViewModel.factory(
-                                    exportData = { container.api.exportData() },
-                                ),
+                        ),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    NavHost(
+                        navController = navController,
+                        startDestination = HomeRoute,
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        composable<HomeRoute> {
+                            val homeViewModel: HomeViewModel = viewModel(
+                                key = if (local) "home-local" else "home-server",
+                                factory = HomeViewModel.factory(ledger, container.session),
                             )
-                            val devicesViewModel: DevicesViewModel = viewModel(
-                                key = "server-devices",
-                                factory = DevicesViewModel.factory(
-                                    devices = { container.api.devices() },
-                                    revoke = { container.api.revokeDevice(it) },
-                                    currentDeviceId = {
-                                        currentDeviceIdFromAccessToken(
-                                            container.tokenStore.accessToken(),
-                                        )
-                                    },
-                                    onCurrentDeviceRevoked = { container.session.onExpired() },
-                                ),
+                            HomeScreen(
+                                viewModel = homeViewModel,
+                                accountsViewModel = accountsViewModel,
+                                onAccountClick = { accountId ->
+                                    accountsViewModel.clearNotice()
+                                    navController.navigate(AccountDetailRoute(accountId))
+                                },
+                                onOpenAccounts = { filter ->
+                                    navController.navigate(AccountListRoute(filter))
+                                },
                             )
-                            val content: @Composable () -> Unit = {
-                                ServerToolsSection(exportViewModel, devicesViewModel)
-                            }
-                            content
-                        } else {
-                            null
                         }
-                        SettingsScreen(
-                            email = email,
-                            baseUrl = baseUrl,
-                            onSignOut = {
-                                if (local) {
-                                    container.session.signOutLocal()
-                                } else {
-                                    container.session.signOut()
+
+                        composable<MovesRoute> {
+                            MovesScreen(
+                                viewModel = movesViewModel,
+                                syncStatus = syncStatus,
+                                onOpenMove = { moveId ->
+                                    movesViewModel.clearNotice()
+                                    navController.navigate(MoveDetailRoute(moveId))
+                                },
+                            )
+                        }
+
+                        composable<ReportsRoute> {
+                            val reportsViewModel: ReportsViewModel = viewModel(
+                                key = if (local) "reports-local" else "reports-server",
+                                factory = ReportsViewModel.factory(
+                                    ledger = ledger,
+                                    session = container.session,
+                                    features = if (local) container.localFeatureApi else container.api,
+                                ),
+                            )
+                            ReportsScreen(reportsViewModel, showAi = true)
+                        }
+
+                        composable<MoreRoute> {
+                            MoreScreen(
+                                onOpenFeature = { feature ->
+                                    navController.navigate(FeatureDetailRoute(feature))
+                                },
+                            )
+                        }
+
+                        composable<SettingsRoute> {
+                            val serverToolsContent: (@Composable () -> Unit)? = if (!local) {
+                                val exportViewModel: ServerExportViewModel = viewModel(
+                                    key = "server-export",
+                                    factory = ServerExportViewModel.factory(
+                                        exportData = { container.api.exportData() },
+                                    ),
+                                )
+                                val devicesViewModel: DevicesViewModel = viewModel(
+                                    key = "server-devices",
+                                    factory = DevicesViewModel.factory(
+                                        devices = { container.api.devices() },
+                                        revoke = { container.api.revokeDevice(it) },
+                                        currentDeviceId = {
+                                            currentDeviceIdFromAccessToken(
+                                                container.tokenStore.accessToken(),
+                                            )
+                                        },
+                                        onCurrentDeviceRevoked = { container.session.onExpired() },
+                                    ),
+                                )
+                                val content: @Composable () -> Unit = {
+                                    ServerToolsSection(exportViewModel, devicesViewModel)
                                 }
-                            },
-                            syncStatus = syncStatus,
-                            updates = container.updateManager,
-                            backup = backup,
-                            fxRates = fxRatesViewModel,
-                            localProfile = localProfile,
-                            onChangeBaseCurrency = { raw ->
-                                val result = runCatching {
-                                    container.localProfiles.changeBaseCurrency(raw)
-                                }
-                                result.onSuccess { localProfile = it }
-                                result.exceptionOrNull()?.message
-                            },
-                            onChangeLanguage = { raw ->
-                                val result = runCatching {
-                                    container.localProfiles.changeLanguage(raw)
-                                }
-                                result.onSuccess { localProfile = it }
-                                result.exceptionOrNull()?.message
-                            },
-                            onReplayOnboarding = onReplayOnboarding,
-                            preferences = preferencesViewModel,
-                            onConnectServer = { showConnect = true },
-                            serverToolsContent = serverToolsContent,
-                        )
+                                content
+                            } else {
+                                null
+                            }
+                            SettingsScreen(
+                                email = email,
+                                baseUrl = baseUrl,
+                                onSignOut = {
+                                    if (local) {
+                                        container.session.signOutLocal()
+                                    } else {
+                                        container.session.signOut()
+                                    }
+                                },
+                                syncStatus = syncStatus,
+                                updates = container.updateManager,
+                                backup = backup,
+                                fxRates = fxRatesViewModel,
+                                localProfile = localProfile,
+                                onChangeBaseCurrency = { raw ->
+                                    val result = runCatching {
+                                        container.localProfiles.changeBaseCurrency(raw)
+                                    }
+                                    result.onSuccess { localProfile = it }
+                                    result.exceptionOrNull()?.message
+                                },
+                                onChangeLanguage = { raw ->
+                                    val result = runCatching {
+                                        container.localProfiles.changeLanguage(raw)
+                                    }
+                                    result.onSuccess { localProfile = it }
+                                    result.exceptionOrNull()?.message
+                                },
+                                onReplayOnboarding = onReplayOnboarding,
+                                preferences = preferencesViewModel,
+                                onConnectServer = { navController.navigate(ConnectRoute) },
+                                serverToolsContent = serverToolsContent,
+                            )
+                        }
+
+                        composable<ConnectRoute> {
+                            val connectViewModel: ConnectViewModel = viewModel(
+                                factory = ConnectViewModel.factory(
+                                    repository = container.connectRepository,
+                                    defaultBaseUrl = baseUrl,
+                                ),
+                            )
+                            ConnectScreen(
+                                viewModel = connectViewModel,
+                                onBack = { navController.popBackStack() },
+                                backup = backup,
+                            )
+                        }
+
+                        composable<AccountListRoute> { entry ->
+                            val route = entry.toRoute<AccountListRoute>()
+                            AccountsScreen(
+                                viewModel = accountsViewModel,
+                                filter = route.filter,
+                                onFilterChange = { filter ->
+                                    val normalized = normalizeFilter(filter)
+                                    if (normalized != route.filter) {
+                                        navController.navigate(AccountListRoute(normalized)) {
+                                            popUpTo<AccountListRoute> { inclusive = true }
+                                        }
+                                    }
+                                },
+                                onOpenAccount = { accountId ->
+                                    accountsViewModel.clearNotice()
+                                    navController.navigate(AccountDetailRoute(accountId))
+                                },
+                                onBack = { navController.popBackStack() },
+                                showSyncState = !local,
+                            )
+                        }
+
+                        composable<AccountDetailRoute> { entry ->
+                            val route = entry.toRoute<AccountDetailRoute>()
+                            val accountViewModel: AccountDetailViewModel = viewModel(
+                                key = "account-${route.id}",
+                                factory = AccountDetailViewModel.factory(
+                                    container.localStore,
+                                    route.id,
+                                ),
+                            )
+                            AccountDetailScreen(
+                                viewModel = accountViewModel,
+                                accountsViewModel = accountsViewModel,
+                                onBack = { navController.popBackStack() },
+                                showSyncState = !local,
+                            )
+                        }
+
+                        composable<MoveDetailRoute> { entry ->
+                            val route = entry.toRoute<MoveDetailRoute>()
+                            TransactionDetailScreen(
+                                viewModel = movesViewModel,
+                                moveId = route.id,
+                                onBack = { navController.popBackStack() },
+                                showSyncState = !local,
+                            )
+                        }
+
+                        composable<FeatureDetailRoute> { entry ->
+                            val route = entry.toRoute<FeatureDetailRoute>()
+                            FeatureDetail(
+                                container = container,
+                                feature = route.id,
+                                local = local,
+                                onBack = { navController.popBackStack() },
+                            )
+                        }
                     }
                 }
             }
