@@ -39,7 +39,8 @@ private fun pdfReadError(error: Throwable): LocalPdfImportException {
     val encrypted = chain.any { it is InvalidPasswordException } ||
         messages.any {
             it.contains("PDFPasswordIncorrect") ||
-                it.contains("encrypted", ignoreCase = true)
+                it.contains("encrypted", ignoreCase = true) ||
+                it.contains("password", ignoreCase = true)
         }
     if (encrypted) {
         return LocalPdfImportException(
@@ -513,7 +514,14 @@ object LocalPdfImports {
         for (page in 1..pages) {
             val positions = collector.positionsByPage[page] ?: continue
             if (positions.isEmpty()) continue
-            tables.addAll(pageTables(positions))
+            val pageTables = try {
+                pageTables(positions)
+            } catch (error: LocalPdfImportException) {
+                throw error
+            } catch (error: Exception) {
+                throw pdfReadError(error)
+            }
+            tables.addAll(pageTables)
         }
         return tables
     }
@@ -727,7 +735,14 @@ object LocalPdfImports {
             for (page in 1..lastPage) {
                 val positions = collector.positionsByPage[page] ?: continue
                 if (positions.isEmpty()) continue
-                for (table in pageTables(positions)) {
+                val pageTables = try {
+                    pageTables(positions)
+                } catch (error: LocalPdfImportException) {
+                    throw error
+                } catch (error: Exception) {
+                    throw pdfReadError(error)
+                }
+                for (table in pageTables) {
                     if (table.isNotEmpty()) {
                         return table.take(MAX_INFER_ROWS).map { row -> row.map { it.trim() } }
                     }

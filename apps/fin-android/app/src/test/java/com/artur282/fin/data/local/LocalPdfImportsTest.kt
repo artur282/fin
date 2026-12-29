@@ -501,6 +501,41 @@ class LocalPdfImportsTest {
     }
 
     @Test
+    fun inferMappingReadsOnlyTheFirstThreePages() {
+        val rows = listOf(
+            listOf("Date", "Amount", "Payee", "Description"),
+            listOf("2026-12-01", "-12.50", "Mercadona", "Groceries"),
+        )
+        val onSecondPage = LocalPdfImports.inferMapping(tablePdf(rows, beforePages = 1))
+        assertEquals("rules", onSecondPage.source)
+        assertEquals("Date", onSecondPage.mapping.dateColumn)
+        assertEquals("Amount", onSecondPage.mapping.amountColumn)
+        assertEquals("Payee", onSecondPage.mapping.counterpartyColumn)
+        assertEquals("Description", onSecondPage.mapping.descriptionColumn)
+        assertEquals("%Y-%m-%d", onSecondPage.mapping.dateFormat)
+        assertEquals(88, onSecondPage.confidence)
+
+        val onFourthPage = failure {
+            LocalPdfImports.inferMapping(tablePdf(rows, beforePages = 3))
+        }
+        assertEquals(
+            "PDF has no extractable table; AI mapping inference needs a text table",
+            onFourthPage.message,
+        )
+        assertEquals("no_table", onFourthPage.reason)
+    }
+
+    @Test
+    fun androidPdfPageRendererRejectsEmptyBytes() {
+        val renderer = AndroidPdfPageRenderer(
+            ApplicationProvider.getApplicationContext<Application>(),
+        )
+        val error = failure { renderer.renderPages(ByteArray(0), 10) }
+        assertEquals("PDF could not be read", error.message)
+        assertEquals("invalid_pdf", error.reason)
+    }
+
+    @Test
     fun previewScannedPdfRunsOcrPerPageAndBuildsCanonicalRows() = runTest {
         val pdf = blankPdf(2)
         val images = listOf(jpegBytes(1), jpegBytes(2))
@@ -797,9 +832,12 @@ class LocalPdfImportsTest {
         rowHeight: Float = 16f,
         columnSpacing: Float = 110f,
         startX: Float = 30f,
+        beforePages: Int = 0,
+        afterPages: Int = 0,
     ): ByteArray {
         val document = PDDocument()
         try {
+            repeat(beforePages) { document.addPage(PDPage(PDRectangle(pageWidth, pageHeight))) }
             val page = PDPage(PDRectangle(pageWidth, pageHeight))
             document.addPage(page)
             PDPageContentStream(document, page).use { content ->
@@ -816,6 +854,7 @@ class LocalPdfImportsTest {
                     y -= rowHeight
                 }
             }
+            repeat(afterPages) { document.addPage(PDPage(PDRectangle(pageWidth, pageHeight))) }
             return save(document)
         } finally {
             document.close()
