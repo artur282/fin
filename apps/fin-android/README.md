@@ -117,21 +117,50 @@ rejects cleartext.
   transaction date, direct pair then reciprocal, using integer-only half-away
   rounding like the API.
 - **Plan and Framework (#82/#83, local since #106)** — Plan manages allocation settings, plan vs real, planned events (create/settle/post/delete), reminders (complete/delete) and investments (add/delete + totals) plus the allocation/pocket summary, runway and projection; Framework accepts a .md/.txt file or pasted text, previews the parsed draft and warnings, and applies the sections you choose (accounts, categories, goal/milestones, planned events, investments, reminders and the FX conversion rate). Currency fields accept 3-10 uppercase alphanumeric codes (USDC, USDT, BTC). In local mode the deterministic parser, formulas and Room-backed stores run on the device; the optional AI framework draft uses the configured local provider.
-- **More (server and local profiles, #81/#106)** — Budgets shows the
+- **More (server and local profiles, #81/#106/#107)** — Budgets shows the
   current month's status with alert colours (weekly/monthly/quarterly/yearly),
   create/edit/delete and suggestions; Goals shows capped progress, the linked
-  balance, priority and required monthly/months left; Subscriptions adds,
-  edits (with expense/income direction), detects and confirms/ignores/cancels/
-  deletes; Forecast loads 3/6/12-month projections with renewals; AI Ask
-  answers with citations and confirms/discards transaction, recurring item,
-  goal and budget drafts; AI providers adds, tests and removes providers
-  without echoing the key; Receipts runs OCR and creates the transaction;
-  Imports infers the CSV mapping, previews rows and commits. In local mode the
-  provider key is stored only in Android Keystore-backed
+  balance, priority and required monthly/months left plus per-goal milestones
+  (create, delete, reached when the linked balance passes the target);
+  Subscriptions adds, edits (with expense/income direction), detects and
+  confirms/ignores/cancels/deletes; Forecast loads 3/6/12-month projections
+  with renewals; AI Ask answers with citations and confirms/discards
+  transaction, recurring item, goal and budget drafts; AI providers adds,
+  tests and removes providers without echoing the key; Receipts runs OCR and
+  creates the transaction; Imports infers the CSV **or PDF** mapping, previews
+  rows and commits (text-table PDFs are extracted with pdfbox-android; scanned
+  PDFs fall back to at most 10 rendered pages through the configured vision
+  provider, with typed encrypted/invalid/no-vision errors and a 10 MiB cap).
+  Categories manages rules learned from manual corrections and runs single/bulk
+  AI categorization (rule confidence 95 when the kind matches the sign, then
+  counterparty history, name match and the optional provider). In local mode
+  the provider key is stored only in Android Keystore-backed
   `EncryptedSharedPreferences` (`fin_secure_ai_keys`), Room holds the provider
-  metadata and all formulas run on the device; PDF imports are rejected locally
-  with a clear message. Reports adds the AI summary and anomalies cards in both
-  modes.
+  metadata and all formulas run on the device. Reports adds the AI summary and
+  anomalies cards in both modes.
+- **Transfers (#107)** — Moves adds **New transfer**: same-currency or
+  cross-currency between two accounts (optional target amount; otherwise the
+  stored FX rate on the date applies), creating two linked `source=transfer`
+  rows with a shared `transfer_id` and no category. The list shows a TRANSFER
+  badge; deleting a transfer removes both legs (server `POST/DELETE
+  /v1/transfers`; local Room writes and soft-deletes whose legs are excluded
+  from reports, budgets, forecast, anomalies and summaries). Transfer rows are
+  not editable individually; the detail shows the link and deletes the pair.
+- **Server tools and auth (#107)** — In server profiles Settings adds
+  **Server data** export (`GET /v1/export` saved as `fin-export-YYYY-MM-DD.json`
+  via the system file picker) and **Devices** (list sessions, revoke one, or
+  revoke the current device which signs out). The login screen adds **Forgot
+  password?**: request a reset email with the generic server message and reset
+  with a token + new password (8..128 chars), clearing tokens and returning to
+  sign-in on success. Local profiles keep the local backup card instead.
+- **Connect-time device-local upload (#107)** — Connecting a local profile to an
+  empty server uploads the seven-entity outbox first and then transfers,
+  non-default planning settings, planned events, reminders, investments, goal
+  milestones and AI providers (metadata plus their saved keys via the existing
+  provider endpoint), marking each row so a failed/aborted connect resumes
+  safely without duplicate uploads. After success the uploaded device-local
+  tables and AI keys are cleared; framework documents and import preview
+  history remain device-local.
 - **Accounts** — Home lists active balances with **New account**, **All
   accounts** and **Archived** entries. The accounts list filters All / Active /
   Archived and opens the account detail, which has **Edit account** and
@@ -334,18 +363,17 @@ sync semantics are unchanged; Room opens the file through
   local sign-out keeps it. There is no multi-account switching.
 - **Offline mirror scope.** The seven synced entities plus categories,
   budgets, goals and subscriptions are fully editable in the local ledger, and
-  the More screens (forecast, AI, receipts, CSV imports, plan, framework) run
-  on the device with no server. Local-planning, framework, AI-provider and
-  import tables are device-local: connecting to a server later uploads only the
-  seven-entity outbox (transactions, accounts, categories, budgets, goals,
-  subscriptions, FX rates). Still server-only or not implemented on Android:
-  linked two-account transfers, PDF imports (local CSV only; the server has
-  PDF/OCR extraction), learned AI category rules and AI categorization
-  endpoints, goal-milestone management UI, full server export, device/session
-  management and password reset. Accounts cannot be deleted on Android (archive
-  instead), and changing an account currency is refused while live transactions
-  exist. A local profile starts with one seeded `Cash` account and seven
-  categories.
+  the More screens (forecast, AI, receipts, CSV/PDF imports, plan, framework,
+  categorization rules, goal milestones) run on the device with no server.
+  Connecting to a server later uploads the seven-entity outbox plus the
+  device-local transfers, planning settings, planned events, reminders,
+  investments, goal milestones and AI providers (metadata + saved keys); those
+  rows are then cleared locally on success. Framework documents and import
+  preview history stay device-local and are not uploaded. Transfers are
+  create/delete only (no edit); full account deletion is still not implemented
+  on Android (archive instead), and changing an account currency is refused
+  while live transactions exist. A local profile starts with one seeded `Cash`
+  account and seven categories.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
   retry), not merged field by field.
 - **Background timing is the OS's.** WorkManager starts the 6-hour job when the
@@ -361,7 +389,8 @@ sync semantics are unchanged; Room opens the file through
 - The SQLCipher plaintext -> encrypted migration instrumented test compiles but
   has not been executed on a device or emulator yet; the JVM suite and debug
   APK are the verification in this environment.
-- No device or refresh-token management UI and no password reset. The connect
+- Device management lists and revokes sessions, and the login screen supports
+  password reset; email verification UI is still not implemented. The connect
   flow can register the first user on an empty server.
 
 ## Señal
@@ -385,24 +414,26 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 ## Local store
 
-`fin.db` (Room schema v4, encrypted with SQLCipher, exported to `app/schemas/`) has
-seventeen tables; the v3 -> v4 migration adds the feature fields and device-local tables and keeps every
-existing row:
+`fin.db` (Room schema v5, encrypted with SQLCipher, exported to `app/schemas/`) has
+nineteen tables; the v4 -> v5 migration adds `category_rules` and `local_upload_markers` and keeps every
+existing row (the earlier v3 -> v4 migration added the feature fields and device-local tables):
 
 | Table | Contents |
 | --- | --- |
 | `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals`, `fx_rates` | the seven sync mirrors; ids/versions/soft deletes and the API payload fields (bucket, transfer_id, direction, priority, source) |
 | `outbox_mutations` | one pending `create`/`update`/`delete` per entity, stable `mutation_id`, `base_version`, canonical payload, conflict state |
 | `sync_state` | `last_seq`, `last_sync_at`, `bootstrap_done` and the per-install client UUID |
-| `planning_settings`, `planned_events`, `reminders`, `investments`, `goal_milestones` | device-local planning data for Plan and Framework apply |
-| `framework_documents`, `local_ai_providers`, `local_imports` | device-local framework previews, AI provider metadata (keys stay in Keystore-backed storage) and CSV import previews |
+| `planning_settings`, `planned_events`, `reminders`, `investments`, `goal_milestones` | device-local planning data for Plan and Framework apply (uploaded on connect to an empty server) |
+| `framework_documents`, `local_ai_providers`, `local_imports` | device-local framework previews, AI provider metadata (keys stay in Keystore-backed storage) and import previews; providers upload on connect, framework documents and import previews stay local |
+| `category_rules`, `local_upload_markers` | learned AI category rules (uploaded via categorization on connect when applicable) and per-row markers that make connect-time device-local uploads resumable |
 
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
 push outcome, pull page, local seed, backup restore) is a single Room transaction.
 Tokens and the local profile never enter Room. Categories, budgets, goals and
-subscriptions write their mirror tables and `outbox_mutations`; the device-local
-tables never enter the outbox. Backups keep the seven-entity projection; see
+subscriptions write their mirror tables and `outbox_mutations`; device-local
+tables are uploaded in a separate connect phase (never as unlinked transaction
+creates) and backed up only as the seven-entity projection; see
 [Backup and restore](#backup-and-restore).
 
 ## Layout
@@ -421,7 +452,8 @@ app/src/main/java/com/artur282/fin/
                                 backup format/validator/encryption/restore and the
                                 server-less feature layer: LocalFeatureApi,
                                 LocalEntityWriter, LocalFormulas, LocalFrameworkParser,
-                                LocalImports, LocalAiRepository/LocalAiClient/Prompts/Parsing,
+                                LocalImports, LocalPdfImports, LocalCategorization,
+                                LocalTransfers, LocalAiRepository/LocalAiClient/Prompts/Parsing,
                                 EncryptedLocalAiKeyStore
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
   data/db/                      Room entities, DAOs, SQLCipher database, key store,
@@ -430,7 +462,10 @@ app/src/main/java/com/artur282/fin/
   domain/                       Money and BaseUrl (pure Kotlin, unit tested)
   ui/                           theme, Señal primitives, welcome/connect and one package per tab
   ui/features/                  More hub, budgets, goals, subscriptions, forecast, AI,
-                                receipts, imports and their view models
+                                receipts, imports, categories and their view models
+  ui/moves/                     Moves, move detail, transfers, delete confirmation
+  ui/settings/                  Settings, FX rates, backup, server export and devices
+  ui/login/                     Sign-in, registration, forgot/reset password
 app/src/test/java/com/artur282/fin/
   MoneyTest.kt  BaseUrlTest.kt
   data/api/FinApiClientTest.kt  401 refresh + error envelope (MockEngine)

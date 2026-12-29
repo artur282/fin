@@ -39,7 +39,7 @@ Android and the desktop app show two choices:
   the rate date is the provider's UTC update date, and the result is saved as a normal
   rate with source `open.er-api.com`. Rates list as `1 EUR = 1.08 USD` with older dates
   collapsed and no raw micros. Nothing is fetched in the background.
-  Android (Room schema v3) and desktop (SQLite schema v5) mirror `fx_rates` alongside the
+  Android (Room schema v5) and desktop (SQLite schema v5) mirror `fx_rates` alongside the
   other six entities; local backups include optional `fx_rates`.
 - Android local **feature parity** (issue #106): Home, Moves, Accounts, Reports and
   Settings as before, plus the whole **More** tab with no server connection:
@@ -57,10 +57,27 @@ Android and the desktop app show two choices:
   plan vs real, runway, planned events with settle/post/recurrence, reminders and
   investments) and Framework (deterministic Spanish/English parse plus optional AI
   draft, preview and per-section apply). Reports shows the AI summary and anomalies
-  cards in local mode too. Local planning, framework, AI-provider and import tables are
-  device-local: they are not part of the outbox uploaded when connecting to a server
-  later. See [Limits](#limits) in the Android README for the remaining server-only
-  items.
+  cards in local mode too. See [Limits](#limits) in the Android README for the remaining
+  limits.
+- Android **remaining local parity** (issue #107): linked two-account transfers in Moves
+  (create/delete in both profiles; local writes two linked `source=transfer` rows with a
+  shared `transfer_id`, excluded from reports/budgets/forecast/anomalies/summaries and
+  uploaded on connect through `POST /v1/transfers`, never as unlinked outbox creates);
+  CSV **and PDF** imports (pdfbox-android text-table extraction to canonical CSV, scanned
+  PDFs rendered up to 10 pages and OCR'd through the local vision provider with typed
+  errors such as encrypted/invalid/no vision provider, 10 MiB/50-page/1000-row/10000-cell
+  caps); learned **AI category rules** and categorization (rule confidence 95 when the
+  category kind matches the sign, then counterparty history, name match and the enabled
+  provider as fallback; bulk preview/apply, rule list/delete, automatic rule learning on
+  manual category corrections); **goal milestones** (create/delete, reached from linked
+  account progress); server-mode Settings **server export** (`/v1/export` saved as
+  `fin-export-YYYY-MM-DD.json`), **device/session management** (list/revoke devices,
+  current-device revoke signs out) and **password reset** from the login screen; and
+  **connect-time upload of device-local data** to an empty server before the bootstrap
+  replace (transfers, non-default planning settings, planned events, reminders,
+  investments, goal milestones and AI providers with their Keystore-backed keys, cleared
+  from the device after success; a failed upload stops before bootstrap and resumes
+  safely on retry). Framework documents and import preview history remain device-local.
 - Desktop local **Ask** (the default view at `/`): configure a provider and API key in
   **Settings → AI providers**. Provider metadata (provider, model, optional base URL,
   enabled flag, last use/error) lives in localStorage under
@@ -93,18 +110,16 @@ Android and the desktop app show two choices:
 
 ## What needs a server
 
-Full server export, device management, password reset/email verification, multi-device
-sync and the server-side PDF import extraction (including scanned-PDF OCR fallback),
-learned AI category rules/categorization endpoints, linked two-account transfers and
-goal-milestone management UI remain server features. Web/desktop still use the server
-for forecast, imports, AI summaries/anomalies/framework parsing and subscription
-detection; Android local profiles compute those on the device as described above
-(local CSV imports only; PDF upload is rejected with a clear message). Manual recurring
-expenses/income, budgets with local suggestions, goals and Ask drafts work locally on
-Android and desktop. Desktop local Ask and the online FX lookup work without a server.
-In local mode unavailable features say they are not available on this device and never
-ask the user to connect to a server (the local backup is a separate local feature). The
-Android transfer form and goal milestones screen are not implemented in either mode.
+Android also implements server export, device/session management and password reset for
+server profiles; local profiles use local backup. Transfers are create/delete only (no
+edit), and full account deletion is not implemented on Android. Framework documents and
+import preview history stay device-local after connecting a server. Web and desktop local
+profiles still treat forecast, imports, receipt OCR, planning, subscription detection and
+server-only AI endpoints as server features and show a localized device-only notice
+there; Android local profiles compute them on the device. Desktop local Ask and the
+online FX lookup work without a server. In local mode unavailable features say they are
+not available on this device and never ask the user to connect to a server (the local
+backup is a separate local feature).
 
 ## Connecting a server later
 
@@ -113,16 +128,22 @@ Android transfer form and goal milestones screen are not implemented in either m
    the first user when the server has none; on desktop, create the first user from the
    server's web page or CLI, then connect.
 3. If the server account is empty, Fin uploads the local ledger (including FX rates and
-   archived account state), then syncs. On success the profile becomes a server profile
-   and the data stays on the device.
+   archived account state), then syncs. On Android it also uploads the device-local data
+   before the bootstrap: transfers (through `POST /v1/transfers`), non-default planning
+   settings, planned events, reminders, investments, goal milestones and local AI
+   providers (metadata plus their Keystore-backed keys), clearing that device-local data
+   after success. Framework documents and import preview history stay device-local. On
+   success the profile becomes a server profile and the data stays on the device.
 4. If the server already has data, Fin does **not** upload. Choose **Use server data**
    (destructive: the local ledger is cleared and replaced) or **Cancel**. Before
    confirming, use **Export backup** if you want a copy of the local ledger.
 
 A failed upload leaves the local profile and its data untouched. A push conflict stops
 before the bootstrap, so the rejected row stays in the local ledger and remains editable.
-The local outbox is the upload record, so retrying is safe: mutations are idempotent by
-`mutation_id`.
+The Android connect flow also marks each uploaded device-local row (and an in-progress
+connect marker) so a failed connect can resume safely without duplicating uploads on
+retry. The local outbox is the upload record, so retrying is safe: mutations are
+idempotent by `mutation_id`.
 
 On desktop, connecting persists the refreshed server session in the OS keyring: the
 refresh token, normalized server base URL and account email are stored under the
