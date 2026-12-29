@@ -419,6 +419,25 @@ data class GoalCreateRequest(
 )
 
 @Serializable
+data class GoalMilestoneCreateRequest(
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    @SerialName("target_date") val targetDate: String? = null,
+)
+
+@Serializable
+data class GoalMilestoneDto(
+    val id: String,
+    @SerialName("goal_id") val goalId: String,
+    val name: String,
+    @SerialName("target_minor") val targetMinor: Long,
+    @SerialName("target_date") val targetDate: String? = null,
+    val reached: Boolean = false,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
 data class SubscriptionDetectionDto(
     val detected: Int = 0,
     val updated: Int = 0,
@@ -642,7 +661,8 @@ data class ImportMappingDto(
 @Serializable
 data class ImportMappingInferRequest(
     val filename: String,
-    val content: String,
+    val content: String? = null,
+    @SerialName("content_base64") val contentBase64: String? = null,
 )
 
 @Serializable
@@ -658,6 +678,14 @@ data class ImportPreviewRequest(
     @SerialName("account_id") val accountId: String,
     val filename: String,
     val content: String,
+    val mapping: ImportMappingDto,
+)
+
+@Serializable
+data class ImportPreviewPdfRequest(
+    @SerialName("account_id") val accountId: String,
+    val filename: String,
+    @SerialName("content_base64") val contentBase64: String,
     val mapping: ImportMappingDto,
 )
 
@@ -702,6 +730,99 @@ data class ImportDto(
     @SerialName("rows_error") val rowsError: Int = 0,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("committed_at") val committedAt: String? = null,
+)
+
+@Serializable
+data class AICategorizationRuleDto(
+    val id: String,
+    @SerialName("match_pattern") val matchPattern: String,
+    @SerialName("category_id") val categoryId: String,
+    @SerialName("category_name") val categoryName: String = "",
+    val version: Int = 1,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
+)
+
+@Serializable
+data class AICategorizeRequest(
+    @SerialName("transaction_id") val transactionId: String,
+    val apply: Boolean = false,
+)
+
+@Serializable
+data class AICategorizeDto(
+    @SerialName("transaction_id") val transactionId: String,
+    @SerialName("category_id") val categoryId: String? = null,
+    @SerialName("category_name") val categoryName: String? = null,
+    val confidence: Int = 0,
+    val source: String = "none",
+    val applied: Boolean = false,
+)
+
+@Serializable
+data class AICategorizeBulkRequest(
+    val apply: Boolean = false,
+    val limit: Int = 20,
+)
+
+@Serializable
+data class AICategorizeBulkDto(
+    val items: List<AICategorizeDto> = emptyList(),
+    val applied: Int = 0,
+    @SerialName("remaining_uncategorized") val remainingUncategorized: Int = 0,
+)
+
+@Serializable
+data class BulkCategorizeRequest(
+    @SerialName("transaction_ids") val transactionIds: List<String>,
+    @SerialName("category_id") val categoryId: String? = null,
+)
+
+@Serializable
+data class BulkCategorizeDto(
+    val updated: Int = 0,
+    val skipped: List<String> = emptyList(),
+)
+
+@Serializable
+data class DeviceDto(
+    val id: String,
+    val name: String,
+    val platform: String,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("last_seen_at") val lastSeenAt: String? = null,
+    @SerialName("revoked_at") val revokedAt: String? = null,
+)
+
+@Serializable
+data class MessageDto(
+    val message: String = "",
+)
+
+@Serializable
+data class TransferCreateRequest(
+    @SerialName("from_account_id") val fromAccountId: String,
+    @SerialName("to_account_id") val toAccountId: String,
+    val date: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("to_amount_minor") val toAmountMinor: Long? = null,
+    val description: String? = null,
+    val notes: String? = null,
+)
+
+@Serializable
+data class TransferDto(
+    val id: String,
+    @SerialName("from_account_id") val fromAccountId: String,
+    @SerialName("to_account_id") val toAccountId: String,
+    val date: String,
+    @SerialName("amount_minor") val amountMinor: Long,
+    @SerialName("to_amount_minor") val toAmountMinor: Long,
+    @SerialName("from_currency") val fromCurrency: String,
+    @SerialName("to_currency") val toCurrency: String,
+    @SerialName("rate_micros") val rateMicros: Long,
+    @SerialName("source_transaction_id") val sourceTransactionId: String,
+    @SerialName("target_transaction_id") val targetTransactionId: String,
 )
 
 @Serializable

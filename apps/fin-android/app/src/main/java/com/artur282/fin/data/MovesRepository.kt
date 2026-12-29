@@ -3,6 +3,7 @@ package com.artur282.fin.data
 import com.artur282.fin.data.db.LocalStore
 import com.artur282.fin.data.db.OutboxMutationEntity
 import com.artur282.fin.data.db.TransactionEntity
+import com.artur282.fin.data.local.LocalCategorization
 import com.artur282.fin.data.sync.SyncGate
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -81,6 +82,8 @@ class MovesRepository(
     }
 
     suspend fun update(id: String, input: MoveInput) {
+        var learnedRow: TransactionEntity? = null
+        var learnedCategory: String? = null
         gate.run {
             store.inTransaction {
                 validate(input)
@@ -94,19 +97,25 @@ class MovesRepository(
                 val account = store.account(input.accountId)
                     ?: throw IllegalArgumentException("Select an account first")
                 val stamp = now()
-                store.upsertTransaction(
-                    row.copy(
-                        accountId = input.accountId,
-                        date = input.date,
-                        amountMinor = input.amountMinor,
-                        currency = account.currency,
-                        counterparty = input.clean(),
-                        description = input.description,
-                        categoryId = input.categoryId,
-                        notes = input.notes,
-                        updatedAt = stamp,
-                    ),
+                val updatedRow = row.copy(
+                    accountId = input.accountId,
+                    date = input.date,
+                    amountMinor = input.amountMinor,
+                    currency = account.currency,
+                    counterparty = input.clean(),
+                    description = input.description,
+                    categoryId = input.categoryId,
+                    notes = input.notes,
+                    updatedAt = stamp,
                 )
+                store.upsertTransaction(updatedRow)
+                if (
+                    input.categoryId != null && input.categoryId != row.categoryId &&
+                    updatedRow.transferId == null
+                ) {
+                    learnedRow = updatedRow
+                    learnedCategory = input.categoryId
+                }
                 val createPayload = PayloadJson.encodeToString(
                     input.createPayload(account.currency),
                 )
@@ -128,6 +137,11 @@ class MovesRepository(
                     else -> throw IllegalStateException("This move was deleted")
                 }
             }
+        }
+        val row = learnedRow
+        val categoryId = learnedCategory
+        if (row != null && categoryId != null) {
+            LocalCategorization.learnManualRule(store, row, categoryId, now)
         }
     }
 

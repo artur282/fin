@@ -5,7 +5,17 @@ import com.artur282.fin.data.SessionApi
 import com.artur282.fin.data.SessionRepository
 import com.artur282.fin.data.api.AccountBalanceDto
 import com.artur282.fin.data.api.AccountDto
+import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.AIAnswerDto
+import com.artur282.fin.data.api.AICategorizationRuleDto
+import com.artur282.fin.data.api.AICategorizeBulkDto
+import com.artur282.fin.data.api.AICategorizeDto
+import com.artur282.fin.data.api.BulkCategorizeDto
+import com.artur282.fin.data.api.GoalMilestoneCreateRequest
+import com.artur282.fin.data.api.GoalMilestoneDto
+import com.artur282.fin.data.api.ImportPreviewPdfRequest
+import com.artur282.fin.data.api.TransferCreateRequest
+import com.artur282.fin.data.api.TransferDto
 import com.artur282.fin.data.api.AIOCRDto
 import com.artur282.fin.data.api.AIOCRRequest
 import com.artur282.fin.data.api.AIProviderCreateRequest
@@ -254,6 +264,81 @@ private class FakeFeatureApi : FeatureApi {
             currency = request.currency,
         )
     }
+
+    var milestoneList = emptyList<GoalMilestoneDto>()
+    var createdMilestone: GoalMilestoneCreateRequest? = null
+    var createdTransfer: TransferCreateRequest? = null
+    var deletedTransfers = mutableListOf<String>()
+    var pdfPreviewRequest: ImportPreviewPdfRequest? = null
+    var rulesList = emptyList<AICategorizationRuleDto>()
+    var deletedRules = mutableListOf<String>()
+    var categorizeResult: AICategorizeDto? = null
+    var categorizeBulkResult = AICategorizeBulkDto()
+    var bulkCategorizeResult = BulkCategorizeDto()
+
+    override suspend fun goalMilestones(goalId: String): List<GoalMilestoneDto> =
+        milestoneList.filter { it.goalId == goalId }
+
+    override suspend fun createGoalMilestone(
+        goalId: String,
+        request: GoalMilestoneCreateRequest,
+    ): GoalMilestoneDto {
+        createdMilestone = request
+        return GoalMilestoneDto(
+            id = "milestone-new",
+            goalId = goalId,
+            name = request.name,
+            targetMinor = request.targetMinor,
+            targetDate = request.targetDate,
+        )
+    }
+
+    override suspend fun deleteGoalMilestone(goalId: String, milestoneId: String) {
+        deleted += milestoneId
+    }
+
+    override suspend fun previewImportPdf(request: ImportPreviewPdfRequest): ImportPreviewDto {
+        pdfPreviewRequest = request
+        return previewResult
+    }
+
+    override suspend fun createTransfer(request: TransferCreateRequest): TransferDto {
+        createdTransfer = request
+        return TransferDto(
+            id = "transfer-1",
+            fromAccountId = request.fromAccountId,
+            toAccountId = request.toAccountId,
+            date = request.date,
+            amountMinor = request.amountMinor,
+            toAmountMinor = request.toAmountMinor ?: request.amountMinor,
+            fromCurrency = "EUR",
+            toCurrency = "EUR",
+            rateMicros = 1_000_000,
+            sourceTransactionId = "tx-out",
+            targetTransactionId = "tx-in",
+        )
+    }
+
+    override suspend fun deleteTransfer(id: String) {
+        deletedTransfers += id
+    }
+
+    override suspend fun categorizationRules(): List<AICategorizationRuleDto> = rulesList
+
+    override suspend fun deleteCategorizationRule(id: String) {
+        deletedRules += id
+    }
+
+    override suspend fun categorizeTransaction(transactionId: String, apply: Boolean): AICategorizeDto =
+        categorizeResult ?: AICategorizeDto(transactionId = transactionId, source = "none")
+
+    override suspend fun categorizeBulk(apply: Boolean, limit: Int): AICategorizeBulkDto =
+        categorizeBulkResult
+
+    override suspend fun bulkCategorize(
+        transactionIds: List<String>,
+        categoryId: String?,
+    ): BulkCategorizeDto = bulkCategorizeResult
 }
 
 private class FakeLedgerReader : LedgerReader {
@@ -663,7 +748,7 @@ class FeatureViewModelsTest {
 
         vm.inferMapping()
         advanceUntilIdle()
-        assertEquals("Choose a CSV file first", vm.state.value.validationError)
+        assertEquals("Choose a CSV or PDF file first", vm.state.value.validationError)
 
         vm.setFile("import.csv", "date;amount\n2026-12-01;-10\n")
         vm.inferMapping()
@@ -711,5 +796,301 @@ class FeatureViewModelsTest {
         vm.explainAnomalies()
         advanceUntilIdle()
         assertEquals("ai explanation", vm.state.value.anomalies?.aiSummary)
+    }
+
+    @Test
+    fun goalsLoadAttachMilestonesAndToleratePerGoalFailure() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        api.goalList = listOf(
+            GoalDto(id = "g1", name = "Emergency fund", targetMinor = 600000, currency = "EUR", targetDate = "2027-12-31"),
+            GoalDto(id = "g2", name = "Trip", targetMinor = 200000, currency = "USD", targetDate = "2027-06-30"),
+        )
+        api.milestoneList = listOf(
+            GoalMilestoneDto(id = "m1", goalId = "g1", name = "Half", targetMinor = 300000, targetDate = "2027-06-30"),
+            GoalMilestoneDto(id = "m2", goalId = "g2", name = "Start", targetMinor = 50000, reached = true),
+        )
+        val vm = GoalsViewModel(api, { "EUR" }, today = { LocalDate.of(2026, 12, 21) })
+        vm.load()
+        advanceUntilIdle()
+        assertEquals(listOf("m1"), vm.state.value.milestones["g1"]?.map { it.id })
+        assertEquals(listOf("m2"), vm.state.value.milestones["g2"]?.map { it.id })
+        assertTrue(vm.state.value.milestones["g2"]?.single()?.reached == true)
+        assertEquals("Half", vm.state.value.milestones["g1"]?.single()?.name)
+        assertEquals(300000L, vm.state.value.milestones["g1"]?.single()?.targetMinor)
+
+        val partialApi = FailingMilestoneApi(api, failGoalId = "g1")
+        val partialVm = GoalsViewModel(partialApi, { "EUR" }, today = { LocalDate.of(2026, 12, 21) })
+        partialVm.load()
+        advanceUntilIdle()
+        assertEquals(2, partialVm.state.value.goals.size)
+        assertTrue(partialVm.state.value.milestones["g1"].isNullOrEmpty())
+        assertEquals(listOf("m2"), partialVm.state.value.milestones["g2"]?.map { it.id })
+        assertNull(partialVm.state.value.error)
+    }
+
+    @Test
+    fun goalsMilestonesValidateAddRefreshAndDelete() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        val goal = GoalDto(id = "g1", name = "Emergency fund", targetMinor = 600000, currency = "EUR", targetDate = "2027-12-31")
+        api.goalList = listOf(goal)
+        val vm = GoalsViewModel(api, { "EUR" }, today = { LocalDate.of(2026, 12, 21) })
+        vm.load()
+        advanceUntilIdle()
+
+        assertEquals("Name must be 1 to 120 characters", vm.validateMilestone("", "100", ""))
+        assertEquals("Target must be a whole number of minor units greater than zero", vm.validateMilestone("Half", "0", ""))
+        assertEquals("Target date must be YYYY-MM-DD", vm.validateMilestone("Half", "100", "2027/01/01"))
+        assertNull(vm.validateMilestone("Half", "100", ""))
+
+        vm.openAddMilestone(goal)
+        assertEquals(MilestoneForm(goalId = "g1", goalName = "Emergency fund"), vm.state.value.milestoneForm)
+        vm.saveMilestone()
+        advanceUntilIdle()
+        assertEquals("Name must be 1 to 120 characters", vm.state.value.milestoneValidationError)
+        assertNull(api.createdMilestone)
+
+        vm.updateMilestoneForm { it.copy(name = "Half", targetRaw = "300000", date = "2027-06-30") }
+        assertNull(vm.state.value.milestoneValidationError)
+        val created = GoalMilestoneDto(
+            id = "m-new",
+            goalId = "g1",
+            name = "Half",
+            targetMinor = 300000,
+            targetDate = "2027-06-30",
+        )
+        api.milestoneList = listOf(created)
+        vm.saveMilestone()
+        advanceUntilIdle()
+        val request = api.createdMilestone
+        assertNotNull(request)
+        assertEquals("Half", request?.name)
+        assertEquals(300000L, request?.targetMinor)
+        assertEquals("2027-06-30", request?.targetDate)
+        assertNull(vm.state.value.milestoneForm)
+        assertEquals("Milestone added", vm.state.value.milestoneNotice)
+        assertEquals(listOf("m-new"), vm.state.value.milestones["g1"]?.map { it.id })
+
+        api.milestoneList = emptyList()
+        vm.deleteMilestone("g1", "m-new")
+        advanceUntilIdle()
+        assertTrue(api.deleted.contains("m-new"))
+        assertEquals("Milestone deleted", vm.state.value.milestoneNotice)
+        assertTrue(vm.state.value.milestones["g1"].isNullOrEmpty())
+    }
+
+    @Test
+    fun goalsMilestoneApiErrorsSurfaceAndUnauthorizedExpires() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        val goal = GoalDto(id = "g1", name = "Emergency fund", targetMinor = 600000, currency = "EUR", targetDate = "2027-12-31")
+        api.goalList = listOf(goal)
+        var expired = false
+        val vm = GoalsViewModel(FailingMilestoneApi(api), { "EUR" }, onExpired = { expired = true })
+        vm.load()
+        advanceUntilIdle()
+
+        vm.openAddMilestone(goal)
+        vm.updateMilestoneForm { it.copy(name = "Half", targetRaw = "300000") }
+        vm.saveMilestone()
+        advanceUntilIdle()
+        assertEquals("boom", vm.state.value.milestoneError)
+        assertNotNull(vm.state.value.milestoneForm)
+        assertFalse(expired)
+
+        vm.dismissMilestoneForm()
+        vm.deleteMilestone("g1", "m1")
+        advanceUntilIdle()
+        assertEquals("boom", vm.state.value.milestoneError)
+
+        val unauthorizedVm = GoalsViewModel(
+            FailingMilestoneApi(api, status = 401, message = "expired"),
+            { "EUR" },
+            onExpired = { expired = true },
+        )
+        unauthorizedVm.load()
+        advanceUntilIdle()
+        unauthorizedVm.openAddMilestone(goal)
+        unauthorizedVm.updateMilestoneForm { it.copy(name = "Half", targetRaw = "300000") }
+        unauthorizedVm.saveMilestone()
+        advanceUntilIdle()
+        assertTrue(expired)
+    }
+
+    @Test
+    fun importsPdfInferPreviewCommit() = runTest(dispatcher) {
+        val fake = FakeFeatureApi()
+        fake.accountList = listOf(AccountDto(id = "acc-1", name = "Cash", type = "cash", currency = "EUR"))
+        val api = RecordingImportApi(fake)
+        val vm = ImportsViewModel(api)
+        vm.load()
+        advanceUntilIdle()
+
+        vm.setPdfFile("statement.pdf", "JVBERi0xLjQ=")
+        assertTrue(vm.state.value.isPdf)
+        assertEquals("statement.pdf", vm.state.value.filename)
+        assertEquals("", vm.state.value.content)
+        assertEquals("JVBERi0xLjQ=", vm.state.value.contentBase64)
+        assertNull(vm.state.value.validationError)
+
+        vm.inferMapping()
+        advanceUntilIdle()
+        val inferReq = api.inferRequest
+        assertNotNull(inferReq)
+        assertEquals("statement.pdf", inferReq?.filename)
+        assertNull(inferReq?.content)
+        assertEquals("JVBERi0xLjQ=", inferReq?.contentBase64)
+        assertEquals(";", vm.state.value.infer?.mapping?.delimiter)
+
+        vm.previewImport()
+        advanceUntilIdle()
+        val pdfReq = fake.pdfPreviewRequest
+        assertNotNull(pdfReq)
+        assertEquals("acc-1", pdfReq?.accountId)
+        assertEquals("statement.pdf", pdfReq?.filename)
+        assertEquals("JVBERi0xLjQ=", pdfReq?.contentBase64)
+        assertEquals(";", pdfReq?.mapping?.delimiter)
+        assertNull(fake.previewRequest)
+        assertEquals(2, vm.state.value.preview?.rowsOk)
+        assertEquals(1, vm.state.value.preview?.rowsError)
+
+        vm.commitImport()
+        advanceUntilIdle()
+        assertEquals("committed", vm.state.value.commit?.status)
+        assertEquals("Import committed: 2 created, 0 skipped", vm.state.value.notice)
+    }
+
+    @Test
+    fun importsCsvSendsContentAndUsesCsvPreview() = runTest(dispatcher) {
+        val fake = FakeFeatureApi()
+        fake.accountList = listOf(AccountDto(id = "acc-1", name = "Cash", type = "cash", currency = "EUR"))
+        val api = RecordingImportApi(fake)
+        val vm = ImportsViewModel(api)
+        vm.load()
+        advanceUntilIdle()
+
+        vm.setFile("import.csv", "date;amount\n2026-12-01;-10\n")
+        assertFalse(vm.state.value.isPdf)
+        assertNull(vm.state.value.contentBase64)
+
+        vm.inferMapping()
+        advanceUntilIdle()
+        val inferReq = api.inferRequest
+        assertNotNull(inferReq)
+        assertEquals("import.csv", inferReq?.filename)
+        assertEquals("date;amount\n2026-12-01;-10\n", inferReq?.content)
+        assertNull(inferReq?.contentBase64)
+
+        vm.previewImport()
+        advanceUntilIdle()
+        val previewReq = fake.previewRequest
+        assertNotNull(previewReq)
+        assertEquals("acc-1", previewReq?.accountId)
+        assertEquals("import.csv", previewReq?.filename)
+        assertEquals("date;amount\n2026-12-01;-10\n", previewReq?.content)
+        assertNull(fake.pdfPreviewRequest)
+        assertEquals(2, vm.state.value.preview?.rowsOk)
+    }
+
+    @Test
+    fun importsValidateMissingFileForCsvAndPdf() = runTest(dispatcher) {
+        val fake = FakeFeatureApi()
+        fake.accountList = listOf(AccountDto(id = "acc-1", name = "Cash", type = "cash", currency = "EUR"))
+        val vm = ImportsViewModel(fake)
+        vm.load()
+        advanceUntilIdle()
+
+        vm.inferMapping()
+        advanceUntilIdle()
+        assertEquals("Choose a CSV or PDF file first", vm.state.value.validationError)
+
+        vm.setFile("import.csv", "   ")
+        vm.inferMapping()
+        advanceUntilIdle()
+        assertEquals("Choose a CSV or PDF file first", vm.state.value.validationError)
+
+        vm.setPdfFile("", "JVBERi0xLjQ=")
+        assertEquals("Choose a CSV or PDF file first", vm.state.value.validationError)
+        assertFalse(vm.state.value.isPdf)
+
+        vm.setPdfFile("statement.pdf", "   ")
+        assertEquals("Choose a CSV or PDF file first", vm.state.value.validationError)
+        assertFalse(vm.state.value.isPdf)
+
+        vm.setFile("import.csv", "date;amount\n2026-12-01;-10\n")
+        assertNull(vm.state.value.validationError)
+        vm.setPdfFile("statement.pdf", "JVBERi0xLjQ=")
+        assertNull(vm.state.value.validationError)
+    }
+
+    @Test
+    fun importsPdfApiErrorsSurface() = runTest(dispatcher) {
+        val fake = FakeFeatureApi()
+        fake.accountList = listOf(AccountDto(id = "acc-1", name = "Cash", type = "cash", currency = "EUR"))
+        val api = RecordingImportApi(fake)
+        val vm = ImportsViewModel(api)
+        vm.load()
+        advanceUntilIdle()
+
+        api.failInfer = true
+        vm.setPdfFile("statement.pdf", "JVBERi0xLjQ=")
+        vm.inferMapping()
+        advanceUntilIdle()
+        assertEquals("boom", vm.state.value.error)
+        assertEquals("req-9", vm.state.value.requestId)
+        assertFalse(vm.state.value.busy)
+
+        api.failInfer = false
+        vm.inferMapping()
+        advanceUntilIdle()
+        assertNull(vm.state.value.error)
+        assertNotNull(vm.state.value.infer)
+
+        api.failPdfPreview = true
+        vm.previewImport()
+        advanceUntilIdle()
+        assertEquals("boom", vm.state.value.error)
+        assertEquals("req-9", vm.state.value.requestId)
+        assertFalse(vm.state.value.busy)
+    }
+}
+
+private class FailingMilestoneApi(
+    private val delegate: FakeFeatureApi,
+    private val status: Int = 500,
+    private val message: String = "boom",
+    private val failGoalId: String? = null,
+) : FeatureApi by delegate {
+    override suspend fun goalMilestones(goalId: String): List<GoalMilestoneDto> =
+        if (goalId == failGoalId) {
+            throw ApiException(status, "error", message)
+        } else {
+            delegate.goalMilestones(goalId)
+        }
+
+    override suspend fun createGoalMilestone(
+        goalId: String,
+        request: GoalMilestoneCreateRequest,
+    ): GoalMilestoneDto = throw ApiException(status, "error", message)
+
+    override suspend fun deleteGoalMilestone(goalId: String, milestoneId: String) {
+        throw ApiException(status, "error", message)
+    }
+}
+
+private class RecordingImportApi(
+    private val delegate: FakeFeatureApi,
+) : FeatureApi by delegate {
+    var inferRequest: ImportMappingInferRequest? = null
+    var failInfer: Boolean = false
+    var failPdfPreview: Boolean = false
+
+    override suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto {
+        inferRequest = request
+        if (failInfer) throw ApiException(500, "error", "boom", requestId = "req-9")
+        return delegate.inferImportMapping(request)
+    }
+
+    override suspend fun previewImportPdf(request: ImportPreviewPdfRequest): ImportPreviewDto {
+        if (failPdfPreview) throw ApiException(500, "error", "boom", requestId = "req-9")
+        return delegate.previewImportPdf(request)
     }
 }

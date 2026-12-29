@@ -28,10 +28,13 @@ import com.artur282.fin.data.api.FeatureApi
 import com.artur282.fin.data.api.ForecastDto
 import com.artur282.fin.data.api.GoalCreateRequest
 import com.artur282.fin.data.api.GoalDto
+import com.artur282.fin.data.api.GoalMilestoneCreateRequest
+import com.artur282.fin.data.api.GoalMilestoneDto
 import com.artur282.fin.data.api.ImportCommitDto
 import com.artur282.fin.data.api.ImportMappingInferDto
 import com.artur282.fin.data.api.ImportMappingInferRequest
 import com.artur282.fin.data.api.ImportPreviewDto
+import com.artur282.fin.data.api.ImportPreviewPdfRequest
 import com.artur282.fin.data.api.ImportPreviewRequest
 import com.artur282.fin.data.api.PlannedEventCreateRequestDto
 import com.artur282.fin.data.api.SubscriptionCreateRequest
@@ -273,16 +276,29 @@ class BudgetsViewModel(
 
 // --- goals -----------------------------------------------------------------
 
+data class MilestoneForm(
+    val goalId: String,
+    val goalName: String,
+    val name: String = "",
+    val targetRaw: String = "",
+    val date: String = "",
+)
+
 data class GoalsUiState(
     val loading: Boolean = true,
     val baseCurrency: String = "EUR",
     val goals: List<GoalDto> = emptyList(),
     val accounts: List<AccountDto> = emptyList(),
+    val milestones: Map<String, List<GoalMilestoneDto>> = emptyMap(),
     val busy: Boolean = false,
     val error: String? = null,
     val requestId: String? = null,
     val notice: String? = null,
     val validationError: String? = null,
+    val milestoneNotice: String? = null,
+    val milestoneError: String? = null,
+    val milestoneValidationError: String? = null,
+    val milestoneForm: MilestoneForm? = null,
 )
 
 class GoalsViewModel(
@@ -304,7 +320,10 @@ class GoalsViewModel(
                     val a = async { api.accounts() }
                     g.await() to a.await().filter { it.archivedAt == null }
                 }
-                _state.update { it.copy(loading = false, goals = goals, accounts = accounts) }
+                val milestones = loadMilestones(goals)
+                _state.update {
+                    it.copy(loading = false, goals = goals, accounts = accounts, milestones = milestones)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -422,10 +441,160 @@ class GoalsViewModel(
         }
     }
 
+    /** Raw-string milestone validation; returns null when valid. */
+    fun validateMilestone(name: String, targetRaw: String, dateRaw: String): String? {
+        if (name.trim().isEmpty() || name.trim().length > 120) return "Name must be 1 to 120 characters"
+        val target = targetRaw.trim().toLongOrNull()
+        if (target == null || target <= 0L) {
+            return "Target must be a whole number of minor units greater than zero"
+        }
+        if (dateRaw.trim().isNotEmpty()) {
+            try {
+                LocalDate.parse(dateRaw.trim())
+            } catch (_: Exception) {
+                return "Target date must be YYYY-MM-DD"
+            }
+        }
+        return null
+    }
+
+    fun openAddMilestone(goal: GoalDto) {
+        _state.update {
+            it.copy(
+                milestoneForm = MilestoneForm(goalId = goal.id, goalName = goal.name),
+                milestoneValidationError = null,
+                milestoneError = null,
+                milestoneNotice = null,
+            )
+        }
+    }
+
+    fun updateMilestoneForm(transform: (MilestoneForm) -> MilestoneForm) {
+        _state.update { state ->
+            val form = state.milestoneForm ?: return@update state
+            state.copy(milestoneForm = transform(form), milestoneValidationError = null)
+        }
+    }
+
+    fun dismissMilestoneForm() {
+        _state.update { it.copy(milestoneForm = null, milestoneValidationError = null) }
+    }
+
+    fun saveMilestone() {
+        val form = _state.value.milestoneForm ?: return
+        val validation = validateMilestone(form.name, form.targetRaw, form.date)
+        if (validation != null) {
+            _state.update { it.copy(milestoneValidationError = validation) }
+            return
+        }
+        if (_state.value.busy) return
+        val target = form.targetRaw.trim().toLong()
+        val date = form.date.trim().takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            _state.update {
+                it.copy(
+                    busy = true,
+                    milestoneValidationError = null,
+                    milestoneError = null,
+                    milestoneNotice = null,
+                )
+            }
+            try {
+                api.createGoalMilestone(
+                    form.goalId,
+                    GoalMilestoneCreateRequest(name = form.name.trim(), targetMinor = target, targetDate = date),
+                )
+                val refreshed = fetchMilestonesForGoal(form.goalId)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        milestoneForm = null,
+                        milestones = if (refreshed != null) it.milestones + (form.goalId to refreshed) else it.milestones,
+                        milestoneNotice = "Milestone added",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    onExpired()
+                    return@launch
+                }
+                _state.update { it.copy(busy = false, milestoneError = e.message) }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update { it.copy(busy = false, milestoneError = failure.message) }
+            }
+        }
+    }
+
+    fun deleteMilestone(goalId: String, milestoneId: String) {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, milestoneError = null, milestoneNotice = null) }
+            try {
+                api.deleteGoalMilestone(goalId, milestoneId)
+                val refreshed = fetchMilestonesForGoal(goalId)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        milestones = if (refreshed != null) it.milestones + (goalId to refreshed) else it.milestones,
+                        milestoneNotice = "Milestone deleted",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    onExpired()
+                    return@launch
+                }
+                _state.update { it.copy(busy = false, milestoneError = e.message) }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update { it.copy(busy = false, milestoneError = failure.message) }
+            }
+        }
+    }
+
+    private suspend fun loadMilestones(goals: List<GoalDto>): Map<String, List<GoalMilestoneDto>> =
+        coroutineScope {
+            var unauthorized = false
+            val entries = goals.map { goal ->
+                async {
+                    val items = try {
+                        api.goalMilestones(goal.id)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: ApiException) {
+                        if (e.isUnauthorized) unauthorized = true
+                        emptyList()
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    goal.id to items
+                }
+            }.map { it.await() }
+            if (unauthorized) onExpired()
+            entries.toMap()
+        }
+
+    private suspend fun fetchMilestonesForGoal(goalId: String): List<GoalMilestoneDto>? = try {
+        api.goalMilestones(goalId)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: ApiException) {
+        if (e.isUnauthorized) onExpired()
+        null
+    } catch (_: Exception) {
+        null
+    }
+
     private suspend fun refresh() {
         try {
             val goals = api.goals()
-            _state.update { it.copy(goals = goals) }
+            val milestones = loadMilestones(goals)
+            _state.update { it.copy(goals = goals, milestones = milestones) }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -1412,6 +1581,8 @@ data class ImportsUiState(
     val accountId: String? = null,
     val filename: String = "",
     val content: String = "",
+    val isPdf: Boolean = false,
+    val contentBase64: String? = null,
     val infer: ImportMappingInferDto? = null,
     val preview: ImportPreviewDto? = null,
     val commit: ImportCommitDto? = null,
@@ -1459,6 +1630,8 @@ class ImportsViewModel(
         it.copy(
             filename = filename,
             content = content,
+            isPdf = false,
+            contentBase64 = null,
             infer = null,
             preview = null,
             commit = null,
@@ -1469,12 +1642,38 @@ class ImportsViewModel(
         )
     }
 
+    fun setPdfFile(filename: String, contentBase64: String) {
+        if (filename.isBlank() || contentBase64.isBlank()) {
+            _state.update { it.copy(validationError = "Choose a CSV or PDF file first") }
+            return
+        }
+        _state.update {
+            it.copy(
+                filename = filename,
+                content = "",
+                isPdf = true,
+                contentBase64 = contentBase64,
+                infer = null,
+                preview = null,
+                commit = null,
+                error = null,
+                requestId = null,
+                notice = null,
+                validationError = null,
+            )
+        }
+    }
+
     fun selectAccount(id: String) = _state.update { it.copy(accountId = id, validationError = null) }
 
     fun inferMapping() {
         val current = _state.value
-        if (current.filename.isBlank() || current.content.isBlank()) {
-            _state.update { it.copy(validationError = "Choose a CSV file first") }
+        if (
+            current.filename.isBlank() ||
+            (!current.isPdf && current.content.isBlank()) ||
+            (current.isPdf && current.contentBase64.isNullOrBlank())
+        ) {
+            _state.update { it.copy(validationError = "Choose a CSV or PDF file first") }
             return
         }
         if (current.busy) return
@@ -1482,7 +1681,11 @@ class ImportsViewModel(
             _state.update { it.copy(busy = true, validationError = null, error = null, requestId = null) }
             try {
                 val infer = api.inferImportMapping(
-                    ImportMappingInferRequest(current.filename, current.content),
+                    ImportMappingInferRequest(
+                        filename = current.filename,
+                        content = if (current.isPdf) null else current.content,
+                        contentBase64 = if (current.isPdf) current.contentBase64 else null,
+                    ),
                 )
                 _state.update {
                     it.copy(busy = false, infer = infer, preview = null, commit = null)
@@ -1519,9 +1722,20 @@ class ImportsViewModel(
         viewModelScope.launch {
             _state.update { it.copy(busy = true, validationError = null, error = null, requestId = null) }
             try {
-                val preview = api.previewImport(
-                    ImportPreviewRequest(accountId!!, current.filename, current.content, mapping!!),
-                )
+                val preview = if (current.isPdf) {
+                    api.previewImportPdf(
+                        ImportPreviewPdfRequest(
+                            accountId = accountId!!,
+                            filename = current.filename,
+                            contentBase64 = current.contentBase64!!,
+                            mapping = mapping!!,
+                        ),
+                    )
+                } else {
+                    api.previewImport(
+                        ImportPreviewRequest(accountId!!, current.filename, current.content, mapping!!),
+                    )
+                }
                 _state.update { it.copy(busy = false, preview = preview, commit = null) }
             } catch (e: CancellationException) {
                 throw e

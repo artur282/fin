@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.artur282.fin.data.api.AICategorizationRuleDto
+import com.artur282.fin.data.api.AICategorizeBulkDto
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.CategoryCreateRequest
 import com.artur282.fin.data.api.CategoryDto
@@ -35,6 +37,9 @@ data class CategoriesUiState(
     val requestId: String? = null,
     val validationError: String? = null,
     val notice: String? = null,
+    val rules: List<AICategorizationRuleDto> = emptyList(),
+    val ruleDeleteCandidate: AICategorizationRuleDto? = null,
+    val categorizationPreview: AICategorizeBulkDto? = null,
 )
 
 /** Server-mode category management parity with the web Categories page (#87). */
@@ -51,7 +56,8 @@ class CategoriesViewModel(
             _state.update { it.copy(loading = true, error = null, requestId = null) }
             try {
                 val categories = api.categories()
-                _state.update { it.copy(loading = false, categories = categories) }
+                val rules = api.categorizationRules()
+                _state.update { it.copy(loading = false, categories = categories, rules = rules) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {
@@ -181,11 +187,153 @@ class CategoriesViewModel(
         }
     }
 
+    fun requestDeleteRule(rule: AICategorizationRuleDto) = _state.update {
+        it.copy(ruleDeleteCandidate = rule, validationError = null)
+    }
+
+    fun dismissDeleteRule() = _state.update { it.copy(ruleDeleteCandidate = null) }
+
+    fun confirmDeleteRule() {
+        val candidate = _state.value.ruleDeleteCandidate ?: return
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update {
+                it.copy(busy = true, error = null, requestId = null, validationError = null)
+            }
+            try {
+                api.deleteCategorizationRule(candidate.id)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        ruleDeleteCandidate = null,
+                        rules = it.rules.filter { rule -> rule.id != candidate.id },
+                        notice = "Categorization rule deleted",
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    _state.update { it.copy(busy = false, ruleDeleteCandidate = null) }
+                    onExpired()
+                    return@launch
+                }
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        ruleDeleteCandidate = null,
+                        error = e.message,
+                        requestId = e.requestId,
+                    )
+                }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        ruleDeleteCandidate = null,
+                        error = failure.message,
+                        requestId = failure.requestId,
+                    )
+                }
+            }
+        }
+    }
+
+    fun previewCategorization() {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, requestId = null, notice = null) }
+            try {
+                val result = api.categorizeBulk(apply = false, limit = 20)
+                _state.update {
+                    it.copy(
+                        busy = false,
+                        categorizationPreview = result,
+                        notice = if (result.items.isEmpty()) {
+                            "No uncategorized transactions to categorize"
+                        } else {
+                            null
+                        },
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    _state.update { it.copy(busy = false) }
+                    onExpired()
+                    return@launch
+                }
+                _state.update {
+                    it.copy(busy = false, error = e.message, requestId = e.requestId)
+                }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update {
+                    it.copy(busy = false, error = failure.message, requestId = failure.requestId)
+                }
+            }
+        }
+    }
+
+    fun applyCategorization() {
+        if (_state.value.busy) return
+        viewModelScope.launch {
+            _state.update { it.copy(busy = true, error = null, requestId = null, notice = null) }
+            try {
+                val result = api.categorizeBulk(apply = true, limit = 20)
+                _state.update {
+                    it.copy(
+                        categorizationPreview = result,
+                        notice = applyNotice(result),
+                    )
+                }
+                try {
+                    val categories = api.categories()
+                    val rules = api.categorizationRules()
+                    _state.update { it.copy(categories = categories, rules = rules) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: ApiException) {
+                    if (e.isUnauthorized) onExpired()
+                    else _state.update { it.copy(error = e.message, requestId = e.requestId) }
+                } catch (e: Exception) {
+                    val failure = describeFailure(e)
+                    _state.update { it.copy(error = failure.message, requestId = failure.requestId) }
+                }
+                _state.update { it.copy(busy = false) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException) {
+                if (e.isUnauthorized) {
+                    _state.update { it.copy(busy = false) }
+                    onExpired()
+                    return@launch
+                }
+                _state.update {
+                    it.copy(busy = false, error = e.message, requestId = e.requestId)
+                }
+            } catch (e: Exception) {
+                val failure = describeFailure(e)
+                _state.update {
+                    it.copy(busy = false, error = failure.message, requestId = failure.requestId)
+                }
+            }
+        }
+    }
+
+    private fun applyNotice(result: AICategorizeBulkDto): String {
+        val noun = if (result.applied == 1) "suggestion" else "suggestions"
+        return "Applied ${result.applied} $noun · ${result.remainingUncategorized} uncategorized remaining"
+    }
+
     private fun refresh() {
         viewModelScope.launch {
             try {
                 val categories = api.categories()
-                _state.update { it.copy(categories = categories) }
+                val rules = api.categorizationRules()
+                _state.update { it.copy(categories = categories, rules = rules) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: ApiException) {

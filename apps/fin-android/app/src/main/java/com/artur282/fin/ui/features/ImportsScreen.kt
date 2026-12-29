@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.features
 
+import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,8 @@ import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Signal
 
+private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+
 @Composable
 fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -44,20 +47,44 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
     var localError by remember { mutableStateOf<String?>(null) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
+            var isPdf = false
             try {
-                val text = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    stream.bufferedReader(Charsets.UTF_8).readText()
-                }
-                if (text == null || text.isBlank()) {
-                    localError = "Could not read the selected CSV file"
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
+                isPdf = name?.endsWith(".pdf", ignoreCase = true) == true ||
+                    context.contentResolver.getType(uri) == "application/pdf"
+                if (isPdf) {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    if (bytes == null || bytes.isEmpty()) {
+                        localError = "Could not read the selected PDF file"
+                    } else if (bytes.size > MAX_IMPORT_BYTES) {
+                        localError = "Import is larger than 10 MiB"
+                    } else {
+                        val pdfName = name?.let {
+                            if (it.endsWith(".pdf", ignoreCase = true)) it else "$it.pdf"
+                        } ?: "import.pdf"
+                        localError = null
+                        viewModel.setPdfFile(
+                            pdfName,
+                            Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        )
+                    }
                 } else {
-                    val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                        ?: "import.csv"
-                    localError = null
-                    viewModel.setFile(name, text)
+                    val text = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        stream.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                    if (text == null || text.isBlank()) {
+                        localError = "Could not read the selected CSV file"
+                    } else {
+                        localError = null
+                        viewModel.setFile(name ?: "import.csv", text)
+                    }
                 }
             } catch (e: Exception) {
-                localError = e.message ?: "Could not read the selected CSV file"
+                localError = e.message ?: if (isPdf) {
+                    "Could not read the selected PDF file"
+                } else {
+                    "Could not read the selected CSV file"
+                }
             }
         }
     }
@@ -66,7 +93,14 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
     LaunchedEffect(picker) {
         if (picker) {
             picker = false
-            launcher.launch(arrayOf("text/*", "application/csv", "application/vnd.ms-excel"))
+            launcher.launch(
+                arrayOf(
+                    "text/*",
+                    "application/csv",
+                    "application/vnd.ms-excel",
+                    "application/pdf",
+                ),
+            )
         }
     }
 
@@ -79,7 +113,7 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
             title = "Imports",
-            subtitle = "CSV import with inferred mapping",
+            subtitle = "CSV or PDF import with inferred mapping",
             onRefresh = viewModel::load,
             refreshing = state.loadingAccounts,
             onBack = onBack,
@@ -109,6 +143,10 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
                 label = "File",
                 value = state.filename.ifBlank { "No file selected" },
             )
+            if (state.isPdf) {
+                SenalDivider()
+                SenalKeyValueRow(label = "Type", value = "PDF")
+            }
             SenalDivider()
             val account = state.accounts.firstOrNull { it.id == state.accountId }
             SenalKeyValueRow(
@@ -117,7 +155,7 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             )
             Spacer(Modifier.height(12.dp))
             SenalButton(
-                text = "Choose CSV",
+                text = "Choose CSV or PDF",
                 onClick = { picker = true },
                 enabled = !state.busy,
                 variant = SenalButtonVariant.Secondary,

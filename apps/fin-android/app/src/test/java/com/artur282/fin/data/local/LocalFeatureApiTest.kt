@@ -29,6 +29,7 @@ import com.artur282.fin.data.api.ReminderCreateRequestDto
 import com.artur282.fin.data.api.SubscriptionCreateRequest
 import com.artur282.fin.data.api.SubscriptionUpdateRequest
 import com.artur282.fin.data.api.TransactionCreateRequest
+import com.artur282.fin.data.api.TransferCreateRequest
 import com.artur282.fin.data.auth.LocalProfile
 import com.artur282.fin.data.auth.ProfileStore
 import com.artur282.fin.data.db.AccountEntity
@@ -50,6 +51,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -135,6 +137,7 @@ class LocalFeatureApiTest {
         )
         api = LocalFeatureApi(
             store = store,
+            gate = gate,
             writer = LocalEntityWriter(store, gate, today = { today }, now = { "2026-12-29T12:00:00Z" }),
             moves = MovesRepository(store, gate, now = { "2026-12-29T12:00:00Z" }),
             accountsRepository = AccountsRepository(store, gate, now = { "2026-12-29T12:00:00Z" }),
@@ -542,6 +545,123 @@ class LocalFeatureApiTest {
             runCatching { api.updatePlanningSettings(PlanningSettingsUpdateDto(60, 30, 20)) }
                 .exceptionOrNull()?.message,
         )
+    }
+
+    @Test
+    fun goalMilestonesComputeReachedFromLinkedAccountProgress() = runTest {
+        seedLedger()
+        val goal = api.createGoal(
+            GoalCreateRequest("Trip", 150_000, "EUR", "2027-12-29", "acc-1"),
+        )
+        val first = api.createGoalMilestone(
+            goal.id,
+            com.artur282.fin.data.api.GoalMilestoneCreateRequest("First", 100_000, "2027-06-30"),
+        )
+        val second = api.createGoalMilestone(
+            goal.id,
+            com.artur282.fin.data.api.GoalMilestoneCreateRequest("Second", 200_000, null),
+        )
+        assertTrue(first.reached)
+        assertFalse(second.reached)
+        val listed = api.goalMilestones(goal.id)
+        assertEquals(listOf("First", "Second"), listed.map { it.name })
+        assertEquals(listOf(true, false), listed.map { it.reached })
+
+        api.deleteGoalMilestone(goal.id, second.id)
+        assertEquals(listOf(first.id), api.goalMilestones(goal.id).map { it.id })
+        assertEquals(
+            "milestone not found",
+            runCatching { api.deleteGoalMilestone(goal.id, second.id) }.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun categorizationRulesBulkAndAiCategorizeWorkLocally() = runTest {
+        seedLedger()
+        val groceries = api.createCategory(CategoryCreateRequest("Groceries", "expense"))
+        val other = api.createCategory(CategoryCreateRequest("Other", "expense"))
+        val tx = api.createTransaction(
+            TransactionCreateRequest(
+                "acc-1",
+                "2026-12-01",
+                -1_500,
+                "EUR",
+                counterparty = "MERPAGO*TIENDA",
+                description = "Purchase",
+            ),
+        )
+        val bulk = api.bulkCategorize(listOf(tx.id, "missing"), groceries.id)
+        assertEquals(1, bulk.updated)
+        assertEquals(listOf("missing"), bulk.skipped)
+        assertEquals(groceries.id, store.transaction(tx.id)?.categoryId)
+
+        val rules = api.categorizationRules()
+        assertEquals(1, rules.size)
+        assertEquals("tienda", rules.single().matchPattern)
+        assertEquals(groceries.id, rules.single().categoryId)
+
+        val second = api.createTransaction(
+            TransactionCreateRequest(
+                "acc-1",
+                "2026-12-02",
+                -2_500,
+                "EUR",
+                counterparty = "MERPAGO*TIENDA",
+                description = "Purchase",
+            ),
+        )
+        val suggested = api.categorizeTransaction(second.id, apply = false)
+        assertEquals(groceries.id, suggested.categoryId)
+        assertEquals("rule", suggested.source)
+        assertEquals(95, suggested.confidence)
+        assertFalse(suggested.applied)
+        assertNull(store.transaction(second.id)?.categoryId)
+
+        val bulkAi = api.categorizeBulk(apply = true, limit = 20)
+        assertEquals(1, bulkAi.items.size)
+        assertEquals(1, bulkAi.applied)
+        assertEquals(0, bulkAi.remainingUncategorized)
+        assertEquals(groceries.id, store.transaction(second.id)?.categoryId)
+
+        api.deleteCategorizationRule(rules.single().id)
+        assertTrue(api.categorizationRules().isEmpty())
+        assertEquals(
+            "categorization rule not found",
+            runCatching { api.deleteCategorizationRule(rules.single().id) }
+                .exceptionOrNull()?.message,
+        )
+        // Invariant: bulk updated one; second variable above is used here.
+        assertTrue(other.id.isNotBlank())
+    }
+
+    @Test
+    fun localTransfersCreateLinkedLegsAndDeleteBoth() = runTest {
+        seedLedger()
+        store.putAccount(
+            AccountEntity(id = "acc-2", name = "Savings", type = "savings", currency = "EUR"),
+        )
+        val transfer = api.createTransfer(
+            TransferCreateRequest(
+                fromAccountId = "acc-1",
+                toAccountId = "acc-2",
+                date = "2026-12-10",
+                amountMinor = 25_000,
+                description = "Move to savings",
+            ),
+        )
+        assertEquals("EUR", transfer.fromCurrency)
+        assertEquals("EUR", transfer.toCurrency)
+        assertEquals(25_000L, transfer.toAmountMinor)
+        assertEquals(1_000_000L, transfer.rateMicros)
+        val legs = store.allTransactions().filter { it.transferId == transfer.id }
+        assertEquals(2, legs.size)
+        assertEquals(-25_000L, legs.single { it.amountMinor < 0 }.amountMinor)
+        assertEquals(25_000L, legs.single { it.amountMinor > 0 }.amountMinor)
+        assertTrue(legs.all { it.source == "transfer" && it.categoryId == null })
+        assertTrue(store.outboxForEntity(legs.first().id).isEmpty())
+
+        api.deleteTransfer(transfer.id)
+        assertTrue(store.allTransactions().none { it.transferId == transfer.id })
     }
 
     @Test

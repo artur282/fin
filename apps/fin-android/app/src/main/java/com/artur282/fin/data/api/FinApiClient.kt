@@ -265,6 +265,19 @@ class FinApiClient(
         authorizedJson(HttpMethod.Delete, "/v1/goals/$id")
     }
 
+    override suspend fun goalMilestones(goalId: String): List<GoalMilestoneDto> =
+        authorizedJson(HttpMethod.Get, "/v1/goals/$goalId/milestones").body()
+
+    override suspend fun createGoalMilestone(
+        goalId: String,
+        request: GoalMilestoneCreateRequest,
+    ): GoalMilestoneDto =
+        authorizedJson(HttpMethod.Post, "/v1/goals/$goalId/milestones", encode(request)).body()
+
+    override suspend fun deleteGoalMilestone(goalId: String, milestoneId: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/goals/$goalId/milestones/$milestoneId")
+    }
+
     override suspend fun subscriptions(): List<SubscriptionDto> =
         authorizedGet("/v1/subscriptions").body()
 
@@ -331,17 +344,93 @@ class FinApiClient(
     override suspend fun aiOcr(request: AIOCRRequest): AIOCRDto =
         authorizedJson(HttpMethod.Post, "/v1/ai/ocr", encode(request)).body()
 
+    override suspend fun categorizationRules(): List<AICategorizationRuleDto> =
+        authorizedJson(HttpMethod.Get, "/v1/ai/categorization-rules").body()
+
+    override suspend fun deleteCategorizationRule(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/ai/categorization-rules/$id")
+    }
+
+    override suspend fun categorizeTransaction(transactionId: String, apply: Boolean): AICategorizeDto =
+        authorizedJson(
+            HttpMethod.Post,
+            "/v1/ai/categorize",
+            encode(AICategorizeRequest(transactionId, apply)),
+        ).body()
+
+    override suspend fun categorizeBulk(apply: Boolean, limit: Int): AICategorizeBulkDto =
+        authorizedJson(
+            HttpMethod.Post,
+            "/v1/ai/categorize/bulk",
+            encode(AICategorizeBulkRequest(apply, limit)),
+        ).body()
+
+    override suspend fun bulkCategorize(
+        transactionIds: List<String>,
+        categoryId: String?,
+    ): BulkCategorizeDto =
+        authorizedJson(
+            HttpMethod.Post,
+            "/v1/transactions/bulk-categorize",
+            encode(BulkCategorizeRequest(transactionIds, categoryId)),
+        ).body()
+
     override suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto =
         authorizedJson(HttpMethod.Post, "/v1/imports/infer-mapping", encode(request)).body()
 
     override suspend fun previewImport(request: ImportPreviewRequest): ImportPreviewDto =
         authorizedJson(HttpMethod.Post, "/v1/imports/preview", encode(request)).body()
 
+    override suspend fun previewImportPdf(request: ImportPreviewPdfRequest): ImportPreviewDto =
+        authorizedJson(HttpMethod.Post, "/v1/imports/preview-pdf", encode(request)).body()
+
     override suspend fun commitImport(importId: String): ImportCommitDto =
         authorizedJson(HttpMethod.Post, "/v1/imports/$importId/commit").body()
 
     override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto =
         authorizedJson(HttpMethod.Post, "/v1/transactions", encode(request)).body()
+
+    override suspend fun createTransfer(request: TransferCreateRequest): TransferDto =
+        authorizedJson(HttpMethod.Post, "/v1/transfers", encode(request)).body()
+
+    override suspend fun deleteTransfer(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/transfers/$id")
+    }
+
+    /** Full server account export (GET /v1/export) as the raw JSON document. */
+    suspend fun exportData(): String = authorizedGet("/v1/export").bodyAsText()
+
+    suspend fun devices(): List<DeviceDto> = authorizedGet("/v1/devices").body()
+
+    suspend fun revokeDevice(id: String) {
+        authorizedJson(HttpMethod.Delete, "/v1/devices/$id")
+    }
+
+    suspend fun forgotPassword(baseUrl: String, email: String): MessageDto {
+        val body = buildJsonObject { put("email", email) }.toString()
+        val response = postWithoutAuth {
+            client.post("${baseUrl.trimEnd('/')}/v1/auth/password/forgot") {
+                contentType(ContentType.Application.Json)
+                setBody(TextContent(body, ContentType.Application.Json))
+            }
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+        return response.body()
+    }
+
+    suspend fun resetPassword(baseUrl: String, token: String, newPassword: String) {
+        val body = buildJsonObject {
+            put("token", token)
+            put("new_password", newPassword)
+        }.toString()
+        val response = postWithoutAuth {
+            client.post("${baseUrl.trimEnd('/')}/v1/auth/password/reset") {
+                contentType(ContentType.Application.Json)
+                setBody(TextContent(body, ContentType.Application.Json))
+            }
+        }
+        if (!response.status.isSuccess()) throw response.toApiException()
+    }
 
     override suspend fun allocation(month: String?, currency: String?): AllocationDto {
         val params = buildList {

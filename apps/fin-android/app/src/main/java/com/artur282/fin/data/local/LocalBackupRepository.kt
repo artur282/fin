@@ -212,7 +212,10 @@ class LocalBackupRepository(
         return buildList {
             accounts.forEach { add(create(ENTITY_ACCOUNT, it.id, it.toCreatePayload())) }
             categories.forEach { add(create(ENTITY_CATEGORY, it.id, it.toCreatePayload())) }
-            transactions.forEach { add(create(ENTITY_TRANSACTION, it.id, it.toCreatePayload())) }
+            // Linked transfer legs are uploaded by POST /v1/transfers during connect,
+            // never as unlinked transaction creates in the outbox.
+            transactions.filter { it.transferId == null }
+                .forEach { add(create(ENTITY_TRANSACTION, it.id, it.toCreatePayload())) }
             subscriptions.forEach { add(create(ENTITY_SUBSCRIPTION, it.id, it.toCreatePayload())) }
             budgets.forEach { add(create(ENTITY_BUDGET, it.id, it.toCreatePayload())) }
             goals.forEach { add(create(ENTITY_GOAL, it.id, it.toCreatePayload())) }

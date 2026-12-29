@@ -11,6 +11,7 @@ import com.artur282.fin.data.api.FinApiClient
 import com.artur282.fin.data.auth.TokenStore
 import com.artur282.fin.data.db.FinDatabase
 import com.artur282.fin.data.db.LocalStore
+import com.artur282.fin.data.local.AndroidPdfPageRenderer
 import com.artur282.fin.data.local.ApiConnectGateway
 import com.artur282.fin.data.local.ConnectRepository
 import com.artur282.fin.data.local.EncryptedLocalAiKeyStore
@@ -80,14 +81,16 @@ class AppContainer(context: Context) {
             requestTimeoutMillis = 60_000
         }
     }
+    private val localAiKeys = EncryptedLocalAiKeyStore(appContext)
     private val localAi: LocalAiRepository = LocalAiRepository(
         store = localStore,
-        keys = EncryptedLocalAiKeyStore(appContext),
+        keys = localAiKeys,
         http = localAiHttp,
         baseCurrency = { tokenStore.localProfile()?.baseCurrency ?: tokenStore.baseCurrency() },
     )
     val localFeatureApi: LocalFeatureApi = LocalFeatureApi(
         store = localStore,
+        gate = syncGate,
         writer = localEntityWriter,
         moves = movesRepository,
         accountsRepository = accountsRepository,
@@ -97,6 +100,7 @@ class AppContainer(context: Context) {
         localProfiles = localProfiles,
         profiles = tokenStore,
         baseCurrency = { tokenStore.localProfile()?.baseCurrency ?: tokenStore.baseCurrency() },
+        pdfRenderer = AndroidPdfPageRenderer(appContext),
     )
 
     val session: SessionRepository = SessionRepository(
@@ -116,6 +120,7 @@ class AppContainer(context: Context) {
         store = localStore,
         gate = syncGate,
         profiles = tokenStore,
+        aiKeys = localAiKeys,
         onConnected = {
             session.onSignedIn()
             syncScheduler.onSignedIn()

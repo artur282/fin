@@ -35,8 +35,10 @@ import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
         FrameworkDocumentEntity::class,
         LocalAiProviderEntity::class,
         LocalImportEntity::class,
+        CategoryRuleEntity::class,
+        LocalUploadMarkerEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = true,
 )
 abstract class FinDatabase : RoomDatabase() {
@@ -57,6 +59,8 @@ abstract class FinDatabase : RoomDatabase() {
     abstract fun frameworkDocumentDao(): FrameworkDocumentDao
     abstract fun localAiProviderDao(): LocalAiProviderDao
     abstract fun localImportDao(): LocalImportDao
+    abstract fun categoryRuleDao(): CategoryRuleDao
+    abstract fun localUploadMarkerDao(): LocalUploadMarkerDao
 
     companion object {
         const val NAME = "fin.db"
@@ -183,6 +187,32 @@ abstract class FinDatabase : RoomDatabase() {
             }
         }
 
+        /** v4 -> v5: device-local learned categorization rules. */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `category_rules` (" +
+                        "`id` TEXT NOT NULL, `matchPattern` TEXT NOT NULL, " +
+                        "`categoryId` TEXT NOT NULL, `version` INTEGER NOT NULL, " +
+                        "`createdAt` TEXT, `updatedAt` TEXT, `deletedAt` TEXT, " +
+                        "PRIMARY KEY(`id`))",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_category_rules_categoryId` " +
+                        "ON `category_rules` (`categoryId`)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_category_rules_matchPattern` " +
+                        "ON `category_rules` (`matchPattern`)",
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `local_upload_markers` (" +
+                        "`markerKey` TEXT NOT NULL, `uploadedAt` TEXT NOT NULL, " +
+                        "PRIMARY KEY(`markerKey`))",
+                )
+            }
+        }
+
         fun build(context: Context): FinDatabase =
             build(context, DatabaseKeyStore(context))
 
@@ -195,7 +225,7 @@ abstract class FinDatabase : RoomDatabase() {
             val passphraseBytes = DatabaseEncryption.prepare(appContext, keyStore)
             return Room.databaseBuilder(appContext, FinDatabase::class.java, NAME)
                 .openHelperFactory(SupportOpenHelperFactory(passphraseBytes))
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                 .build()
         }
     }

@@ -40,6 +40,9 @@ interface FeatureApi {
         priority: Int? = null,
     ): GoalDto
     suspend fun deleteGoal(id: String)
+    suspend fun goalMilestones(goalId: String): List<GoalMilestoneDto>
+    suspend fun createGoalMilestone(goalId: String, request: GoalMilestoneCreateRequest): GoalMilestoneDto
+    suspend fun deleteGoalMilestone(goalId: String, milestoneId: String)
 
     // --- subscriptions ---
     suspend fun subscriptions(): List<SubscriptionDto>
@@ -62,13 +65,21 @@ interface FeatureApi {
     suspend fun aiSummary(request: AISummaryRequest): AISummaryDto
     suspend fun anomalies(explain: Boolean): AnomalyListDto
     suspend fun aiOcr(request: AIOCRRequest): AIOCRDto
+    suspend fun categorizationRules(): List<AICategorizationRuleDto>
+    suspend fun deleteCategorizationRule(id: String)
+    suspend fun categorizeTransaction(transactionId: String, apply: Boolean = false): AICategorizeDto
+    suspend fun categorizeBulk(apply: Boolean = false, limit: Int = 20): AICategorizeBulkDto
+    suspend fun bulkCategorize(transactionIds: List<String>, categoryId: String?): BulkCategorizeDto
 
     // --- imports ---
     suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto
     suspend fun previewImport(request: ImportPreviewRequest): ImportPreviewDto
+    suspend fun previewImportPdf(request: ImportPreviewPdfRequest): ImportPreviewDto
     suspend fun commitImport(importId: String): ImportCommitDto
 
     // --- transactions (receipts) ---
     suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto
+    suspend fun createTransfer(request: TransferCreateRequest): TransferDto
+    suspend fun deleteTransfer(id: String)
     suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto): PlannedEventDto? = null
 }

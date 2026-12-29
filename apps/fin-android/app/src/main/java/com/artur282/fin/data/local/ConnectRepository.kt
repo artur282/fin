@@ -1,10 +1,17 @@
 package com.artur282.fin.data.local
 
+import com.artur282.fin.data.api.AIProviderCreateRequest
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.AuthResponseDto
 import com.artur282.fin.data.api.BootstrapDto
 import com.artur282.fin.data.api.ConflictDto
 import com.artur282.fin.data.api.FinApiClient
+import com.artur282.fin.data.api.GoalMilestoneCreateRequest
+import com.artur282.fin.data.api.InvestmentCreateRequestDto
+import com.artur282.fin.data.api.PlannedEventCreateRequestDto
+import com.artur282.fin.data.api.PlanningSettingsUpdateDto
+import com.artur282.fin.data.api.ReminderCreateRequestDto
+import com.artur282.fin.data.api.TransferCreateRequest
 import com.artur282.fin.data.auth.ProfileStore
 import com.artur282.fin.data.auth.TokenSource
 import com.artur282.fin.data.db.LocalStore
@@ -15,6 +22,17 @@ import com.artur282.fin.data.sync.SyncResult
 import com.artur282.fin.data.sync.toDto
 import kotlinx.coroutines.CancellationException
 import java.time.Instant
+
+/** Device-only data uploaded to an empty server before the profile switches. */
+interface DeviceLocalUploader {
+    suspend fun createTransfer(request: TransferCreateRequest)
+    suspend fun updatePlanningSettings(request: PlanningSettingsUpdateDto)
+    suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto)
+    suspend fun createReminder(request: ReminderCreateRequestDto)
+    suspend fun createInvestment(request: InvestmentCreateRequestDto)
+    suspend fun createGoalMilestone(goalId: String, request: GoalMilestoneCreateRequest)
+    suspend fun createAiProvider(request: AIProviderCreateRequest)
+}
 
 /** What the connect flow needs from the server; a fake stands in for it in JVM tests. */
 interface ConnectGateway {
@@ -28,6 +46,9 @@ interface ConnectGateway {
 
     /** A sync client bound to [auth] for the emptiness check, the push and the pull. */
     fun authorized(baseUrl: String, auth: AuthResponseDto): SyncApi
+
+    /** Client for the device-local upload; production supplies one, tests may omit it. */
+    fun authorizedUploader(baseUrl: String, auth: AuthResponseDto): DeviceLocalUploader? = null
 }
 
 sealed interface ConnectOutcome {
@@ -65,6 +86,7 @@ class ConnectRepository(
     private val store: LocalStore,
     private val gate: SyncGate,
     private val profiles: ProfileStore,
+    private val aiKeys: LocalAiKeyStore? = null,
     private val onConnected: () -> Unit = {},
     private val now: () -> String = { Instant.now().toString() },
 ) {
@@ -88,11 +110,15 @@ class ConnectRepository(
     ): ConnectOutcome = try {
         val auth = authenticate(baseUrl, email, password)
         val client = gateway.authorized(baseUrl, auth)
-        if (!client.bootstrap().isEmpty()) {
+        val resumeKey = resumeKey(baseUrl, auth.user.id)
+        val serverEmpty = client.bootstrap().isEmpty()
+        if (!serverEmpty && store.uploadMarker(resumeKey) == null) {
             pending = Pending(baseUrl, auth)
             ConnectOutcome.ServerHasData
         } else {
+            if (serverEmpty) store.putUploadMarker(resumeKey, now())
             upload(client)
+            uploadDeviceLocalData(baseUrl, auth)
             // The server now holds every local row: the next run pulls instead
             // of replacing the mirror with a bootstrap snapshot.
             gate.run { store.markBootstrapComplete(store.lastSeq()) }
@@ -135,6 +161,7 @@ class ConnectRepository(
             val client = gateway.authorized(current.baseUrl, current.auth)
             val snapshot = client.bootstrap()
             gate.run { store.replaceFromBootstrap(snapshot) }
+            cleanupDeviceLocalData()
             persist(current.baseUrl, current.auth)
             ConnectOutcome.Connected
         } catch (e: CancellationException) {
@@ -195,7 +222,171 @@ class ConnectRepository(
             "Nothing was replaced on this device."
     }
 
-    private fun persist(baseUrl: String, auth: AuthResponseDto) {
+    private suspend fun uploadDeviceLocalData(baseUrl: String, auth: AuthResponseDto) {
+        if (!hasDeviceLocalData()) return
+        val uploader = gateway.authorizedUploader(baseUrl, auth)
+            ?: throw IllegalStateException("The server client cannot upload device-only data")
+        val marked = store.uploadMarkerKeys().toMutableSet()
+
+        suspend fun mark(key: String) {
+            store.putUploadMarker(key, now())
+            marked.add(key)
+        }
+
+        for ((transferId, request) in LocalTransfers.pendingUploadEntries(store)) {
+            val key = "transfer:$transferId"
+            if (key in marked) continue
+            uploader.createTransfer(request)
+            mark(key)
+        }
+
+        val settings = store.planningSettings()
+        val movedFromDefaults = !(
+            settings.needsPct == 50 && settings.wantsPct == 30 && settings.savingsPct == 20 &&
+                settings.expectedMonthlyIncomeMinor == null
+            )
+        if (movedFromDefaults && "planning_settings" !in marked) {
+            uploader.updatePlanningSettings(
+                PlanningSettingsUpdateDto(
+                    needsPct = settings.needsPct,
+                    wantsPct = settings.wantsPct,
+                    savingsPct = settings.savingsPct,
+                    expectedMonthlyIncomeMinor = settings.expectedMonthlyIncomeMinor,
+                ),
+            )
+            mark("planning_settings")
+        }
+
+        for (event in store.allPlannedEvents().sortedWith(compareBy({ it.createdAt ?: "" }, { it.id }))) {
+            val key = "planned_event:${event.id}"
+            if (key in marked) continue
+            uploader.createPlannedEvent(
+                PlannedEventCreateRequestDto(
+                    name = event.name,
+                    date = event.date,
+                    direction = event.direction,
+                    amountMinor = event.amountMinor,
+                    currency = event.currency,
+                    scenario = event.scenario,
+                    status = event.status,
+                    includeInProjection = event.includeInProjection,
+                    recurrence = event.recurrence,
+                    accountId = event.accountId,
+                    categoryId = event.categoryId,
+                    counterparty = event.counterparty,
+                    notes = event.notes,
+                ),
+            )
+            mark(key)
+        }
+
+        for (reminder in store.allReminders().sortedWith(compareBy({ it.createdAt ?: "" }, { it.id }))) {
+            val key = "reminder:${reminder.id}"
+            if (key in marked) continue
+            uploader.createReminder(
+                ReminderCreateRequestDto(
+                    title = reminder.title,
+                    dueDate = reminder.dueDate,
+                    cadence = reminder.cadence,
+                    notes = reminder.notes,
+                ),
+            )
+            mark(key)
+        }
+
+        for (investment in store.allInvestments().sortedWith(compareBy({ it.createdAt ?: "" }, { it.id }))) {
+            val key = "investment:${investment.id}"
+            if (key in marked) continue
+            uploader.createInvestment(
+                InvestmentCreateRequestDto(
+                    name = investment.name,
+                    symbol = investment.symbol,
+                    assetClass = investment.assetClass,
+                    investedMinor = investment.investedMinor,
+                    currentValueMinor = investment.currentValueMinor,
+                    currency = investment.currency,
+                    notes = investment.notes,
+                ),
+            )
+            mark(key)
+        }
+
+        for (goal in store.allGoals().sortedWith(compareBy({ it.createdAt ?: "" }, { it.id }))) {
+            val milestones = store.milestonesForGoal(goal.id)
+                .sortedWith(compareBy({ it.targetMinor }, { it.createdAt ?: "" }, { it.id }))
+            for (milestone in milestones) {
+                val key = "milestone:${goal.id}:${milestone.id}"
+                if (key in marked) continue
+                uploader.createGoalMilestone(
+                    goal.id,
+                    GoalMilestoneCreateRequest(
+                        name = milestone.name,
+                        targetMinor = milestone.targetMinor,
+                        targetDate = milestone.targetDate,
+                    ),
+                )
+                mark(key)
+            }
+        }
+
+        val providers = store.allLocalAiProviders()
+            .sortedWith(compareBy({ it.createdAt ?: "" }, { it.id }))
+        for (provider in providers) {
+            val key = "ai_provider:${provider.id}"
+            if (key in marked) continue
+            val apiKey = aiKeys?.get(provider.id)?.takeIf { it.isNotBlank() }
+            if (provider.provider != "mock" && apiKey == null) {
+                throw IllegalStateException(
+                    "The local AI provider ${provider.provider} has no saved API key.",
+                )
+            }
+            uploader.createAiProvider(
+                AIProviderCreateRequest(
+                    provider = provider.provider,
+                    model = provider.model,
+                    apiKey = apiKey,
+                    baseUrl = provider.baseUrl,
+                    enabled = provider.enabled,
+                ),
+            )
+            mark(key)
+        }
+    }
+
+    private suspend fun hasDeviceLocalData(): Boolean {
+        val marked = store.uploadMarkerKeys()
+        val settings = store.planningSettings()
+        val settingsMoved = !(
+            settings.needsPct == 50 && settings.wantsPct == 30 && settings.savingsPct == 20 &&
+                settings.expectedMonthlyIncomeMinor == null
+            )
+        if (settingsMoved && "planning_settings" !in marked) return true
+        if (LocalTransfers.pendingUploadEntries(store).any { "transfer:${it.first}" !in marked }) return true
+        if (store.allPlannedEvents().any { "planned_event:${it.id}" !in marked }) return true
+        if (store.allReminders().any { "reminder:${it.id}" !in marked }) return true
+        if (store.allInvestments().any { "investment:${it.id}" !in marked }) return true
+        for (goal in store.allGoals()) {
+            if (store.milestonesForGoal(goal.id).any { "milestone:${goal.id}:${it.id}" !in marked }) {
+                return true
+            }
+        }
+        if (store.allLocalAiProviders().any { "ai_provider:${it.id}" !in marked }) return true
+        return false
+    }
+
+    private fun resumeKey(baseUrl: String, userId: String): String =
+        "resume:${baseUrl.trim().trimEnd('/')}:$userId"
+
+    /** Best effort after the server holds everything: device-local rows and keys are gone. */
+    private suspend fun cleanupDeviceLocalData() {
+        val providers = runCatching { store.allLocalAiProviders() }.getOrDefault(emptyList())
+        for (provider in providers) {
+            runCatching { aiKeys?.delete(provider.id) }
+        }
+        runCatching { gate.run { store.clearDeviceLocalData() } }
+    }
+
+    private suspend fun persist(baseUrl: String, auth: AuthResponseDto) {
         profiles.clearLocalProfile()
         profiles.saveLogin(
             baseUrl = baseUrl,
@@ -204,6 +395,7 @@ class ConnectRepository(
             refreshToken = auth.tokens.refreshToken,
             baseCurrency = auth.user.baseCurrency,
         )
+        cleanupDeviceLocalData()
         profiles.savePreferences(
             preferredLanguage = auth.user.preferredLanguage,
             onboardingCompleted = auth.user.onboardingCompleted,
@@ -236,6 +428,21 @@ class ApiConnectGateway(
     private val api: FinApiClient = FinApiClient(tokens),
 ) : ConnectGateway {
 
+    private var connectedAuth: AuthResponseDto? = null
+    private var connectedClient: FinApiClient? = null
+
+    private fun connectedClient(baseUrl: String, auth: AuthResponseDto): FinApiClient {
+        connectedClient?.let { client ->
+            if (connectedAuth === auth) return client
+        }
+        val client = FinApiClient(
+            ConnectedTokens(baseUrl, auth.tokens.accessToken, auth.tokens.refreshToken),
+        )
+        connectedAuth = auth
+        connectedClient = client
+        return client
+    }
+
     override suspend fun login(baseUrl: String, email: String, password: String): AuthResponseDto =
         api.login(baseUrl, email, password)
 
@@ -247,7 +454,46 @@ class ApiConnectGateway(
     ): AuthResponseDto = api.register(baseUrl, email, password, baseCurrency)
 
     override fun authorized(baseUrl: String, auth: AuthResponseDto): SyncApi =
-        FinApiClient(ConnectedTokens(baseUrl, auth.tokens.accessToken, auth.tokens.refreshToken))
+        connectedClient(baseUrl, auth)
+
+    override fun authorizedUploader(
+        baseUrl: String,
+        auth: AuthResponseDto,
+    ): DeviceLocalUploader {
+        val client = connectedClient(baseUrl, auth)
+        return object : DeviceLocalUploader {
+            override suspend fun createTransfer(request: TransferCreateRequest) {
+                client.createTransfer(request)
+            }
+
+            override suspend fun updatePlanningSettings(request: PlanningSettingsUpdateDto) {
+                client.updatePlanningSettings(request)
+            }
+
+            override suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto) {
+                client.createPlannedEvent(request)
+            }
+
+            override suspend fun createReminder(request: ReminderCreateRequestDto) {
+                client.createReminder(request)
+            }
+
+            override suspend fun createInvestment(request: InvestmentCreateRequestDto) {
+                client.createInvestment(request)
+            }
+
+            override suspend fun createGoalMilestone(
+                goalId: String,
+                request: GoalMilestoneCreateRequest,
+            ) {
+                client.createGoalMilestone(goalId, request)
+            }
+
+            override suspend fun createAiProvider(request: AIProviderCreateRequest) {
+                client.createAiProvider(request)
+            }
+        }
+    }
 }
 
 /** The tokens of the connection being attempted; never written to the real store here. */

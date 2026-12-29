@@ -110,6 +110,99 @@ fun CategoriesScreen(
                 }
             }
         }
+        Spacer(Modifier.height(12.dp))
+        SenalCard {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                SenalSectionTitle("Categorization rules")
+                SenalMicroButton(text = "Refresh", onClick = viewModel::load, enabled = !state.loading)
+            }
+            Spacer(Modifier.height(4.dp))
+            SenalDivider()
+            if (state.rules.isEmpty()) {
+                SenalEmptyState(if (state.loading) "Loading rules" else "No learned rules yet")
+            } else {
+                state.rules.forEachIndexed { index, rule ->
+                    if (index > 0) SenalDivider()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = rule.matchPattern,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Ink,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            SenalLabel(
+                                rule.categoryName.ifBlank { "Unknown category" },
+                                color = Muted,
+                            )
+                        }
+                        SenalMicroButton(
+                            text = "Delete",
+                            onClick = { viewModel.requestDeleteRule(rule) },
+                            enabled = !state.busy,
+                        )
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        SenalCard {
+            SenalSectionTitle("Categorize uncategorized")
+            Spacer(Modifier.height(4.dp))
+            SenalDivider()
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SenalButton(
+                    text = "Preview suggestions",
+                    onClick = viewModel::previewCategorization,
+                    enabled = !state.busy,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+                SenalButton(
+                    text = "Apply suggestions",
+                    onClick = viewModel::applyCategorization,
+                    enabled = !state.busy,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            val preview = state.categorizationPreview
+            if (preview != null) {
+                Spacer(Modifier.height(8.dp))
+                if (preview.items.isEmpty()) {
+                    SenalEmptyState("No uncategorized transactions")
+                } else {
+                    preview.items.forEachIndexed { index, item ->
+                        if (index > 0) SenalDivider()
+                        Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                            Text(
+                                text = item.transactionId,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Ink,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            val detail = buildString {
+                                append(item.categoryName ?: "No suggestion")
+                                if (item.source != "none") {
+                                    append(" · ${item.source} ${item.confidence}%")
+                                }
+                                if (item.applied) append(" · applied")
+                            }
+                            SenalLabel(detail, color = Muted)
+                        }
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(32.dp))
     }
 
@@ -167,6 +260,33 @@ fun CategoriesScreen(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
+        }
+    }
+
+    state.ruleDeleteCandidate?.let { rule ->
+        SenalDialog(title = "Delete categorization rule?", onDismiss = viewModel::dismissDeleteRule) {
+            Text(
+                text = "Delete the learned rule \"" + rule.matchPattern + "\" → \"" +
+                    rule.categoryName.ifBlank { "Unknown category" } +
+                    "\"? Future transactions will use history, name matches or AI again.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Ink,
+            )
+            Spacer(Modifier.height(16.dp))
+            SenalButton(
+                text = "Delete",
+                onClick = viewModel::confirmDeleteRule,
+                enabled = !state.busy,
+                variant = SenalButtonVariant.Danger,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(8.dp))
+            SenalButton(
+                text = "Cancel",
+                onClick = viewModel::dismissDeleteRule,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 

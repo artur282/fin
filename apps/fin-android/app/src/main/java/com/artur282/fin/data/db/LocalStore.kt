@@ -43,6 +43,8 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
     private val frameworkDocuments = db.frameworkDocumentDao()
     private val localAiProviders = db.localAiProviderDao()
     private val localImports = db.localImportDao()
+    private val categoryRules = db.categoryRuleDao()
+    private val uploadMarkers = db.localUploadMarkerDao()
 
     // --- SyncStore --------------------------------------------------------
 
@@ -222,7 +224,46 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
 
     suspend fun allMilestones(): List<GoalMilestoneEntity> = milestones.listAll()
 
+    suspend fun milestonesForGoal(goalId: String): List<GoalMilestoneEntity> =
+        milestones.listForGoal(goalId)
+
+    suspend fun milestone(id: String): GoalMilestoneEntity? = milestones.get(id)
+
+    suspend fun deleteMilestone(id: String) = milestones.delete(id)
+
     suspend fun putMilestones(rows: List<GoalMilestoneEntity>) = milestones.upsertAll(rows)
+
+    suspend fun allCategoryRules(): List<CategoryRuleEntity> = categoryRules.listActive()
+
+    suspend fun categoryRuleByPattern(pattern: String): CategoryRuleEntity? =
+        categoryRules.activeByPattern(pattern)
+
+    suspend fun categoryRule(id: String): CategoryRuleEntity? = categoryRules.get(id)
+
+    suspend fun putCategoryRule(row: CategoryRuleEntity) = categoryRules.upsert(row)
+
+    suspend fun uploadMarker(key: String): String? = uploadMarkers.get(key)
+
+    suspend fun uploadMarkerKeys(): Set<String> = uploadMarkers.keys().toSet()
+
+    suspend fun putUploadMarker(key: String, at: String) =
+        uploadMarkers.upsert(LocalUploadMarkerEntity(key, at))
+
+    /** Clears device-local feature tables after a successful upload on connect. */
+    suspend fun clearDeviceLocalData() {
+        db.withTransaction {
+            planningSettings.deleteAll()
+            plannedEvents.deleteAll()
+            reminders.deleteAll()
+            investments.deleteAll()
+            milestones.deleteAll()
+            frameworkDocuments.deleteAll()
+            localAiProviders.deleteAll()
+            localImports.deleteAll()
+            categoryRules.deleteAll()
+            uploadMarkers.deleteAll()
+        }
+    }
 
     suspend fun latestFrameworkDocument(): FrameworkDocumentEntity? = frameworkDocuments.latest()
 
@@ -435,6 +476,8 @@ class LocalStore(private val db: FinDatabase) : SyncStore {
             frameworkDocuments.deleteAll()
             localAiProviders.deleteAll()
             localImports.deleteAll()
+            categoryRules.deleteAll()
+            uploadMarkers.deleteAll()
             syncState.deleteAll()
         }
     }

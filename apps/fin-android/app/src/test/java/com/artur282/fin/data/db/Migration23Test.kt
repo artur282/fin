@@ -72,6 +72,7 @@ class Migration23Test {
                 FinDatabase.MIGRATION_1_2,
                 FinDatabase.MIGRATION_2_3,
                 FinDatabase.MIGRATION_3_4,
+                FinDatabase.MIGRATION_4_5,
             )
             .allowMainThreadQueries()
             .build()
@@ -101,6 +102,17 @@ class Migration23Test {
         assertEquals("USD", rate?.fromCurrency)
         assertEquals("EUR", rate?.toCurrency)
         assertEquals(800_000L, rate?.rateMicros)
+
+        opened.categoryRuleDao().upsert(
+            CategoryRuleEntity(
+                id = "rule-1",
+                matchPattern = "mercadona",
+                categoryId = "c1",
+                createdAt = "2026-12-29T00:00:00Z",
+                updatedAt = "2026-12-29T00:00:00Z",
+            ),
+        )
+        assertEquals("c1", opened.categoryRuleDao().activeByPattern("mercadona")?.categoryId)
 
         val indices = opened.openHelper.readableDatabase
             .query(

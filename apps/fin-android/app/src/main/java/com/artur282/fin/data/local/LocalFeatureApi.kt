@@ -7,11 +7,15 @@ import com.artur282.fin.data.FxRatesRepository
 import com.artur282.fin.data.MoveInput
 import com.artur282.fin.data.MovesRepository
 import com.artur282.fin.data.api.AIAnswerDto
+import com.artur282.fin.data.api.AICategorizeBulkDto
+import com.artur282.fin.data.api.AICategorizeDto
+import com.artur282.fin.data.api.AICategorizationRuleDto
 import com.artur282.fin.data.api.AIOCRDto
 import com.artur282.fin.data.api.AIOCRRequest
 import com.artur282.fin.data.api.AIProviderCreateRequest
 import com.artur282.fin.data.api.AIProviderDto
 import com.artur282.fin.data.api.AIProviderTestDto
+import com.artur282.fin.data.api.AIQuestionAttachment
 import com.artur282.fin.data.api.AIQuestionRequest
 import com.artur282.fin.data.api.AIStatusDto
 import com.artur282.fin.data.api.AISummaryDto
@@ -25,6 +29,7 @@ import com.artur282.fin.data.api.BudgetDto
 import com.artur282.fin.data.api.BudgetStatusDto
 import com.artur282.fin.data.api.BudgetSuggestionDto
 import com.artur282.fin.data.api.BudgetUpdateRequest
+import com.artur282.fin.data.api.BulkCategorizeDto
 import com.artur282.fin.data.api.CategoryCreateRequest
 import com.artur282.fin.data.api.CategoryDto
 import com.artur282.fin.data.api.FeatureApi
@@ -34,11 +39,14 @@ import com.artur282.fin.data.api.FrameworkApplyResultDto
 import com.artur282.fin.data.api.FrameworkDocumentDto
 import com.artur282.fin.data.api.GoalCreateRequest
 import com.artur282.fin.data.api.GoalDto
+import com.artur282.fin.data.api.GoalMilestoneCreateRequest
+import com.artur282.fin.data.api.GoalMilestoneDto
 import com.artur282.fin.data.api.ImportCommitDto
 import com.artur282.fin.data.api.ImportMappingDto
 import com.artur282.fin.data.api.ImportMappingInferDto
 import com.artur282.fin.data.api.ImportMappingInferRequest
 import com.artur282.fin.data.api.ImportPreviewDto
+import com.artur282.fin.data.api.ImportPreviewPdfRequest
 import com.artur282.fin.data.api.ImportPreviewRequest
 import com.artur282.fin.data.api.ImportRowDto
 import com.artur282.fin.data.api.InvestmentCreateRequestDto
@@ -61,11 +69,14 @@ import com.artur282.fin.data.api.SubscriptionDto
 import com.artur282.fin.data.api.SubscriptionUpdateRequest
 import com.artur282.fin.data.api.TransactionCreateRequest
 import com.artur282.fin.data.api.TransactionDto
+import com.artur282.fin.data.api.TransferCreateRequest
+import com.artur282.fin.data.api.TransferDto
 import com.artur282.fin.data.api.UserDto
 import com.artur282.fin.data.auth.ProfileStore
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.BudgetEntity
 import com.artur282.fin.data.db.CategoryEntity
+import com.artur282.fin.data.db.CategoryRuleEntity
 import com.artur282.fin.data.db.FrameworkDocumentEntity
 import com.artur282.fin.data.db.GoalEntity
 import com.artur282.fin.data.db.GoalMilestoneEntity
@@ -77,6 +88,7 @@ import com.artur282.fin.data.db.PlanningSettingsEntity
 import com.artur282.fin.data.db.ReminderEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
+import com.artur282.fin.data.sync.SyncGate
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -95,6 +107,7 @@ import kotlinx.serialization.json.Json
  */
 class LocalFeatureApi(
     private val store: LocalStore,
+    private val gate: SyncGate,
     private val writer: LocalEntityWriter,
     private val moves: MovesRepository,
     private val accountsRepository: AccountsRepository,
@@ -104,6 +117,7 @@ class LocalFeatureApi(
     private val localProfiles: LocalProfileRepository,
     private val profiles: ProfileStore,
     private val baseCurrency: () -> String,
+    private val pdfRenderer: PdfPageRenderer? = null,
     private val today: () -> LocalDate = { LocalDate.now() },
     private val now: () -> String = { Instant.now().toString() },
 ) : FeatureApi, PlanningApi {
@@ -261,6 +275,54 @@ class LocalFeatureApi(
 
     override suspend fun deleteGoal(id: String) {
         writer.deleteGoal(id)
+    }
+
+    override suspend fun goalMilestones(goalId: String): List<GoalMilestoneDto> {
+        val goal = store.goal(goalId)?.takeIf { it.deletedAt == null }
+            ?: throw IllegalArgumentException("goal not found")
+        val progress = goalProgress(goal)
+        return store.milestonesForGoal(goalId).map { it.toDto(progress) }
+    }
+
+    override suspend fun createGoalMilestone(
+        goalId: String,
+        request: GoalMilestoneCreateRequest,
+    ): GoalMilestoneDto {
+        val goal = store.goal(goalId)?.takeIf { it.deletedAt == null }
+            ?: throw IllegalArgumentException("goal not found")
+        val name = request.name.trim()
+        if (name.isEmpty() || name.length > 120) {
+            throw IllegalArgumentException("Name must be 1 to 120 characters")
+        }
+        if (request.targetMinor <= 0L) {
+            throw IllegalArgumentException("Target must be greater than zero")
+        }
+        request.targetDate?.let { validateDate(it, "Target date") }
+        val stamp = now()
+        val row = GoalMilestoneEntity(
+            id = UUID.randomUUID().toString(),
+            goalId = goalId,
+            name = name,
+            targetMinor = request.targetMinor,
+            targetDate = request.targetDate?.trim()?.takeIf { it.isNotEmpty() },
+            createdAt = stamp,
+        )
+        store.putMilestones(listOf(row))
+        return row.toDto(goalProgress(goal))
+    }
+
+    override suspend fun deleteGoalMilestone(goalId: String, milestoneId: String) {
+        val row = store.milestone(milestoneId)
+            ?: throw IllegalArgumentException("milestone not found")
+        if (row.goalId != goalId) throw IllegalArgumentException("milestone not found")
+        store.deleteMilestone(milestoneId)
+    }
+
+    private suspend fun goalProgress(row: GoalEntity): Long {
+        if (row.accountId == null) return 0L
+        val account = store.account(row.accountId)?.takeIf { it.deletedAt == null } ?: return 0L
+        return account.openingBalanceMinor +
+            store.allTransactions().filter { it.accountId == account.id }.sumOf { it.amountMinor }
     }
 
     private suspend fun goalDto(row: GoalEntity): GoalDto {
@@ -436,10 +498,77 @@ class LocalFeatureApi(
 
     override suspend fun aiOcr(request: AIOCRRequest): AIOCRDto = ai.ocr(request.imageBase64)
 
+    // Local categorization is filled by the learned-rules engine (issue #107).
+    override suspend fun categorizationRules(): List<AICategorizationRuleDto> =
+        store.allCategoryRules().map { rule ->
+            rule.toDto(store.category(rule.categoryId)?.name ?: "")
+        }
+
+    override suspend fun deleteCategorizationRule(id: String) {
+        val row = store.categoryRule(id)?.takeIf { it.deletedAt == null }
+            ?: throw IllegalArgumentException("categorization rule not found")
+        store.putCategoryRule(row.copy(deletedAt = now(), updatedAt = now()))
+    }
+
+    override suspend fun categorizeTransaction(transactionId: String, apply: Boolean): AICategorizeDto =
+        LocalCategorization.categorize(store, ai, transactionId, apply, now)
+
+    override suspend fun categorizeBulk(apply: Boolean, limit: Int): AICategorizeBulkDto =
+        LocalCategorization.categorizeBulk(store, ai, apply, limit, now)
+
+    override suspend fun bulkCategorize(
+        transactionIds: List<String>,
+        categoryId: String?,
+    ): BulkCategorizeDto = LocalCategorization.bulkCategorize(store, transactionIds, categoryId, now)
+
+    private fun CategoryRuleEntity.toDto(categoryName: String): AICategorizationRuleDto =
+        AICategorizationRuleDto(
+            id = id,
+            matchPattern = matchPattern,
+            categoryId = categoryId,
+            categoryName = categoryName,
+            version = version,
+            createdAt = createdAt,
+            updatedAt = updatedAt,
+        )
+
     // --- imports -----------------------------------------------------------
 
-    override suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto =
-        LocalImports.inferMapping(request.filename, request.content)
+    override suspend fun inferImportMapping(request: ImportMappingInferRequest): ImportMappingInferDto {
+        val content = request.content
+        val contentBase64 = request.contentBase64
+        if (content != null && contentBase64 != null) {
+            throw IllegalArgumentException("request validation failed")
+        }
+        if (contentBase64 != null) {
+            if (!LocalPdfImports.isPdf(request.filename)) {
+                throw IllegalArgumentException("content_base64 is only supported for PDF files")
+            }
+            val bytes = LocalPdfImports.decodeBase64(contentBase64)
+            return LocalPdfImports.inferMapping(bytes)
+        }
+        if (content == null) {
+            throw IllegalArgumentException("request validation failed")
+        }
+        return LocalImports.inferMapping(request.filename, content)
+    }
+
+    override suspend fun previewImportPdf(request: ImportPreviewPdfRequest): ImportPreviewDto {
+        val account = store.account(request.accountId)?.takeIf { it.deletedAt == null && it.archivedAt == null }
+            ?: throw IllegalArgumentException("account not found")
+        val bytes = LocalPdfImports.decodeBase64(request.contentBase64)
+        val preview = LocalPdfImports.preview(
+            accountId = request.accountId,
+            filename = request.filename,
+            bytes = bytes,
+            mapping = request.mapping,
+            accountCurrency = account.currency,
+            existing = store.allTransactions(),
+            renderer = pdfRenderer,
+            visionComplete = visionCompletion(),
+        )
+        return storePreview(account.id, request.filename, request.mapping, preview)
+    }
 
     override suspend fun previewImport(request: ImportPreviewRequest): ImportPreviewDto {
         val account = store.account(request.accountId)?.takeIf { it.deletedAt == null && it.archivedAt == null }
@@ -452,13 +581,22 @@ class LocalFeatureApi(
             accountCurrency = account.currency,
             existing = store.allTransactions(),
         )
+        return storePreview(account.id, request.filename, request.mapping, preview)
+    }
+
+    private suspend fun storePreview(
+        accountId: String,
+        filename: String,
+        mapping: ImportMappingDto,
+        preview: LocalImportPreview,
+    ): ImportPreviewDto {
         val importId = UUID.randomUUID().toString()
         store.putLocalImport(
             LocalImportEntity(
                 id = importId,
-                accountId = request.accountId,
-                filename = request.filename,
-                mappingJson = json.encodeToString(request.mapping),
+                accountId = accountId,
+                filename = filename,
+                mappingJson = json.encodeToString(mapping),
                 rowsJson = json.encodeToString(ListSerializer(ImportRowDto.serializer()), preview.rows),
                 rowsOk = preview.rowsOk,
                 rowsError = preview.rowsError,
@@ -474,6 +612,33 @@ class LocalFeatureApi(
             rowsError = preview.rowsError,
             duplicates = preview.duplicates,
         )
+    }
+
+    private suspend fun visionCompletion(): (suspend (String, String, String) -> String?)? {
+        val enabled = runCatching { store.allLocalAiProviders() }.getOrNull()
+        if (enabled == null) return null
+        val first = enabled.firstOrNull { it.enabled } ?: return null
+        if (!localAiSupportsVision(first.provider)) {
+            return { _, _, _ ->
+                throw LocalPdfImportException(
+                    "AI provider does not support vision",
+                    reason = "unsupported_provider",
+                )
+            }
+        }
+        return { systemPrompt, userPrompt, imageJpegBase64 ->
+            ai.complete(
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                attachments = listOf(
+                    AIQuestionAttachment(
+                        filename = "page.jpg",
+                        mediaType = "image/jpeg",
+                        dataBase64 = imageJpegBase64,
+                    ),
+                ),
+            )?.text
+        }
     }
 
     override suspend fun commitImport(importId: String): ImportCommitDto {
@@ -557,8 +722,7 @@ class LocalFeatureApi(
 
     // --- transactions ------------------------------------------------------
 
-    override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto {
-        val account = store.account(request.accountId)?.takeIf { it.deletedAt == null }
+    override suspend fun createTransaction(request: TransactionCreateRequest): TransactionDto {        val account = store.account(request.accountId)?.takeIf { it.deletedAt == null }
             ?: throw IllegalArgumentException("account not found")
         val currency = normalizeCurrency(request.currency)
             ?: throw IllegalArgumentException("currency must be a 3-10 character uppercase code")
@@ -598,6 +762,13 @@ class LocalFeatureApi(
     override suspend fun createPlannedEvent(request: PlannedEventCreateRequestDto): PlannedEventDto? {
         val row = savePlannedEvent(request)
         return row.toDto()
+    }
+
+    override suspend fun createTransfer(request: TransferCreateRequest): TransferDto =
+        LocalTransfers.create(store, gate, request, now)
+
+    override suspend fun deleteTransfer(id: String) {
+        LocalTransfers.delete(store, gate, id, now)
     }
 
     // --- planning ----------------------------------------------------------
@@ -1319,4 +1490,15 @@ private fun FrameworkDocumentEntity.toDto(
     createdAt = createdAt,
     updatedAt = updatedAt,
     appliedAt = appliedAt,
+)
+
+private fun GoalMilestoneEntity.toDto(progressMinor: Long) = GoalMilestoneDto(
+    id = id,
+    goalId = goalId,
+    name = name,
+    targetMinor = targetMinor,
+    targetDate = targetDate,
+    reached = progressMinor >= targetMinor,
+    createdAt = createdAt,
+    updatedAt = createdAt,
 )

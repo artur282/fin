@@ -388,6 +388,15 @@ interface GoalMilestoneDao {
     @Query("SELECT * FROM goal_milestones ORDER BY goalId ASC, targetDate ASC, createdAt ASC, id ASC")
     suspend fun listAll(): List<GoalMilestoneEntity>
 
+    @Query("SELECT * FROM goal_milestones WHERE goalId = :goalId ORDER BY targetMinor ASC, createdAt ASC, id ASC")
+    suspend fun listForGoal(goalId: String): List<GoalMilestoneEntity>
+
+    @Query("SELECT * FROM goal_milestones WHERE id = :id")
+    suspend fun get(id: String): GoalMilestoneEntity?
+
+    @Query("DELETE FROM goal_milestones WHERE id = :id")
+    suspend fun delete(id: String)
+
     @Query("DELETE FROM goal_milestones WHERE goalId = :goalId")
     suspend fun deleteForGoal(goalId: String)
 
@@ -398,6 +407,39 @@ interface GoalMilestoneDao {
     suspend fun upsertAll(rows: List<GoalMilestoneEntity>)
 
     @Query("DELETE FROM goal_milestones")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface CategoryRuleDao {
+    @Query("SELECT * FROM category_rules WHERE deletedAt IS NULL ORDER BY updatedAt DESC, id DESC")
+    suspend fun listActive(): List<CategoryRuleEntity>
+
+    @Query("SELECT * FROM category_rules WHERE matchPattern = :pattern AND deletedAt IS NULL LIMIT 1")
+    suspend fun activeByPattern(pattern: String): CategoryRuleEntity?
+
+    @Query("SELECT * FROM category_rules WHERE id = :id")
+    suspend fun get(id: String): CategoryRuleEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: CategoryRuleEntity)
+
+    @Query("DELETE FROM category_rules")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface LocalUploadMarkerDao {
+    @Query("SELECT uploadedAt FROM local_upload_markers WHERE markerKey = :key")
+    suspend fun get(key: String): String?
+
+    @Query("SELECT markerKey FROM local_upload_markers")
+    suspend fun keys(): List<String>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(row: LocalUploadMarkerEntity)
+
+    @Query("DELETE FROM local_upload_markers")
     suspend fun deleteAll()
 }
 

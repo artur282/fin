@@ -279,3 +279,22 @@ data class LocalImportEntity(
     val createdAt: String? = null,
     val committedAt: String? = null,
 )
+
+/** Learned counterparty -> category rule (local mirror of server categorization rules). */
+@Entity(tableName = "category_rules", indices = [Index("categoryId"), Index("matchPattern")])
+data class CategoryRuleEntity(
+    @PrimaryKey val id: String,
+    val matchPattern: String,
+    val categoryId: String,
+    val version: Int = 0,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
+    val deletedAt: String? = null,
+)
+
+/** Marker for device-local rows already uploaded to an empty server during connect. */
+@Entity(tableName = "local_upload_markers")
+data class LocalUploadMarkerEntity(
+    @PrimaryKey val markerKey: String,
+    val uploadedAt: String,
+)

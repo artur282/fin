@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AccountDto
 import com.artur282.fin.data.api.GoalDto
+import com.artur282.fin.data.api.GoalMilestoneDto
 import com.artur282.fin.domain.Money
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
@@ -83,6 +85,14 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
             FeatureMessage(message)
             Spacer(Modifier.height(8.dp))
         }
+        state.milestoneError?.let { message ->
+            SenalErrorCard(message = message)
+            Spacer(Modifier.height(8.dp))
+        }
+        state.milestoneNotice?.let { message ->
+            FeatureMessage(message)
+            Spacer(Modifier.height(8.dp))
+        }
         SenalButton(
             text = "New goal",
             onClick = {
@@ -106,7 +116,10 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
                     GoalRow(
                         goal = goal,
                         accountName = state.accounts.firstOrNull { it.id == goal.accountId }?.name,
+                        milestones = state.milestones[goal.id].orEmpty(),
                         busy = state.busy,
+                        onAddMilestone = { viewModel.openAddMilestone(goal) },
+                        onDeleteMilestone = { milestoneId -> viewModel.deleteMilestone(goal.id, milestoneId) },
                         onEdit = {
                             editing = goal
                             viewModel.clearValidationError()
@@ -136,6 +149,18 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
             onSave = { name, target, currency, date, accountId ->
                 viewModel.saveGoal(editing?.id, name, target, currency, date, accountId)
             },
+        )
+    }
+
+    state.milestoneForm?.let { form ->
+        MilestoneFormDialog(
+            form = form,
+            currency = state.goals.firstOrNull { it.id == form.goalId }?.currency ?: state.baseCurrency,
+            validationError = state.milestoneValidationError,
+            saving = state.busy,
+            onUpdate = viewModel::updateMilestoneForm,
+            onSave = viewModel::saveMilestone,
+            onDismiss = viewModel::dismissMilestoneForm,
         )
     }
 
@@ -171,7 +196,10 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
 private fun GoalRow(
     goal: GoalDto,
     accountName: String?,
+    milestones: List<GoalMilestoneDto>,
     busy: Boolean,
+    onAddMilestone: () -> Unit,
+    onDeleteMilestone: (String) -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -224,10 +252,110 @@ private fun GoalRow(
                 color = Muted,
             )
         }
+        if (milestones.isNotEmpty()) {
+            Spacer(Modifier.height(6.dp))
+            SenalLabel("Milestones", color = Muted)
+            milestones.forEach { milestone ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = milestone.name,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ink,
+                        )
+                        val datePart = milestone.targetDate?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""
+                        Text(
+                            text = Money.format(milestone.targetMinor, goal.currency) + datePart,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
+                    if (milestone.reached) {
+                        SenalLabel("Reached", color = Positive)
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    SenalMicroButton(
+                        text = "Delete",
+                        onClick = { onDeleteMilestone(milestone.id) },
+                        enabled = !busy,
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(6.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            SenalMicroButton(text = "Add milestone", onClick = onAddMilestone, enabled = !busy)
             SenalMicroButton(text = "Edit", onClick = onEdit, enabled = !busy)
             SenalMicroButton(text = "Delete", onClick = onDelete, enabled = !busy)
+        }
+    }
+}
+
+@Composable
+private fun MilestoneFormDialog(
+    form: MilestoneForm,
+    currency: String,
+    validationError: String?,
+    saving: Boolean,
+    onUpdate: ((MilestoneForm) -> MilestoneForm) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    SenalDialog(title = "Add milestone · " + form.goalName, onDismiss = onDismiss) {
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            SenalTextField(
+                value = form.name,
+                onValueChange = { value -> onUpdate { it.copy(name = value) } },
+                label = "Name",
+                placeholder = "Half way",
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(12.dp))
+            SenalTextField(
+                value = form.targetRaw,
+                onValueChange = { value -> onUpdate { it.copy(targetRaw = value) } },
+                label = "Target (minor units)",
+                placeholder = "300000",
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            minorUnitPreview(form.targetRaw, currency, signed = false)?.let { preview ->
+                Spacer(Modifier.height(4.dp))
+                SenalLabel(preview, color = Muted)
+            }
+            Spacer(Modifier.height(12.dp))
+            SenalTextField(
+                value = form.date,
+                onValueChange = { value -> onUpdate { it.copy(date = value) } },
+                label = "Target date (YYYY-MM-DD, optional)",
+                placeholder = "2027-06-30",
+                enabled = !saving,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            validationError?.let { message ->
+                Spacer(Modifier.height(8.dp))
+                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(Modifier.fillMaxWidth()) {
+                SenalButton(
+                    text = if (saving) "Saving" else "Save",
+                    onClick = onSave,
+                    enabled = !saving,
+                    modifier = Modifier.weight(1f),
+                )
+                SenalButton(
+                    text = "Cancel",
+                    onClick = onDismiss,
+                    enabled = !saving,
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
     }
 }

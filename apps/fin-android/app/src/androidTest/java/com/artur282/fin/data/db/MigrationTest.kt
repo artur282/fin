@@ -160,9 +160,31 @@ class MigrationTest {
         migrated.close()
     }
 
+    @Test
+    fun migrates4To5AddingCategoryRules() {
+        helper.createDatabase(DATABASE_NAME_45, 4).apply { close() }
+
+        val migrated = helper.runMigrationsAndValidate(
+            DATABASE_NAME_45,
+            5,
+            true,
+            FinDatabase.MIGRATION_4_5,
+        )
+        migrated.execSQL(
+            "INSERT INTO category_rules (id, matchPattern, categoryId, version) " +
+                "VALUES ('rule-1', 'mercadona', 'c1', 0)",
+        )
+        migrated.query("SELECT matchPattern FROM category_rules WHERE id = 'rule-1'").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("mercadona", cursor.getString(0))
+        }
+        migrated.close()
+    }
+
     private companion object {
         const val DATABASE_NAME = "migration-test.db"
         const val DATABASE_NAME_23 = "migration-2-3-test.db"
         const val DATABASE_NAME_34 = "migration-3-4-test.db"
+        const val DATABASE_NAME_45 = "migration-4-5-test.db"
     }
 }
