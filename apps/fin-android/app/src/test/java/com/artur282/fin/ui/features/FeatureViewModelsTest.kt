@@ -112,6 +112,7 @@ private class FakeFeatureApi : FeatureApi {
     var createdTransaction: TransactionCreateRequest? = null
     var createdPlannedEvent: PlannedEventCreateRequestDto? = null
     var createdAccount: AccountCreateRequest? = null
+    var createdCategory: CategoryCreateRequest? = null
     var updatedPreferredLanguage: String? = null
     var updatedBaseCurrency: String? = null
     var updatedOnboarding: Boolean? = null
@@ -136,6 +137,7 @@ private class FakeFeatureApi : FeatureApi {
 
     override suspend fun categories(): List<CategoryDto> = categoryList
     override suspend fun createCategory(request: CategoryCreateRequest): CategoryDto {
+        createdCategory = request
         return CategoryDto(id = "cat-new", name = request.name, kind = request.kind, bucket = request.bucket)
     }
     override suspend fun updateCategory(id: String, name: String, kind: String, bucket: String?): CategoryDto {
@@ -626,6 +628,59 @@ class FeatureViewModelsTest {
 
         vm.newChat()
         assertEquals(0, vm.state.value.turns.size)
+    }
+
+    @Test
+    fun askConfirmsAccountAndCategoryDraftsIncludingNewCurrencies() = runTest(dispatcher) {
+        val api = FakeFeatureApi()
+        api.askResult = AIAnswerDto(
+            answer = "Preparé la cuenta en USDC y la categoría.",
+            proposedActions = listOf(
+                AIProposedActionDto(
+                    kind = "create_account",
+                    direction = "income",
+                    amountMinor = 150000,
+                    amountFormatted = "1,500.00 USDC",
+                    currency = "usdc",
+                    accountType = "savings",
+                    name = "Ahorro USDC",
+                ),
+                AIProposedActionDto(
+                    kind = "create_category",
+                    direction = "expense",
+                    amountMinor = 0,
+                    amountFormatted = "0.00 USD",
+                    currency = "USD",
+                    name = "Cripto",
+                    bucket = "savings",
+                ),
+            ),
+        )
+        val vm = AskViewModel(api)
+        vm.onQuestionChange("Registrá mi ahorro en USDC")
+        vm.ask()
+        advanceUntilIdle()
+        val turn = vm.state.value.turns.single()
+        assertEquals(2, turn.drafts.size)
+
+        vm.confirmDraft(turn.id, 0)
+        advanceUntilIdle()
+        val account = api.createdAccount
+        assertNotNull(account)
+        assertEquals("Ahorro USDC", account?.name)
+        assertEquals("USDC", account?.currency)
+        assertEquals("savings", account?.type)
+        assertEquals(150000L, account?.openingBalanceMinor)
+        assertTrue(vm.state.value.turns.single().drafts[0].confirmed)
+
+        vm.confirmDraft(turn.id, 1)
+        advanceUntilIdle()
+        val category = api.createdCategory
+        assertNotNull(category)
+        assertEquals("Cripto", category?.name)
+        assertEquals("expense", category?.kind)
+        assertEquals("savings", category?.bucket)
+        assertTrue(vm.state.value.turns.single().drafts[1].confirmed)
     }
 
     @Test

@@ -18,6 +18,7 @@ import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.LocalAiProviderEntity
 import com.artur282.fin.data.db.LocalStore
+import com.artur282.fin.data.db.PlannedEventEntity
 import com.artur282.fin.data.db.SubscriptionEntity
 import com.artur282.fin.data.db.TransactionEntity
 import io.ktor.client.HttpClient
@@ -605,6 +606,13 @@ class LocalAiRepository(
         val fxRates = store.allFxRates()
         val balanceByAccount = balances.associate { it.accountId to it.balanceMinor }
         val aggregates = LinkedHashMap<String, AskAggregate>()
+        val plannedEvents = store.allPlannedEvents()
+            .filter { it.status == "planned" || it.status == "pending" }
+            .sortedWith(compareBy<PlannedEventEntity> { it.date }.thenBy { it.name })
+            .take(20)
+        val investments = store.allInvestments().take(20)
+        val reminders = store.allReminders().filter { it.completedAt == null }.take(20)
+        val planning = store.planningSettings()
 
         val accountRows = buildJsonArray {
             accounts.forEach { account ->
@@ -777,6 +785,70 @@ class LocalAiRepository(
             }
         }
 
+        val plannedEventRows = buildJsonArray {
+            plannedEvents.forEach { event ->
+                add(buildJsonObject {
+                    put("planned_event_id", event.id)
+                    put("name", event.name)
+                    put("date", event.date)
+                    put("direction", event.direction)
+                    put("amount_minor", event.amountMinor)
+                    put("amount_formatted", formatMinor(event.amountMinor, event.currency))
+                    put("currency", event.currency)
+                    put("recurrence", event.recurrence)
+                    put("scenario", event.scenario)
+                    put("status", event.status)
+                    putNullable("account_id", event.accountId)
+                    putNullable("category_id", event.categoryId)
+                    putNullable("counterparty", event.counterparty)
+                    putNullable("notes", event.notes)
+                })
+            }
+        }
+
+        val investmentRows = buildJsonArray {
+            investments.forEach { item ->
+                add(buildJsonObject {
+                    put("investment_id", item.id)
+                    put("name", item.name)
+                    putNullable("symbol", item.symbol)
+                    put("asset_class", item.assetClass)
+                    put("invested_minor", item.investedMinor)
+                    put("invested_formatted", formatMinor(item.investedMinor, item.currency))
+                    put("current_value_minor", item.currentValueMinor)
+                    put("current_value_formatted", formatMinor(item.currentValueMinor, item.currency))
+                    put("currency", item.currency)
+                    putNullable("notes", item.notes)
+                })
+            }
+        }
+
+        val reminderRows = buildJsonArray {
+            reminders.forEach { item ->
+                add(buildJsonObject {
+                    put("reminder_id", item.id)
+                    put("title", item.title)
+                    put("due_date", item.dueDate)
+                    put("cadence", item.cadence)
+                    putNullable("notes", item.notes)
+                })
+            }
+        }
+
+        val planningRow = buildJsonObject {
+            put("needs_pct", planning.needsPct)
+            put("wants_pct", planning.wantsPct)
+            put("savings_pct", planning.savingsPct)
+            val expected = planning.expectedMonthlyIncomeMinor
+            if (expected == null) {
+                put("expected_monthly_income_minor", JsonNull)
+                put("expected_monthly_income_formatted", JsonNull)
+            } else {
+                put("expected_monthly_income_minor", expected)
+                put("expected_monthly_income_formatted", formatMinor(expected, currency))
+            }
+        }
+
         val context = buildJsonObject {
             put("as_of", todayDate.toString())
             put("currency", currency)
@@ -786,6 +858,10 @@ class LocalAiRepository(
             put("budgets", budgetRows)
             put("subscriptions", subscriptionRows)
             put("goals", goalRows)
+            put("planned_events", plannedEventRows)
+            put("investments", investmentRows)
+            put("reminders", reminderRows)
+            put("planning", planningRow)
             put("fx_rates", fxRows)
             put("transactions", transactionRows)
             put("aggregates", aggregateRows)

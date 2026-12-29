@@ -182,10 +182,14 @@ private val PROPOSED_ACTION_KINDS = setOf(
     "create_subscription",
     "create_goal",
     "create_budget",
+    "create_account",
+    "create_category",
 )
 private val SUBSCRIPTION_CADENCES = setOf("weekly", "monthly", "quarterly", "yearly")
 private val PLANNED_EVENT_RECURRENCES = setOf("none", "weekly", "monthly", "quarterly", "yearly")
 private val BUDGET_PERIODS = setOf("week", "month", "quarter", "year")
+private val ACCOUNT_TYPES = setOf("checking", "savings", "cash", "credit_card", "loan", "other")
+private val CATEGORY_BUCKETS = setOf("needs", "wants", "savings")
 
 private fun positiveAmount(element: JsonElement?): Long? {
     val primitive = element as? JsonPrimitive ?: return null
@@ -196,6 +200,16 @@ private fun positiveAmount(element: JsonElement?): Long? {
     if (number > Long.MAX_VALUE.toDouble()) return null
     val value = number.toLong()
     return if (value > 0L) value else null
+}
+
+private fun nonNegativeAmount(element: JsonElement?): Long? {
+    val primitive = element as? JsonPrimitive ?: return null
+    if (primitive.isString) return null
+    primitive.longOrNull?.let { return if (it >= 0L) it else null }
+    val number = primitive.content.toDoubleOrNull() ?: return null
+    if (!number.isFinite() || number < 0.0 || number != Math.rint(number)) return null
+    if (number > Long.MAX_VALUE.toDouble()) return null
+    return number.toLong().takeIf { it >= 0L }
 }
 
 internal fun finalizeProposedActions(
@@ -213,12 +227,57 @@ internal fun finalizeProposedActions(
         if (kind !in PROPOSED_ACTION_KINDS) continue
         val direction = raw.string("direction") ?: continue
         if (direction != "income" && direction != "expense") continue
-        val amount = positiveAmount(raw["amount_minor"]) ?: continue
+        val amount = if (kind == "create_account" || kind == "create_category") {
+            nonNegativeAmount(raw["amount_minor"]) ?: continue
+        } else {
+            positiveAmount(raw["amount_minor"]) ?: continue
+        }
         val currencyRaw = raw.string("currency") ?: continue
         val currency = normalizeAiCurrency(currencyRaw)
         if (!isValidAiCurrency(currency)) continue
         val signedMinor = if (direction == "income") amount else -amount
         when (kind) {
+            "create_account" -> {
+                val name = (
+                    optionalText(raw["name"], 120)
+                        ?: optionalText(raw["counterparty"], 160)
+                        ?: ""
+                    ).trim()
+                if (name.isEmpty()) continue
+                val accountType = optionalText(raw["account_type"], 20)
+                    ?.lowercase(Locale.ROOT)
+                    ?.takeIf { it in ACCOUNT_TYPES }
+                    ?: "other"
+                finalized += AIProposedActionDto(
+                    kind = kind,
+                    direction = direction,
+                    amountMinor = signedMinor,
+                    amountFormatted = formatMinor(signedMinor, currency),
+                    currency = currency,
+                    accountType = accountType,
+                    name = name,
+                    description = optionalText(raw["description"], 2000),
+                    notes = optionalText(raw["notes"], 2000),
+                )
+            }
+            "create_category" -> {
+                val name = (optionalText(raw["name"], 120) ?: "").trim().take(80).trim()
+                if (name.isEmpty()) continue
+                val bucket = optionalText(raw["bucket"], 20)
+                    ?.lowercase(Locale.ROOT)
+                    ?.takeIf { it in CATEGORY_BUCKETS }
+                finalized += AIProposedActionDto(
+                    kind = kind,
+                    direction = if (direction == "income") "income" else "expense",
+                    amountMinor = 0L,
+                    amountFormatted = formatMinor(0L, currency),
+                    currency = currency,
+                    bucket = bucket,
+                    name = name,
+                    description = optionalText(raw["description"], 2000),
+                    notes = optionalText(raw["notes"], 2000),
+                )
+            }
             "create_subscription" -> {
                 val name = (
                     optionalText(raw["name"], 120)

@@ -66,5 +66,25 @@ class AskUiTest {
             "Adjuntá una imagen (PNG, JPEG, WebP), un PDF, texto o Markdown.",
             translateUiText("Attach an image (PNG, JPEG, WebP), a PDF, text or Markdown file.", "es"),
         )
+        assertEquals("Tomar foto", translateUiText("Take photo", "es"))
+        assertEquals("Borrador de cuenta", translateUiText("Account draft", "es"))
+        assertEquals("Borrador de categoría", translateUiText("Category draft", "es"))
+        assertEquals("Categoría creada.", translateUiText("Category created.", "es"))
+        assertEquals(
+            "No hay cámara disponible en este dispositivo",
+            translateUiText("No camera available on this device", "es"),
+        )
+    }
+
+    @Test
+    fun cameraPhotoFilenameUsesTimestampAndJpegBytesPassThroughWhenSmall() {
+        val filename = cameraPhotoFilename(1_798_000_000_000L)
+        assertTrue(filename.startsWith("photo-"))
+        assertTrue(filename.endsWith(".jpg"))
+        assertTrue(Regex("photo-\\d{8}-\\d{6}\\.jpg").matches(filename))
+
+        val small = ByteArray(4) { 1 }
+        assertEquals(small, cameraJpegBytes(small))
+        assertTrue(MAX_ASK_ATTACHMENT_BYTES == 5 * 1024 * 1024)
     }
 }

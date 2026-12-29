@@ -1497,4 +1497,12 @@ internal val ES_DICTIONARY: Map<String, String> = mapOf(
     "thinking" to "Pensando",
     "fin ai can make mistakes. check important info before confirming drafts." to "Fin IA puede equivocarse. Revisá la información importante antes de confirmar borradores.",
     "planning, ai, data and app" to "Planificación, IA, datos y app",
+    "take photo" to "Tomar foto",
+    "account draft" to "Borrador de cuenta",
+    "category draft" to "Borrador de categoría",
+    "account created." to "Cuenta creada.",
+    "category created." to "Categoría creada.",
+    "opening balance" to "Saldo inicial",
+    "no camera available on this device" to "No hay cámara disponible en este dispositivo",
+    "could not read the photo" to "No se pudo leer la foto",
 )

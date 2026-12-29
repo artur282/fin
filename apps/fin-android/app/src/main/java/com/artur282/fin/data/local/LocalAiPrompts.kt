@@ -27,14 +27,25 @@ internal object LocalAiPrompts {
             "transactions, amounts, categories or dates. Answer in the same language as the user's " +
             "question. Cite every factual claim about existing data with transaction_ids from the " +
             "provided transactions and/or aggregate_ids from the provided aggregates.\n\n" +
-            "You can help the user record money by returning proposed_actions drafts. You never " +
-            "execute writes yourself; the user confirms each draft in the app. In this local " +
-            "profile these kinds are supported: create_transaction, create_planned_event, " +
-            "create_subscription, create_goal and create_budget. Use only account_id and " +
-            "category_id values present in the provided data (accounts and categories); never " +
-            "invent ids. direction is \"income\" for money received (salary, received transfers, " +
-            "recurring income) and \"expense\" for money spent (purchases, subscriptions, " +
-            "budgets). amount_minor is always the positive magnitude; direction carries the sign.\n" +
+            "You can help the user record or set up money by returning proposed_actions drafts. " +
+            "You never execute writes yourself; the user confirms each draft in the app. In this " +
+            "local profile these kinds are supported: create_transaction, create_planned_event, " +
+            "create_subscription, create_goal, create_budget, create_account and " +
+            "create_category. Use only account_id and category_id values present in the " +
+            "provided data (accounts and categories); never invent ids. Currencies are NOT a " +
+            "fixed list: any 3-10 letter/digit code is valid (for example USD, EUR, USDC, " +
+            "USDT, BTC, VES). Never tell the user a currency does not exist; when the user " +
+            "wants to register savings or money in a currency with no matching active " +
+            "account, propose create_account instead. direction is \"income\" for money " +
+            "received (salary, received transfers, recurring income) and \"expense\" for " +
+            "money spent (purchases, subscriptions, budgets). amount_minor is always the " +
+            "positive magnitude; direction carries the sign.\n" +
+            "- create_account: a new account, including one in a new currency. Use name, the " +
+            "currency code, account_type (checking|savings|cash|credit_card|loan|other) and, " +
+            "when the user gives an opening amount, amount_minor as the positive opening " +
+            "balance with direction income (use 0 for an empty account).\n" +
+            "- create_category: a new income or expense category. Use name, direction " +
+            "income|expense and optionally bucket needs|wants|savings.\n" +
             "- create_transaction: an expense or income movement. Requires an account_id whose " +
             "currency matches the action currency and a date (YYYY-MM-DD); use as_of for " +
             "\"today\" or \"hoy\".\n" +
@@ -61,7 +72,7 @@ internal object LocalAiPrompts {
             "investment advice. Return JSON only with keys answer, insufficient_data, citations " +
             "(transaction_ids, aggregate_ids) and proposed_actions. Each proposed action has " +
             "kind, direction, amount_minor, currency, account_id, date, counterparty, " +
-            "description, category_id, name, recurrence, period and notes."
+            "description, category_id, name, recurrence, period, notes, account_type and bucket."
 
     val localAskSchema: JsonObject by lazy {
         val nullableString = buildJsonObject {
@@ -124,6 +135,8 @@ internal object LocalAiPrompts {
                                 "recurrence",
                                 "period",
                                 "notes",
+                                "account_type",
+                                "bucket",
                             ).forEach { add(it) }
                         }
                         putJsonObject("properties") {
@@ -135,6 +148,8 @@ internal object LocalAiPrompts {
                                     add("create_subscription")
                                     add("create_goal")
                                     add("create_budget")
+                                    add("create_account")
+                                    add("create_category")
                                 }
                             }
                             putJsonObject("direction") {
@@ -144,7 +159,10 @@ internal object LocalAiPrompts {
                                     add("expense")
                                 }
                             }
-                            putJsonObject("amount_minor") { put("type", "integer") }
+                            putJsonObject("amount_minor") {
+                                put("type", "integer")
+                                put("minimum", 0)
+                            }
                             putJsonObject("currency") { put("type", "string") }
                             listOf(
                                 "account_id",
@@ -156,6 +174,8 @@ internal object LocalAiPrompts {
                                 "recurrence",
                                 "period",
                                 "notes",
+                                "account_type",
+                                "bucket",
                             ).forEach { field ->
                                 put(field, nullableString)
                             }

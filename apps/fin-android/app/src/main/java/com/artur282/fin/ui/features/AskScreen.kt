@@ -5,6 +5,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,7 +42,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -54,8 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AIProposedActionDto
+import java.io.File
 import com.artur282.fin.domain.Money
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
@@ -82,8 +89,6 @@ import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
-private const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
-
 @Composable
 fun AskScreen(
     viewModel: AskViewModel,
@@ -96,13 +101,44 @@ fun AskScreen(
     var localError by remember { mutableStateOf<String?>(null) }
     var pickerTypes by remember { mutableStateOf<List<String>?>(null) }
     var showAttachDialog by remember { mutableStateOf(false) }
+    var pendingCameraFile by remember { mutableStateOf<File?>(null) }
+    val cameraLauncher = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = pendingCameraFile
+        pendingCameraFile = null
+        if (success && file != null) {
+            try {
+                val raw = file.readBytes()
+                if (raw.isEmpty()) {
+                    localError = "Could not read the photo"
+                } else {
+                    val bytes = cameraJpegBytes(raw)
+                    if (bytes.size > MAX_ASK_ATTACHMENT_BYTES) {
+                        localError = "Attachment is larger than 5 MiB"
+                    } else {
+                        localError = null
+                        viewModel.addAttachment(
+                            filename = file.name,
+                            mediaType = "image/jpeg",
+                            dataBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                localError = e.message ?: "Could not read the photo"
+            } finally {
+                file.delete()
+            }
+        } else {
+            file?.delete()
+        }
+    }
     val pickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             try {
                 val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
                 if (bytes == null || bytes.isEmpty()) {
                     localError = "Could not read the selected file"
-                } else if (bytes.size > MAX_ATTACHMENT_BYTES) {
+                } else if (bytes.size > MAX_ASK_ATTACHMENT_BYTES) {
                     localError = "Attachment is larger than 5 MiB"
                 } else {
                     val name = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
@@ -191,6 +227,26 @@ fun AskScreen(
             onAttachClick = {
                 localError = null
                 showAttachDialog = true
+            },
+            onCameraClick = {
+                if (!state.asking && state.attachments.size < 4) {
+                    localError = null
+                    try {
+                        val dir = File(context.cacheDir, "camera").apply { mkdirs() }
+                        val file = File(dir, cameraPhotoFilename(System.currentTimeMillis()))
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            file,
+                        )
+                        pendingCameraFile = file
+                        cameraLauncher.launch(uri)
+                    } catch (e: Exception) {
+                        pendingCameraFile?.delete()
+                        pendingCameraFile = null
+                        localError = "No camera available on this device"
+                    }
+                }
             },
             onSend = viewModel::ask,
         )
@@ -512,6 +568,7 @@ private fun AskComposer(
     onQuestionChange: (String) -> Unit,
     onRemoveAttachment: (Int) -> Unit,
     onAttachClick: () -> Unit,
+    onCameraClick: () -> Unit,
     onSend: () -> Unit,
 ) {
     val sendEnabled = canSubmit(question, asking, attachments.isNotEmpty())
@@ -538,6 +595,7 @@ private fun AskComposer(
     )
     val sendLabel = translateUiText("Send")
     val attachLabel = translateUiText("Attach file")
+    val cameraLabel = translateUiText("Take photo")
     val messageLabel = translateUiText("Message")
     Column(Modifier.fillMaxWidth().background(Paper)) {
         Box(Modifier.fillMaxWidth().height(2.dp).background(Ink))
@@ -568,6 +626,22 @@ private fun AskComposer(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.Bottom,
                 ) {
+                    Box(
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(attachBackground)
+                            .border(2.dp, Ink)
+                            .clickable(
+                                enabled = attachEnabled,
+                                role = Role.Button,
+                                onClick = onCameraClick,
+                            )
+                            .semantics { contentDescription = cameraLabel },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CameraGlyph(color = attachContent)
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .size(48.dp)
@@ -664,6 +738,32 @@ private fun AskComposer(
 }
 
 @Composable
+private fun CameraGlyph(color: Color) {
+    Canvas(modifier = Modifier.size(22.dp)) {
+        val stroke = Stroke(width = 2.dp.toPx())
+        val bodyTop = size.height * 0.24f
+        drawRect(
+            color = color,
+            topLeft = Offset(size.width * 0.06f, bodyTop),
+            size = Size(size.width * 0.88f, size.height * 0.66f),
+            style = stroke,
+        )
+        drawRect(
+            color = color,
+            topLeft = Offset(size.width * 0.34f, 0f),
+            size = Size(size.width * 0.32f, bodyTop),
+            style = stroke,
+        )
+        drawCircle(
+            color = color,
+            radius = size.minDimension * 0.15f,
+            center = Offset(size.width * 0.5f, bodyTop + size.height * 0.33f),
+            style = stroke,
+        )
+    }
+}
+
+@Composable
 private fun AttachmentRow(filename: String, enabled: Boolean, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
@@ -712,12 +812,37 @@ private fun DraftCard(
             )
         }
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = action.amountFormatted.ifBlank { Money.signed(action.amountMinor, action.currency) },
-            style = MaterialTheme.typography.titleLarge,
-            color = Ink,
-        )
+        if (action.kind != "create_category") {
+            Text(
+                text = action.amountFormatted.ifBlank { Money.signed(action.amountMinor, action.currency) },
+                style = MaterialTheme.typography.titleLarge,
+                color = Ink,
+            )
+        }
         Spacer(Modifier.height(8.dp))
+        if (action.kind == "create_account") {
+            SenalKeyValueRow(
+                label = "Type",
+                value = action.accountType?.takeIf { it.isNotBlank() } ?: "other",
+            )
+            SenalDivider()
+            SenalKeyValueRow(label = "Currency", value = action.currency)
+            SenalDivider()
+            SenalKeyValueRow(label = "Opening balance", value = action.amountFormatted)
+            SenalDivider()
+        }
+        if (action.kind == "create_category") {
+            SenalKeyValueRow(
+                label = "Kind",
+                value = if (action.direction == "income") "Income" else "Expense",
+            )
+            SenalDivider()
+            SenalKeyValueRow(
+                label = "Bucket",
+                value = action.bucket?.takeIf { it.isNotBlank() } ?: "None",
+            )
+            SenalDivider()
+        }
         action.accountName?.takeIf { it.isNotBlank() }?.let {
             SenalKeyValueRow(label = "Account", value = it)
             SenalDivider()
@@ -752,7 +877,8 @@ private fun DraftCard(
             SenalDivider()
         }
         val detail = when (action.kind) {
-            "create_planned_event", "create_subscription", "create_goal", "create_budget" ->
+            "create_planned_event", "create_subscription", "create_goal", "create_budget",
+            "create_account", "create_category" ->
                 action.name ?: action.counterparty ?: action.notes
             else -> action.counterparty ?: action.description ?: action.notes
         }
@@ -788,6 +914,8 @@ private fun DraftCard(
                     "create_subscription" -> "Recurring item saved."
                     "create_goal" -> "Goal created."
                     "create_budget" -> "Budget created."
+                    "create_account" -> "Account created."
+                    "create_category" -> "Category created."
                     else -> "Registered."
                 },
                 style = MaterialTheme.typography.bodyMedium,
@@ -820,6 +948,8 @@ private fun DraftCard(
 private fun draftTitle(action: AIProposedActionDto): String {
     val recurring = action.kind == "create_planned_event" && action.recurrence != "none"
     return when {
+        action.kind == "create_account" -> "Account draft"
+        action.kind == "create_category" -> "Category draft"
         recurring -> "Recurring " + action.direction + " draft"
         action.kind == "create_planned_event" -> "Planned " + action.direction + " draft"
         action.kind == "create_subscription" -> "Recurring " + action.direction + " draft"
@@ -853,6 +983,7 @@ private fun AskWelcomePreview() {
                     onQuestionChange = {},
                     onRemoveAttachment = {},
                     onAttachClick = {},
+                    onCameraClick = {},
                     onSend = {},
                 )
             }
@@ -874,6 +1005,7 @@ private fun AskComposerPreview() {
                 onQuestionChange = {},
                 onRemoveAttachment = {},
                 onAttachClick = {},
+                onCameraClick = {},
                 onSend = {},
             )
         }

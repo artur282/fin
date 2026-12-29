@@ -566,6 +566,8 @@ data class AIProposedActionDto(
     val recurrence: String = "none",
     val period: String? = null,
     val notes: String? = null,
+    @SerialName("account_type") val accountType: String? = null,
+    val bucket: String? = null,
     @SerialName("duplicate_transactions") val duplicateTransactions: List<TransactionDto> = emptyList(),
 )
 

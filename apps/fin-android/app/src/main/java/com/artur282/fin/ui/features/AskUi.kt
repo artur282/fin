@@ -1,6 +1,50 @@
 package com.artur282.fin.ui.features
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
+
+internal const val MAX_ASK_ATTACHMENT_BYTES = 5 * 1024 * 1024
+
+private val CAMERA_FILENAME_FORMAT: DateTimeFormatter =
+    DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneId.systemDefault())
+
+/** Timestamped JPEG filename for camera captures in the Ask chat. */
+internal fun cameraPhotoFilename(timestampMillis: Long): String =
+    "photo-${CAMERA_FILENAME_FORMAT.format(Instant.ofEpochMilli(timestampMillis))}.jpg"
+
+/**
+ * Downscales/recompresses a camera JPEG until it fits the upload limit.
+ * Returns the original bytes when it already fits; never grows the image.
+ */
+internal fun cameraJpegBytes(raw: ByteArray): ByteArray {
+    if (raw.isEmpty() || raw.size <= MAX_ASK_ATTACHMENT_BYTES) return raw
+    val bitmap = BitmapFactory.decodeByteArray(raw, 0, raw.size) ?: return raw
+    var scale = 1.0
+    var quality = 85
+    var output = raw
+    repeat(8) {
+        val width = maxOf(1, (bitmap.width * scale).toInt())
+        val height = maxOf(1, (bitmap.height * scale).toInt())
+        val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
+        val stream = ByteArrayOutputStream()
+        scaled.compress(Bitmap.CompressFormat.JPEG, quality, stream)
+        if (scaled !== bitmap) scaled.recycle()
+        output = stream.toByteArray()
+        if (output.size in 1..MAX_ASK_ATTACHMENT_BYTES) {
+            bitmap.recycle()
+            return output
+        }
+        scale *= 0.75
+        quality = maxOf(45, quality - 10)
+    }
+    bitmap.recycle()
+    return output
+}
 
 private val ALLOWED_ATTACHMENT_TYPES = setOf(
     "image/jpeg",

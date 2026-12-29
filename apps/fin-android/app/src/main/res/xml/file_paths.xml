@@ -2,4 +2,5 @@
 <!-- Only the verified update APK is shared, and only through a grant URI. -->
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="camera" path="camera/" />
 </paths>

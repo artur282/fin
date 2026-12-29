@@ -547,6 +547,8 @@ class LocalAiRepositoryTest {
                 "create_subscription",
                 "create_goal",
                 "create_budget",
+                "create_account",
+                "create_category",
             ),
             kinds,
         )
@@ -949,6 +951,96 @@ class LocalAiRepositoryTest {
         assertNull(draft.categoryName)
         assertEquals(-700L, draft.amountMinor)
         assertEquals("-7.00 EUR", draft.amountFormatted)
+    }
+
+    @Test
+    fun askProposesCreateAccountAndCategoryDraftsForNewCurrencies() = runTest {
+        seedAskLedger()
+        store.putPlannedEvent(
+            com.artur282.fin.data.db.PlannedEventEntity(
+                id = "pe-1",
+                name = "Rent",
+                date = "2027-01-01",
+                direction = "expense",
+                amountMinor = 90000L,
+                currency = "EUR",
+                recurrence = "monthly",
+            ),
+        )
+        val repo0 = repo(MockEngine { error("unused") })
+        repo0.createProvider(AIProviderCreateRequest("openai", "gpt-4.1-mini", apiKey = "sk-key"))
+        var capturedBody = JsonObject(emptyMap())
+        val engine = MockEngine { request ->
+            capturedBody = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            respondJson(
+                openAiResponse(
+                    content = askJson(
+                        answer = "Preparé la cuenta en USDC y la categoría.",
+                        actions = listOf(
+                            action(
+                                kind = "create_account",
+                                direction = "income",
+                                amountMinor = JsonPrimitive(150000L),
+                                currency = JsonPrimitive("usdc"),
+                                name = "Ahorro USDC",
+                                accountType = "savings",
+                            ),
+                            action(
+                                kind = "create_account",
+                                direction = "income",
+                                amountMinor = JsonPrimitive(0L),
+                                currency = JsonPrimitive("BTC"),
+                                name = "Cartera BTC",
+                            ),
+                            action(
+                                kind = "create_category",
+                                direction = "expense",
+                                amountMinor = JsonPrimitive(0L),
+                                currency = JsonPrimitive("USDC"),
+                                name = "Cripto",
+                                bucket = "savings",
+                            ),
+                        ),
+                    ),
+                ),
+            )
+        }
+        val repo = repo(engine)
+
+        val answer = repo.ask(AIQuestionRequest(question = "Registrá mi ahorro en USDC"))
+
+        val actions = answer.proposedActions
+        assertEquals(3, actions.size)
+        val usdc = actions[0]
+        assertEquals("create_account", usdc.kind)
+        assertEquals("income", usdc.direction)
+        assertEquals(150000L, usdc.amountMinor)
+        assertEquals("1,500.00 USDC", usdc.amountFormatted)
+        assertEquals("USDC", usdc.currency)
+        assertEquals("Ahorro USDC", usdc.name)
+        assertEquals("savings", usdc.accountType)
+
+        val btc = actions[1]
+        assertEquals("create_account", btc.kind)
+        assertEquals(0L, btc.amountMinor)
+        assertEquals("0.00 BTC", btc.amountFormatted)
+        assertEquals("other", btc.accountType)
+
+        val category = actions[2]
+        assertEquals("create_category", category.kind)
+        assertEquals("expense", category.direction)
+        assertEquals(0L, category.amountMinor)
+        assertEquals("Cripto", category.name)
+        assertEquals("savings", category.bucket)
+
+        val data = capturedBody.arr("messages").last().jsonObject.str("content")
+        val payload = Json.parseToJsonElement(data).jsonObject.obj("data")
+        val planned = payload.arr("planned_events").single().jsonObject
+        assertEquals("Rent", planned.str("name"))
+        assertEquals("900.00 EUR", planned.str("amount_formatted"))
+        assertTrue(payload.containsKey("investments"))
+        assertTrue(payload.containsKey("reminders"))
+        assertEquals(50, payload.obj("planning")["needs_pct"]!!.jsonPrimitive.int)
     }
 
     @Test
@@ -2102,6 +2194,8 @@ class LocalAiRepositoryTest {
         recurrence: String? = null,
         period: String? = null,
         notes: String? = null,
+        accountType: String? = null,
+        bucket: String? = null,
     ): JsonObject = buildJsonObject {
         put("kind", kind)
         put("direction", direction)
@@ -2116,6 +2210,8 @@ class LocalAiRepositoryTest {
         putNullable("recurrence", recurrence)
         putNullable("period", period)
         putNullable("notes", notes)
+        putNullable("account_type", accountType)
+        putNullable("bucket", bucket)
     }
 
     private fun JsonObjectBuilder.putNullable(key: String, value: String?) {

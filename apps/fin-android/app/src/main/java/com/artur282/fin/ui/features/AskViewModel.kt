@@ -10,8 +10,10 @@ import com.artur282.fin.data.api.AIProposedActionDto
 import com.artur282.fin.data.api.AIQuestionAttachment
 import com.artur282.fin.data.api.AIQuestionHistoryMessage
 import com.artur282.fin.data.api.AIQuestionRequest
+import com.artur282.fin.data.api.AccountCreateRequest
 import com.artur282.fin.data.api.ApiException
 import com.artur282.fin.data.api.BudgetCreateRequest
+import com.artur282.fin.data.api.CategoryCreateRequest
 import com.artur282.fin.data.api.FeatureApi
 import com.artur282.fin.data.api.GoalCreateRequest
 import com.artur282.fin.data.api.PlannedEventCreateRequestDto
@@ -202,11 +204,13 @@ class AskViewModel(
         val parsedDate = action.date?.takeIf { it.isNotBlank() }?.let {
             runCatching { LocalDate.parse(it) }.getOrNull()
         }
-        val needsDate = action.kind != "create_budget"
+        val needsDate = action.kind !in setOf("create_budget", "create_account", "create_category")
+        val amountOptional = action.kind in setOf("create_account", "create_category")
         val validation = when {
             action.kind !in DRAFT_KINDS -> "Unsupported draft action."
-            !FEATURE_CURRENCY.matches(currency) -> FEATURE_CURRENCY_ERROR
-            action.amountMinor == 0L -> "Draft amount must not be zero."
+            action.kind != "create_category" && !FEATURE_CURRENCY.matches(currency) ->
+                FEATURE_CURRENCY_ERROR
+            action.amountMinor == 0L && !amountOptional -> "Draft amount must not be zero."
             needsDate && parsedDate == null -> "Draft date must be YYYY-MM-DD"
             action.kind == "create_transaction" && action.accountId.isNullOrBlank() -> "Draft has no account."
             action.kind == "create_planned_event" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
@@ -214,6 +218,10 @@ class AskViewModel(
             action.kind == "create_subscription" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
                 "Draft has no name."
             action.kind == "create_goal" && action.name.isNullOrBlank() && action.counterparty.isNullOrBlank() ->
+                "Draft has no name."
+            action.kind == "create_account" && action.name.isNullOrBlank() ->
+                "Draft has no name."
+            action.kind == "create_category" && action.name.isNullOrBlank() ->
                 "Draft has no name."
             action.kind == "create_goal" && parsedDate!!.isBefore(LocalDate.now()) ->
                 "Target date must not be in the past"
@@ -292,6 +300,21 @@ class AskViewModel(
                             rollover = false,
                         ),
                     )
+                    "create_account" -> api.createAccount(
+                        AccountCreateRequest(
+                            name = action.name?.trim()?.takeIf { it.isNotBlank() } ?: "Account",
+                            type = action.accountType?.takeIf { it in ACCOUNT_TYPES } ?: "other",
+                            currency = currency,
+                            openingBalanceMinor = signedAmount(action),
+                        ),
+                    )
+                    "create_category" -> api.createCategory(
+                        CategoryCreateRequest(
+                            name = action.name?.trim()?.takeIf { it.isNotBlank() } ?: "Category",
+                            kind = if (action.direction == "income") "income" else "expense",
+                            bucket = action.bucket?.takeIf { it in CATEGORY_BUCKETS },
+                        ),
+                    )
                 }
                 updateDraft(turnId, draftIndex) { it.copy(confirming = false, confirmed = true) }
             } catch (e: CancellationException) {
@@ -347,9 +370,20 @@ class AskViewModel(
             "create_subscription",
             "create_goal",
             "create_budget",
+            "create_account",
+            "create_category",
         )
         private val RECURRENCES = setOf("none", "weekly", "monthly", "quarterly", "yearly")
         private val BUDGET_PERIODS = setOf("week", "month", "quarter", "year")
+        private val ACCOUNT_TYPES = setOf(
+            "checking",
+            "savings",
+            "cash",
+            "credit_card",
+            "loan",
+            "other",
+        )
+        private val CATEGORY_BUCKETS = setOf("needs", "wants", "savings")
 
         private fun signedAmount(action: AIProposedActionDto): Long {
             val magnitude = abs(action.amountMinor)

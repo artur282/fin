@@ -320,15 +320,20 @@ To add a destination:
   shortcut, `LazyColumn` thread with right-aligned ink user bubbles and
   left-aligned assistant answers, fixed composer above the tab bar and
   keyboard). A pending answer shows `SenalTypingIndicator`; turns animate with
-  `animateItem()`; composer attach and send buttons animate their enabled
-  colors. Composer offers Image, PDF and Text/Markdown attachments; local mode
-  injects bounded text facts and local transport retries transient
-  network/429/5xx failures with the HTTP timeout aligned to the 120 s chat
-  timeout. Attachment rows have 48 dp Remove buttons, errors use
-  `SenalInlineError`, and Draft cards keep Primary Confirm / Secondary Dismiss.
-  Pure helpers `canSend`, `canSubmit` and `attachmentMediaType` guard blank,
-  in-flight and MIME/extension resolution; auto-scroll follows the newest turn
-  and pending answer.
+  `animateItem()`; composer camera, attach and send buttons animate their
+  enabled colors. Composer offers a direct camera capture
+  (`ActivityResultContracts.TakePicture` to a cache file shared with the
+  system camera through `FileProvider`, downscaled to the 5 MiB limit) plus
+  Image, PDF and Text/Markdown attachments; local mode injects bounded text
+  facts and local transport retries transient network/429/5xx failures with
+  the HTTP timeout aligned to the 120 s chat timeout. Attachment rows have
+  48 dp Remove buttons, errors use `SenalInlineError`, and Draft cards keep
+  Primary Confirm / Secondary Dismiss and cover account/category drafts as well
+  as transactions, recurring items, goals and budgets. Pure helpers `canSend`,
+  `canSubmit`, `attachmentMediaType`, `cameraPhotoFilename` and
+  `cameraJpegBytes` guard blank, in-flight, MIME/extension and camera
+  filename/size handling; auto-scroll follows the newest turn and pending
+  answer.
 - **Feature screens and onboarding**: feature screens use `SenalPageHeader`,
   section cards, headings and consistent loading/empty/error feedback without
   business-behavior changes. `SubscriptionsPresentation.kt` orders
