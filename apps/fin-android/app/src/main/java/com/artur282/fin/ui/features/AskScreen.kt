@@ -3,25 +3,34 @@ package com.artur282.fin.ui.features
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AIProposedActionDto
@@ -33,13 +42,18 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Paper
+import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
 private const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
@@ -89,10 +103,23 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
         }
     }
 
+    val scrollState = rememberScrollState()
+    LaunchedEffect(state.turns.size) {
+        if (state.turns.isNotEmpty()) {
+            // Let the new turn lay out before reading the scroll range.
+            withFrameNanos { }
+            if (scrollState.maxValue > 0) {
+                scrollState.animateScrollTo(scrollState.maxValue)
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .senalContentWidth()
-            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .navigationBarsPadding()
+            .verticalScroll(scrollState)
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(16.dp))
@@ -112,6 +139,11 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
                 )
             }
             Spacer(Modifier.height(8.dp))
+        }
+
+        if (state.turns.isEmpty()) {
+            AskEmptyState(onSuggestion = viewModel::onQuestionChange)
+            Spacer(Modifier.height(12.dp))
         }
 
         state.turns.forEach { turn ->
@@ -139,33 +171,22 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
             )
             state.validationError?.let { message ->
                 Spacer(Modifier.height(6.dp))
-                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                InlineError(message)
             }
             localError?.let { message ->
                 Spacer(Modifier.height(6.dp))
-                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                InlineError(message)
             }
             if (state.attachments.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
                 SenalLabel("Attachments (" + state.attachments.size + "/4)", color = Muted)
                 state.attachments.forEachIndexed { index, attachment ->
                     Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = attachment.filename,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Ink,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SenalMicroButton(
-                            text = "Remove",
-                            onClick = { viewModel.removeAttachment(index) },
-                            enabled = !state.asking,
-                        )
-                    }
+                    AttachmentRow(
+                        filename = attachment.filename,
+                        enabled = !state.asking,
+                        onRemove = { viewModel.removeAttachment(index) },
+                    )
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -195,7 +216,7 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
             SenalButton(
                 text = if (state.asking) "Sending" else "Send",
                 onClick = viewModel::ask,
-                enabled = !state.asking,
+                enabled = canSubmit(state.question, state.asking, state.attachments.isNotEmpty()),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
@@ -204,8 +225,69 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
 }
 
 @Composable
+private fun AskEmptyState(onSuggestion: (String) -> Unit) {
+    SenalCard {
+        SenalSectionTitle("Try asking")
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Ask about your spending, budgets or upcoming bills.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            askSuggestions.forEach { suggestion ->
+                SenalButton(
+                    text = suggestion,
+                    onClick = { onSuggestion(suggestion) },
+                    variant = SenalButtonVariant.Secondary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun InlineError(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = Signal,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+    )
+}
+
+@Composable
+private fun AttachmentRow(filename: String, enabled: Boolean, onRemove: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Paper)
+            .border(2.dp, Ink)
+            .padding(start = 12.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = filename,
+            style = MaterialTheme.typography.bodySmall,
+            color = Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        SenalMicroButton(
+            text = "Remove",
+            onClick = onRemove,
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
 private fun AskTurnCard(turn: AskTurn, viewModel: AskViewModel) {
-    SenalCard(background = com.artur282.fin.ui.theme.LightGray) {
+    SenalCard(background = LightGray) {
         SenalLabel("You", color = Muted)
         if (turn.question.isNotBlank()) {
             Spacer(Modifier.height(4.dp))
@@ -216,8 +298,8 @@ private fun AskTurnCard(turn: AskTurn, viewModel: AskViewModel) {
             SenalLabel("Attachment: " + attachment.filename, color = Muted)
         }
         if (turn.pending) {
-            Spacer(Modifier.height(6.dp))
-            SenalLabel("Asking", color = Muted)
+            Spacer(Modifier.height(4.dp))
+            SenalLoading("Asking")
         }
     }
     turn.error?.let { message ->
@@ -237,6 +319,8 @@ private fun AskTurnCard(turn: AskTurn, viewModel: AskViewModel) {
                 SenalLabel("INSUFFICIENT DATA", color = Signal)
             }
             Spacer(Modifier.height(8.dp))
+            SenalDivider()
+            Spacer(Modifier.height(10.dp))
             Text(
                 text = result.answer,
                 style = MaterialTheme.typography.bodyMedium,
@@ -313,11 +397,17 @@ private fun DraftCard(
 ) {
     val action = draft.action
     SenalCard {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            SenalSectionTitle(draftTitle(action))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Column(Modifier.weight(1f)) {
+                SenalSectionTitle(draftTitle(action))
+            }
             SenalLabel(
                 if (draft.confirmed) "CONFIRMED" else if (draft.dismissed) "DISMISSED" else "DRAFT",
-                color = if (draft.confirmed) com.artur282.fin.ui.theme.Positive else Muted,
+                color = if (draft.confirmed) Positive else Muted,
             )
         }
         Spacer(Modifier.height(4.dp))
@@ -387,7 +477,7 @@ private fun DraftCard(
         }
         draft.error?.let { message ->
             Spacer(Modifier.height(6.dp))
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            InlineError(message)
         }
         if (draft.confirmed) {
             Spacer(Modifier.height(8.dp))
@@ -400,7 +490,7 @@ private fun DraftCard(
                     else -> "Registered."
                 },
                 style = MaterialTheme.typography.bodyMedium,
-                color = com.artur282.fin.ui.theme.Positive,
+                color = Positive,
             )
         } else if (draft.dismissed) {
             Spacer(Modifier.height(8.dp))
