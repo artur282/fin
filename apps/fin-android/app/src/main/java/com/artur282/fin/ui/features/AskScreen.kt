@@ -3,6 +3,8 @@ package com.artur282.fin.ui.features
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -64,13 +66,15 @@ import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
-import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
+import com.artur282.fin.ui.components.SenalSectionHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalTypingIndicator
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.i18n.translateUiText
 import com.artur282.fin.ui.theme.FinTheme
+import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
@@ -166,7 +170,11 @@ fun AskScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     items(state.turns, key = { it.id }) { turn ->
-                        AskTurnItem(turn = turn, viewModel = viewModel)
+                        AskTurnItem(
+                            turn = turn,
+                            viewModel = viewModel,
+                            modifier = Modifier.animateItem(),
+                        )
                     }
                     item { Spacer(Modifier.height(4.dp)) }
                 }
@@ -306,27 +314,31 @@ private fun AskWelcome(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
-        AskMark(56.dp)
-        Spacer(Modifier.height(16.dp))
-        Text(
-            text = "Where should we start?",
-            style = MaterialTheme.typography.displayLarge,
-            color = Ink,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.semantics { heading() },
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "Ask anything about your money. Drafts only change your ledger after you confirm them.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = Muted,
-            textAlign = TextAlign.Center,
-        )
-        Spacer(Modifier.height(24.dp))
+        SenalCard(background = Ink, contentColor = Paper) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(8.dp).background(Signal))
+                Spacer(Modifier.width(8.dp))
+                SenalLabel("Fin AI", color = Gray)
+            }
+            Spacer(Modifier.height(14.dp))
+            Text(
+                text = "Where should we start?",
+                style = MaterialTheme.typography.displayLarge,
+                color = Paper,
+                modifier = Modifier.semantics { heading() },
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Ask anything about your money. Drafts only change your ledger after you confirm them.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = LightGray,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
+        SenalSectionHeader(title = "Try asking")
+        Spacer(Modifier.height(10.dp))
         Column(
             modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -372,24 +384,27 @@ private fun AskSuggestionRow(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun AskTurnItem(turn: AskTurn, viewModel: AskViewModel) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun AskTurnItem(
+    turn: AskTurn,
+    viewModel: AskViewModel,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val hasUserContent = turn.question.isNotBlank() || turn.attachments.isNotEmpty()
         if (hasUserContent) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth(0.86f)
-                        .background(LightGray)
-                        .border(2.dp, Ink)
+                        .background(Ink)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                 ) {
                     if (turn.question.isNotBlank()) {
-                        Text(text = turn.question, style = MaterialTheme.typography.bodyMedium, color = Ink)
+                        Text(text = turn.question, style = MaterialTheme.typography.bodyMedium, color = Paper)
                     }
                     turn.attachments.forEach { attachment ->
                         if (turn.question.isNotBlank()) Spacer(Modifier.height(4.dp))
-                        SenalLabel("Attachment: " + attachment.filename, color = Muted)
+                        SenalLabel("Attachment: " + attachment.filename, color = Gray)
                     }
                 }
             }
@@ -399,7 +414,7 @@ private fun AskTurnItem(turn: AskTurn, viewModel: AskViewModel) {
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (turn.pending) {
-                    SenalLoading("Thinking")
+                    SenalTypingIndicator("Thinking")
                 }
                 turn.error?.let { message ->
                     SenalErrorCard(message = message, requestId = turn.requestId)
@@ -500,6 +515,27 @@ private fun AskComposer(
     onSend: () -> Unit,
 ) {
     val sendEnabled = canSubmit(question, asking, attachments.isNotEmpty())
+    val attachEnabled = !asking && attachments.size < 4
+    val sendBackground by animateColorAsState(
+        targetValue = if (sendEnabled) Signal else LightGray,
+        animationSpec = tween(140),
+        label = "sendBackground",
+    )
+    val sendContent by animateColorAsState(
+        targetValue = if (sendEnabled) Paper else Muted,
+        animationSpec = tween(140),
+        label = "sendContent",
+    )
+    val attachBackground by animateColorAsState(
+        targetValue = if (attachEnabled) Paper else LightGray,
+        animationSpec = tween(140),
+        label = "attachBackground",
+    )
+    val attachContent by animateColorAsState(
+        targetValue = if (attachEnabled) Ink else Muted,
+        animationSpec = tween(140),
+        label = "attachContent",
+    )
     val sendLabel = translateUiText("Send")
     val attachLabel = translateUiText("Attach file")
     val messageLabel = translateUiText("Message")
@@ -535,10 +571,10 @@ private fun AskComposer(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .background(if (asking || attachments.size >= 4) LightGray else Paper)
+                            .background(attachBackground)
                             .border(2.dp, Ink)
                             .clickable(
-                                enabled = !asking && attachments.size < 4,
+                                enabled = attachEnabled,
                                 role = Role.Button,
                                 onClick = onAttachClick,
                             )
@@ -548,7 +584,7 @@ private fun AskComposer(
                         Text(
                             text = "+",
                             style = MaterialTheme.typography.titleLarge,
-                            color = if (!asking && attachments.size < 4) Ink else Muted,
+                            color = attachContent,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
@@ -594,7 +630,7 @@ private fun AskComposer(
                     Box(
                         modifier = Modifier
                             .size(48.dp)
-                            .background(if (sendEnabled) Signal else LightGray)
+                            .background(sendBackground)
                             .border(2.dp, Ink)
                             .clickable(enabled = sendEnabled, role = Role.Button, onClick = onSend)
                             .semantics { contentDescription = sendLabel },
@@ -603,7 +639,7 @@ private fun AskComposer(
                         Text(
                             text = if (asking) "…" else "↑",
                             style = MaterialTheme.typography.titleLarge,
-                            color = if (sendEnabled) Paper else Muted,
+                            color = sendContent,
                             modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
