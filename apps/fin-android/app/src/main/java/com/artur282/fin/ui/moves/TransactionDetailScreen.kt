@@ -26,11 +26,15 @@ import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
+import com.artur282.fin.ui.components.SenalSectionHeader
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
+import com.artur282.fin.ui.theme.PositiveSoft
 import com.artur282.fin.ui.theme.SenalNumberLarge
 import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.SignalOnDark
 import com.artur282.fin.ui.theme.Warning
 
 /**
@@ -85,16 +89,21 @@ fun TransactionDetailScreen(
                 SenalEmptyState(if (state.loading) "Reading move" else "Move not available")
             }
         } else {
-            SenalCard {
-                SenalLabel("Signed amount")
-                Spacer(Modifier.height(8.dp))
+            SenalCard(background = Ink, contentColor = Paper) {
+                SenalSectionHeader(
+                    title = "Signed amount",
+                    color = Paper,
+                    ruleColor = Paper,
+                )
+                Spacer(Modifier.height(10.dp))
                 SenalMoney(
                     text = Money.signed(move.amountMinor, move.currency),
-                    color = if (move.amountMinor < 0) Signal else Positive,
+                    color = if (move.amountMinor < 0) SignalOnDark else PositiveSoft,
                     style = SenalNumberLarge,
                 )
-                Spacer(Modifier.height(12.dp))
-                SenalDivider()
+            }
+            Spacer(Modifier.height(16.dp))
+            SenalCard {
                 SenalKeyValueRow(label = "Date", value = move.date)
                 SenalDivider()
                 SenalKeyValueRow(label = "Account", value = move.accountName)
