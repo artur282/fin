@@ -226,20 +226,24 @@ rejects cleartext.
   (surfaces, buttons, inputs, feedback, overlays, navigation, money, charts and
   layout), with `FinTheme` previews in `SenalPreviews.kt`. See
   [docs/design-system.md](docs/design-system.md).
-- **Adaptive navigation** — Navigation Compose 2.10.1 type-safe `@Serializable`
-  routes in `ui/navigation/AppRoutes.kt` cover the 5 top-level tabs plus
-  account, move, feature and connect destinations. `FinRoot` hosts the
-  `NavHost`, hides the bottom bar on details, swaps it for
-  `SenalNavigationRail` at ≥600 dp, keeps the 720 dp readable column and shares
-  hoisted `MovesViewModel`/`AccountsViewModel` instances between lists and
-  details.
-- **Screen polish** — More is a searchable hub of 11 destinations in 3 sections
-  with monogram rows and an empty state; Home uses flat monthly stat tiles;
-  Moves groups entries by day with a pinned **New move** action; Reports and
-  Forecast render flat Canvas signed bar charts (plus category meters) with
-  accessible summaries; Ask adds suggestions, IME insets, attachment rows and
-  Confirm/Dismiss draft cards; Settings is split into section files under
-  `ui/settings/`.
+- **AI-first adaptive navigation** — Navigation Compose 2.10.1 type-safe
+  `@Serializable` routes in `ui/navigation/AppRoutes.kt` cover the 5 top-level
+  tabs (AI, Home, Moves, Reports, More) plus account, move, feature, Settings
+  and connect destinations. The AI chat is the start destination; Settings
+  lives in the More hub App section as a detail screen with Back. `FinRoot`
+  hosts the `NavHost`, hides the bottom bar on details (and while the IME is
+  visible), swaps it for `SenalNavigationRail` at ≥600 dp, keeps the 720 dp
+  readable column and shares hoisted `MovesViewModel`/`AccountsViewModel`/
+  `AskViewModel` instances across tabs and details.
+- **Screen polish** — More is a searchable hub of 11 destinations in 4 sections
+  (Planning 5, AI 2, Data 3, App 1) with monogram rows and an empty state;
+  Home uses flat monthly stat tiles; Moves groups entries by day with a pinned
+  **New move** action; Reports and Forecast render flat Canvas signed bar
+  charts (plus category meters) with accessible summaries; Ask is a
+  Gemini-style Señal chat (centered welcome, suggestions, LazyColumn thread,
+  fixed composer with Image/PDF/Text-Markdown attachments, local-provider
+  retries and Confirm/Dismiss draft cards); Settings is split into section
+  files under `ui/settings/`.
 - **Accessibility** — headings on page/section titles, button/tab/checkbox
   roles, ≥48 dp targets, merged clickable rows, live regions and state
   descriptions on loading/errors/validation, progress semantics where

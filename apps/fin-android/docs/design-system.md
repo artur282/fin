@@ -110,7 +110,8 @@ SenalCard {
 - Covered primitives: page header, card, label, section title, key-value row,
   field, primary/secondary/danger/micro buttons, text field, error card,
   dialog, loading, skeleton, inline error, empty state, money, bottom bar and
-  navigation rail.
+  navigation rail. `AskScreen` adds previews for the AI welcome state and the
+  chat composer.
 - Preview tooling dependencies are `compose-ui-tooling-preview` (implementation)
   and `compose-ui-tooling` (debug) from `gradle/libs.versions.toml`.
 - To add a preview: keep it private, wrap it in `FinTheme` on a `Paper`
@@ -126,7 +127,8 @@ in `ui/navigation/AppRoutes.kt`.
 
 | Route | Kind | Notes |
 | --- | --- | --- |
-| `HomeRoute`, `MovesRoute`, `ReportsRoute`, `MoreRoute`, `SettingsRoute` | Top-level (`data object`) | Match the 5 `FinTab` entries. Shell chrome (bar/rail) is shown. |
+| `AskRoute`, `HomeRoute`, `MovesRoute`, `ReportsRoute`, `MoreRoute` | Top-level (`data object`) | Match the 5 `FinTab` entries in order (AI first); `AskRoute` is the `NavHost` start destination. Shell chrome (bar/rail) is shown. |
+| `SettingsRoute` | Detail (`data object`) | Opened from the More hub App section; Settings shows Back and hides shell chrome. |
 | `AccountListRoute(filter = AccountListFilter.ALL)` | Detail (`data class`) | Filter is preserved through navigation and normalized. |
 | `AccountDetailRoute(id)` | Detail (`data class`) | Back pops to the originating screen. |
 | `MoveDetailRoute(id)` | Detail (`data class`) | Uses the hoisted `MovesViewModel`. |
@@ -137,17 +139,19 @@ in `ui/navigation/AppRoutes.kt`.
   `topLevelTabForRoute(route)`, `isTopLevelRoute(route)`,
   `NavDestination.topLevelTab()`, `NavDestination.isTopLevelDestination()`,
   `NAVIGATION_RAIL_MIN_WIDTH_DP = 600` and `shouldUseNavigationRail(widthDp)`.
-- `ui/FinRoot.kt` hosts the `NavHost` (`startDestination = HomeRoute`).
+- `ui/FinRoot.kt` hosts the `NavHost` (`startDestination = AskRoute`).
   `MainShell` shows `SenalBottomBar` only on top-level destinations and
-  `SenalNavigationRail` instead on widths ≥600 dp. Detail destinations hide
-  both; when the bottom bar is not shown, the content container pads the
-  navigation-bar inset.
+  `SenalNavigationRail` instead on widths ≥600 dp; the phone bottom bar hides
+  while the IME is visible so the fixed chat composer clears the keyboard.
+  Detail destinations hide both; when the bottom bar is not shown, the content
+  container pads the navigation-bar inset.
 - Tab switching uses `popUpTo(findStartDestination()) { saveState = true }` +
   `launchSingleTop = true` + `restoreState = true`. Detail navigation uses
   `navController.navigate(...)` and `onBack = { navController.popBackStack() }`.
-- `MovesViewModel` and `AccountsViewModel` are hoisted in `MainShell` so list
-  and detail screens share form/delete/notice state. `SessionViewModels` gives
-  each session branch its own `ViewModelStore`.
+- `MovesViewModel`, `AccountsViewModel` and `AskViewModel` are hoisted in
+  `MainShell` so list/detail screens and the AI chat keep state across tab
+  switches. `SessionViewModels` gives each session branch its own
+  `ViewModelStore`.
 - Predictive back is enabled in `AndroidManifest.xml`
   (`android:enableOnBackInvokedCallback="true"`).
 - `AppRoutesTest` covers serialization round-trips, the 5-tab mapping, detail
@@ -167,8 +171,9 @@ To add a destination:
 ## Screen patterns
 
 - **More hub** (`ui/features/MoreEntries.kt`, `MoreScreen.kt`): 11 destinations
-  in 3 ordered sections (Planning 5, AI 3, Data 3), each a 56 dp clickable row
-  with square monogram badge, title, one-line detail and chevron.
+  in 4 ordered sections (Planning 5, AI 2, Data 3, App 1 — App holds Settings),
+  each a 56 dp clickable row with square monogram badge, title, one-line detail
+  and chevron. AI Ask is the top-level AI tab instead of a More entry.
   `MoreScreen` keeps a `rememberSaveable` search query, filters via pure
   `filterMoreSections(query)` (title/detail, case-insensitive, empty sections
   dropped), offers Clear and shows a `SenalEmptyState` when nothing matches.
@@ -196,12 +201,18 @@ To add a destination:
   `SettingsComponents.kt`, `SettingsDialogs.kt` and pure `SettingsFormat.kt`.
   Destructive actions keep confirmation; `SettingsChoiceField` uses
   `Role.DropdownList` / `Role.RadioButton` with 48 dp options.
-- **Ask** (`ui/features/AskUi.kt`, `AskScreen.kt`): empty-state suggestions
-  (`askSuggestions`), `imePadding()` + `navigationBarsPadding()`, auto-scroll
-  to the newest turn, attachment rows with 48 dp Remove buttons, inline live
-  errors, and Draft cards with Primary Confirm / Secondary Dismiss. Pure
-  `canSend` and `canSubmit` guard blank/in-flight sends and allow
-  attachment-only turns.
+- **Ask** (`ui/features/AskUi.kt`, `AskScreen.kt`): AI-first chat in Señal
+  skin (compact brand top bar, New chat, centered welcome with
+  greeting/suggestions/providers shortcut, `LazyColumn` thread with right
+  user bubbles and left assistant answers, fixed composer above the tab bar
+  and keyboard). Composer offers Image, PDF and Text/Markdown attachments;
+  local mode injects bounded text facts and local transport retries transient
+  network/429/5xx failures with the HTTP timeout aligned to the 120 s chat
+  timeout. Attachment rows have 48 dp Remove buttons, errors use
+  `SenalInlineError`, and Draft cards keep Primary Confirm / Secondary Dismiss.
+  Pure helpers `canSend`, `canSubmit` and `attachmentMediaType` guard blank,
+  in-flight and MIME/extension resolution; auto-scroll follows the newest turn
+  and pending answer.
 - **Feature screens and onboarding**: feature screens use `SenalPageHeader`,
   section cards, headings and consistent loading/empty/error feedback without
   business-behavior changes. `SubscriptionsPresentation.kt` orders
@@ -226,8 +237,8 @@ To add a destination:
   decorative chevrons/monograms with `clearAndSetSemantics {}`.
 - **Feedback**: `SenalErrorCard` uses an assertive live region and
   `stateDescription`; `SenalLoading` uses a polite live region and
-  `stateDescription`; inline validation/errors use polite live regions where
-  implemented (for example `AskScreen.InlineError` and `FeatureMessage`).
+  `stateDescription`; inline validation/errors use the shared
+  `SenalInlineError` (also used by `FeatureMessage` error states).
 - **Progress**: where progress is implemented, expose
   `progressBarRangeInfo` and `stateDescription` (Goals progress and the
   onboarding step indicator).
@@ -273,11 +284,11 @@ UI-related JVM tests (no network, no paid services):
 | --- | --- |
 | `ui/theme/SenalTokensTest` | `Color.kt` palette matches every hex token in `design/senal/tokens.json` |
 | `ui/navigation/AppRoutesTest` | Route serialization round-trips, 5-tab mapping, detail routes, 600 dp rail breakpoint |
-| `ui/features/MoreEntriesTest` | 11 entries, 3 sections, monograms, case-insensitive filter, section omission, order |
+| `ui/features/MoreEntriesTest` | 11 entries, 4 sections, Settings entry, monograms, case-insensitive filter, section omission, order |
 | `ui/home/HomePresentationTest` | `balanceTotals` grouping/sorting and `monthStats` formatting/tones |
 | `ui/moves/MovesPresentationTest` | `groupMovesByDate` ordering and `moveAmountTone` |
 | `ui/features/SubscriptionsPresentationTest` | Deterministic `orderSubscriptions` ordering and input immutability |
-| `ui/features/AskUiTest` | `canSend`, `canSubmit` (attachment-only) and `askSuggestions` |
+| `ui/features/AskUiTest` | `canSend`, `canSubmit` (attachment-only), `askSuggestions`, attachment MIME/extension resolution and new chat copy |
 | `ui/components/SenalChartsTest` | Signed bar geometry, meter fraction and chart summary text |
 | `ui/reports/ReportsChartsTest` | Cashflow bars, category fractions, forecast bars and month labels |
 | `ui/settings/SettingsFormatTest` | `formatBytes` and `updatePhaseLabel` |
