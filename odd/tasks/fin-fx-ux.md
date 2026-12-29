@@ -21,7 +21,7 @@ S6. Tests, docs and Android parity. Web tests cover the card (currencies in use,
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1-S5 | inline | done | `5260a96 feat(web): simplify the FX rates card around the default currency (#104)` — FxRatesCard rewrite, groupRatesByPair in lib/fx, ES dictionary/patterns, FxRatesCard + SettingsPage + fx + i18n tests; web typecheck/test 50 files 411 tests/build green |
-| T2 | S6 | inline | pending | |
+| T2 | S6 | inline | done | `d68d381 feat(android): align the FX rates card with the simpler base-first flow (#104)` — Android card copy, `1 FROM = RATE TO` rows, base-first dialog + preview, ES dictionary/patterns (incl. delete dialog); docs updated (`README.md`, `docs/local-first.md`, ADR 0009, `ROADMAP.md`); Android `assembleDebug` + `testDebugUnitTest` green; web full typecheck/50 files 411 tests/build green |
 
 ## Log
 
@@ -31,3 +31,7 @@ haz la que sea mas sencilla de usar y dale un uso mas practico como esta actualm
 L2: Issue #104 opened. Design decisions: keep arbitrary from/to pair capability (no cross-pair triangulation in Fin) while prefilling the default currency on the left; group the list per pair with older rates collapsed; keep the online endpoint and ADR 0009 rules unchanged.
 
 L3: T1 landed (`5260a96`): web FxRatesCard shows the default currency and other currencies in use, one primary Update online rates action with saved/unavailable notice, manual form (From prefilled with the default currency, Rate hint `1 FROM = ? TO`, To, live preview, Date/Source under Date and source) plus per-pair Fetch online rate, grouped readable rate list without micros, localized delete confirmation; ES dictionary/patterns updated (obsolete FX micros/created-updated-skipped patterns removed); web typecheck, 50 files / 411 tests and Vite build green.
+
+L4: T2 landed (`d68d381`): Android FxRatesViewModel exposes the base currency in state and prefills it as From on create; FxRatesCard shows the base-currency description, rows as `1 USD = 0.8 EUR` + date, dialog fields From/Rate/To/Date with live `1 FROM = RATE TO` preview (`Up to 6 decimal places.` otherwise); ES dictionary and patterns cover the base-currency description, hint and delete dialog; FxRatesViewModelTest/LocalizedTextTest and full `:app:assembleDebug :app:testDebugUnitTest` green.
+
+L5: Docs recorded (README, docs/local-first.md, ADR 0009 note, ROADMAP). Risk: item 3/UI-only? No persisted format, API, CLI or sync contract changed; web tests cover validation, online update and delete behavior; Android VM/unit tests cover state and localization.
