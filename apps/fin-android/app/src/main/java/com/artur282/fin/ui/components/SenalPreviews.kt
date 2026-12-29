@@ -208,3 +208,13 @@ private fun SenalBottomBarPreview() {
         }
     }
 }
+
+@Preview(name = "Navigation rail", showBackground = true, widthDp = 120, heightDp = 360)
+@Composable
+private fun SenalNavigationRailPreview() {
+    FinTheme {
+        Surface(color = Paper, contentColor = Ink) {
+            SenalNavigationRail(selected = FinTab.HOME, onSelect = {})
+        }
+    }
+}

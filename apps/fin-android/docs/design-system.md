@@ -109,7 +109,7 @@ SenalCard {
   `showBackground = true`; most container previews use `widthDp = 360`.
 - Covered primitives: page header, card, label, section title, key-value row,
   field, primary/secondary/danger/micro buttons, text field, error card,
-  dialog, loading, empty state, money and bottom bar.
+  dialog, loading, empty state, money, bottom bar and navigation rail.
 - Preview tooling dependencies are `compose-ui-tooling-preview` (implementation)
   and `compose-ui-tooling` (debug) from `gradle/libs.versions.toml`.
 - To add a preview: keep it private, wrap it in `FinTheme` on a `Paper`
@@ -296,8 +296,7 @@ Expectations:
   there are no Compose UI or screenshot tests in the Android module, and the
   instrumented test sources live under `data/db/` (Room/SQLCipher migration and
   sync error persistence) rather than Compose UI. Compose previews remain the
-  visual catalogue; the preview catalogue does not yet include a
-  navigation-rail preview.
+  visual catalogue.
 
 ## Checklist for a new screen or component
 
