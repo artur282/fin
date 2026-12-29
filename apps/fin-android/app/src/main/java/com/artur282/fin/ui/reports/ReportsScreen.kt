@@ -19,10 +19,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.FxMicros
 import com.artur282.fin.domain.Money
+import com.artur282.fin.ui.components.SenalBarMeter
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
@@ -32,9 +34,11 @@ import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSignedBarChart
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.excludedTransactionsLabel
 import com.artur282.fin.ui.theme.Ink
@@ -170,10 +174,27 @@ fun ReportsScreen(
                 )
             } else {
                 Spacer(Modifier.height(8.dp))
-                SenalEmptyState(if (state.loading) "Loading report" else "No report data")
+                if (state.loading) {
+                    SenalLoading("Loading report")
+                } else {
+                    SenalEmptyState("No report data")
+                }
             }
         }
         Spacer(Modifier.height(16.dp))
+
+        if (report != null) {
+            SenalCard {
+                SenalSectionTitle("Monthly cashflow")
+                Spacer(Modifier.height(8.dp))
+                SenalSignedBarChart(
+                    values = monthlyCashflowBars(report),
+                    currency = report.currency,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+        }
 
         SenalCard {
             SenalSectionTitle("Top categories")
@@ -182,22 +203,35 @@ fun ReportsScreen(
             if (categories.isEmpty()) {
                 SenalEmptyState("No category totals yet")
             } else {
+                val fractions = categoryShareFractions(categories)
                 categories.forEachIndexed { index, category ->
                     if (index > 0) SenalDivider()
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = category.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Ink,
-                            modifier = Modifier.weight(1f).padding(end = 12.dp),
-                        )
-                        SenalMoney(
-                            text = Money.format(category.amountMinor, report?.currency.orEmpty()),
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = category.name,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 12.dp),
+                            )
+                            SenalMoney(
+                                text = Money.format(category.amountMinor, report?.currency.orEmpty()),
+                                color = Signal,
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        SenalBarMeter(
+                            fraction = fractions.getOrElse(index) { 0f },
                             color = Signal,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }

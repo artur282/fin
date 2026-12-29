@@ -27,8 +27,10 @@ import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSignedBarChart
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.reports.forecastNetBars
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
@@ -112,6 +114,18 @@ fun ForecastScreen(viewModel: ForecastViewModel, onBack: () -> Unit, modifier: M
                 }
             }
             Spacer(Modifier.height(16.dp))
+            if (forecast.months.isNotEmpty()) {
+                SenalCard {
+                    SenalSectionTitle("Projected net")
+                    Spacer(Modifier.height(8.dp))
+                    SenalSignedBarChart(
+                        values = forecastNetBars(forecast.months),
+                        currency = forecast.currency,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
             if (forecast.months.isEmpty()) {
                 SenalCard {
                     SenalSectionTitle("No forecast yet")
