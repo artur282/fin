@@ -1,32 +1,38 @@
 package com.artur282.fin.ui.moves
 
-import com.artur282.fin.ui.components.senalContentWidth
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
@@ -39,9 +45,13 @@ import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
+import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.sync.ConflictUi
 import com.artur282.fin.ui.sync.SyncStatusUiState
 import com.artur282.fin.ui.sync.SyncStatusViewModel
@@ -66,84 +76,111 @@ fun MovesScreen(
     val sync = syncStatus?.state?.collectAsStateWithLifecycle()?.value
     var showConflicts by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .senalContentWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp),
-    ) {
-        Spacer(Modifier.height(16.dp))
-        SenalPageHeader(
-            title = "Moves",
-            subtitle = if (syncStatus == null) "Local ledger" else "Offline ledger",
-            onRefresh = syncStatus?.let { status -> { status.syncNow() } },
-            refreshing = sync?.busy == true,
-        )
-        Spacer(Modifier.height(16.dp))
+    Box(modifier = modifier.senalContentWidth()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            Spacer(Modifier.height(16.dp))
+            SenalPageHeader(
+                title = "Moves",
+                subtitle = if (syncStatus == null) "Local ledger" else "Offline ledger",
+                onRefresh = syncStatus?.let { status -> { status.syncNow() } },
+                refreshing = sync?.busy == true,
+            )
+            Spacer(Modifier.height(16.dp))
 
-        if (syncStatus != null && sync != null) {
-            SyncCard(sync) { syncStatus.syncNow() }
-            Spacer(Modifier.height(12.dp))
-
-            if (sync.conflicts.isNotEmpty()) {
-                ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
+            if (syncStatus != null && sync != null) {
+                SyncCard(sync) { syncStatus.syncNow() }
                 Spacer(Modifier.height(12.dp))
-            }
 
-            sync.error?.let { message ->
-                SenalErrorCard(
-                    message = message,
-                    onRetry = {
-                        syncStatus.clearMessage()
-                        syncStatus.syncNow()
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-            }
-            sync.message?.let { message ->
-                NoticeCard(message) { syncStatus.clearMessage() }
-                Spacer(Modifier.height(12.dp))
-            }
-        }
-        state.error?.let { message ->
-            NoticeCard(message, error = true) { viewModel.clearNotice() }
-            Spacer(Modifier.height(12.dp))
-        }
-        state.notice?.let { message ->
-            NoticeCard(message) { viewModel.clearNotice() }
-            Spacer(Modifier.height(12.dp))
-        }
+                if (sync.conflicts.isNotEmpty()) {
+                    ConflictBanner(count = sync.conflicts.size) { showConflicts = true }
+                    Spacer(Modifier.height(12.dp))
+                }
 
-        SenalButton(
-            text = "New move",
-            onClick = viewModel::openCreate,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(8.dp))
-        SenalButton(
-            text = "New transfer",
-            onClick = viewModel::openTransfer,
-            variant = SenalButtonVariant.Secondary,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(16.dp))
-
-        SenalCard {
-            SenalSectionTitle("Transactions")
-            Spacer(Modifier.height(4.dp))
-            SenalDivider()
-            if (state.items.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading moves" else "No moves yet")
-            } else {
-                state.items.forEachIndexed { index, item ->
-                    if (index > 0) SenalDivider()
-                    MoveRow(item, showPending = syncStatus != null) { onOpenMove(item.id) }
+                sync.error?.let { message ->
+                    SenalErrorCard(
+                        message = message,
+                        onRetry = {
+                            syncStatus.clearMessage()
+                            syncStatus.syncNow()
+                        },
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                sync.message?.let { message ->
+                    NoticeCard(message) { syncStatus.clearMessage() }
+                    Spacer(Modifier.height(12.dp))
                 }
             }
+            state.error?.let { message ->
+                SenalErrorCard(message = message)
+                Spacer(Modifier.height(4.dp))
+                SenalMicroButton(text = "Dismiss", onClick = viewModel::clearNotice)
+                Spacer(Modifier.height(12.dp))
+            }
+            state.notice?.let { message ->
+                NoticeCard(message) { viewModel.clearNotice() }
+                Spacer(Modifier.height(12.dp))
+            }
+
+            SenalButton(
+                text = "New transfer",
+                onClick = viewModel::openTransfer,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+
+            when {
+                state.loading && state.items.isEmpty() -> {
+                    SenalCard { SenalLoading("Loading moves") }
+                    Spacer(Modifier.height(16.dp))
+                }
+                state.items.isEmpty() -> {
+                    SenalCard { SenalEmptyState("No moves yet") }
+                    Spacer(Modifier.height(16.dp))
+                }
+                else -> {
+                    val groups = remember(state.items) { groupMovesByDate(state.items) }
+                    groups.forEach { group ->
+                        SenalSectionTitle(group.date)
+                        Spacer(Modifier.height(8.dp))
+                        SenalCard(contentPadding = PaddingValues(0.dp)) {
+                            group.items.forEachIndexed { index, item ->
+                                if (index > 0) SenalDivider()
+                                MoveRow(item, showPending = syncStatus != null) {
+                                    onOpenMove(item.id)
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(16.dp))
+                    }
+                }
+            }
+
+            SenalLabel("Ledger stored on this device · fin.db", color = Muted)
+            Spacer(Modifier.height(112.dp))
         }
-        Spacer(Modifier.height(24.dp))
-        SenalLabel("Ledger stored on this device · fin.db", color = Muted)
-        Spacer(Modifier.height(32.dp))
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(Paper),
+        ) {
+            Box(Modifier.fillMaxWidth().height(2.dp).background(Ink))
+            Box(Modifier.padding(horizontal = 20.dp, vertical = 12.dp)) {
+                SenalButton(
+                    text = "New move",
+                    onClick = viewModel::openCreate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
     }
 
     state.form?.let { form ->
@@ -280,21 +317,33 @@ private fun ConflictBanner(count: Int, onReview: () -> Unit) {
 
 @Composable
 private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
+    val isTransfer = item.transferId != null
+    val title = item.counterparty ?: item.description ?: if (isTransfer) "Transfer" else "Move"
+    val details = buildList {
+        add(item.accountName)
+        if (!isTransfer) item.categoryName?.let { add(it) }
+    }.joinToString(" · ")
+    val amountColor = when (moveAmountTone(item.amountMinor)) {
+        MoveAmountTone.Expense -> Signal
+        MoveAmountTone.Income -> Positive
+    }
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(vertical = 10.dp),
+            .heightIn(min = 56.dp)
+            .semantics(mergeDescendants = true) {}
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val isTransfer = item.transferId != null
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = item.counterparty ?: item.description ?: if (isTransfer) "Transfer" else "Move",
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = Ink,
                     modifier = Modifier.weight(1f),
@@ -305,11 +354,6 @@ private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
                 }
             }
             Spacer(Modifier.height(2.dp))
-            val details = buildList {
-                add(item.date)
-                add(item.accountName)
-                if (!isTransfer) item.categoryName?.let { add(it) }
-            }.joinToString(" · ")
             SenalLabel(details, color = Muted)
             when {
                 item.conflict -> {
@@ -324,7 +368,14 @@ private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
         }
         SenalMoney(
             text = Money.signed(item.amountMinor, item.currency),
-            color = if (item.amountMinor < 0) Signal else Positive,
+            color = amountColor,
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleMedium,
+            color = Muted,
+            modifier = Modifier.clearAndSetSemantics {},
         )
     }
 }
