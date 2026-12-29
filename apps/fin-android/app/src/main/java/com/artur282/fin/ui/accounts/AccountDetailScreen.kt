@@ -29,12 +29,16 @@ import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
+import com.artur282.fin.ui.components.SenalSectionHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.SenalNumberLarge
 import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.SignalOnDark
 import com.artur282.fin.ui.theme.Warning
 
 /**
@@ -89,18 +93,30 @@ fun AccountDetailScreen(
             }
             Spacer(Modifier.height(24.dp))
         } else {
-            SenalCard {
-                SenalLabel("Local balance")
-                Spacer(Modifier.height(8.dp))
+            SenalCard(background = Ink, contentColor = Paper) {
+                SenalSectionHeader(
+                    title = "Local balance",
+                    color = Paper,
+                    ruleColor = Paper,
+                    trailing = account.currency,
+                    trailingColor = Gray,
+                )
+                Spacer(Modifier.height(10.dp))
                 SenalMoney(
                     text = Money.format(state.balanceMinor, account.currency),
-                    color = if (state.balanceMinor < 0) Signal else Ink,
+                    color = if (state.balanceMinor < 0) SignalOnDark else Paper,
                     style = SenalNumberLarge,
                 )
                 Spacer(Modifier.height(4.dp))
-                SenalLabel("Opening balance plus live moves", color = Muted)
-                Spacer(Modifier.height(12.dp))
-                SenalDivider()
+                Text(
+                    text = "Opening balance plus live moves",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Gray,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            SenalCard {
                 SenalKeyValueRow(label = "Type", value = accountTypeLabel(account.type))
                 SenalDivider()
                 SenalKeyValueRow(label = "Institution", value = account.institution ?: "—")
@@ -113,17 +129,29 @@ fun AccountDetailScreen(
                 )
                 if (account.archivedAt != null) {
                     Spacer(Modifier.height(8.dp))
-                    SenalLabel("Archived account", color = Warning)
+                    Text(
+                        text = "Archived account",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Warning,
+                    )
                 }
                 if (showSyncState) {
                     when {
                         state.accountConflict -> {
                             Spacer(Modifier.height(8.dp))
-                            SenalLabel("Conflict · resolve before editing", color = Signal)
+                            Text(
+                                text = "Conflict · resolve before editing",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Signal,
+                            )
                         }
                         state.accountPending -> {
                             Spacer(Modifier.height(8.dp))
-                            SenalLabel("Pending sync", color = Warning)
+                            Text(
+                                text = "Pending sync",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Warning,
+                            )
                         }
                     }
                 }
