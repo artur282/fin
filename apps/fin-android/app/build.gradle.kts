@@ -33,8 +33,8 @@ android {
         applicationId = "com.artur282.fin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 33
-        versionName = "0.14.1"
+        versionCode = 34
+        versionName = "0.14.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
