@@ -67,6 +67,27 @@ class MovesPresentationTest {
         assertEquals(MoveAmountTone.Income, moveAmountTone(1250))
     }
 
+    @Test
+    fun dayNetMinorSumsEveryMoveInTheDay() {
+        val items = listOf(
+            move("a", "2026-12-29").copy(amountMinor = 150000),
+            move("b", "2026-12-29").copy(amountMinor = -2450),
+        )
+
+        assertEquals(147550L, dayNetMinor(items))
+        assertEquals(0L, dayNetMinor(emptyList()))
+    }
+
+    @Test
+    fun moveBadgeTextPrefersTransferThenCategoryThenCounterparty() {
+        assertEquals("TR", moveBadgeText("Food", "Shop", transfer = true, amountMinor = -100))
+        assertEquals("F", moveBadgeText("food", "Shop", transfer = false, amountMinor = -100))
+        assertEquals("S", moveBadgeText(null, "shop", transfer = false, amountMinor = -100))
+        assertEquals("S", moveBadgeText("   ", "shop", transfer = false, amountMinor = -100))
+        assertEquals("+", moveBadgeText(null, null, transfer = false, amountMinor = 1500))
+        assertEquals("-", moveBadgeText("", "  ", transfer = false, amountMinor = -2450))
+    }
+
     private fun move(id: String, date: String) = MoveItem(
         id = id,
         date = date,

@@ -1,5 +1,10 @@
 package com.artur282.fin.ui.moves
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -38,6 +43,7 @@ import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalDialog
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMicroButton
+import com.artur282.fin.ui.components.SenalSheet
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.minorUnitPreview
 import com.artur282.fin.ui.theme.Ink
@@ -118,7 +124,7 @@ internal fun MoveFormDialog(
         ?.currency
         ?: selectedCurrency.ifBlank { "EUR" }
 
-    SenalDialog(
+    SenalSheet(
         title = if (form.id == null) "New move" else "Edit move",
         onDismiss = onDismiss,
     ) {
@@ -285,7 +291,7 @@ internal fun TransferFormDialog(
     val crossCurrency = fromAccount != null && toAccount != null &&
         fromAccount.currency != toAccount.currency
 
-    SenalDialog(title = "New transfer", onDismiss = onDismiss) {
+    SenalSheet(title = "New transfer", onDismiss = onDismiss) {
         if (activeAccounts.size < 2) {
             Text(
                 text = "Create a second account to transfer between accounts.",
@@ -430,9 +436,17 @@ internal fun ChoiceField(
         ) {
             Text(value, style = MaterialTheme.typography.bodyLarge, color = Ink)
         }
-        if (expanded && enabled) {
-            Spacer(Modifier.height(4.dp))
-            Column(Modifier.fillMaxWidth().border(2.dp, Ink)) {
+        AnimatedVisibility(
+            visible = expanded && enabled,
+            enter = expandVertically(tween(180)) + fadeIn(tween(120)),
+            exit = fadeOut(tween(90)),
+        ) {
+            Column(
+                Modifier
+                    .padding(top = 4.dp)
+                    .fillMaxWidth()
+                    .border(2.dp, Ink),
+            ) {
                 options.forEach { (id, text) ->
                     Box(
                         modifier = Modifier

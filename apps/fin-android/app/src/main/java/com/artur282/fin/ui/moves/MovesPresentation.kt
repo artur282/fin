@@ -23,3 +23,24 @@ enum class MoveAmountTone { Income, Expense }
 
 fun moveAmountTone(amountMinor: Long): MoveAmountTone =
     if (amountMinor < 0) MoveAmountTone.Expense else MoveAmountTone.Income
+
+/** Sum of every move amount in one day group, in minor units. */
+internal fun dayNetMinor(items: List<MoveItem>): Long = items.sumOf { it.amountMinor }
+
+/**
+ * Monogram plate text for a move row: "TR" for transfers, otherwise the first
+ * letter of the category (falling back to the counterparty), or the amount
+ * sign ("+" income, "-" expense) when neither is present.
+ */
+internal fun moveBadgeText(
+    categoryName: String?,
+    counterparty: String?,
+    transfer: Boolean,
+    amountMinor: Long,
+): String {
+    if (transfer) return "TR"
+    val source = categoryName?.trim()?.takeIf { it.isNotEmpty() }
+        ?: counterparty?.trim()?.takeIf { it.isNotEmpty() }
+    return source?.firstOrNull()?.uppercaseChar()?.toString()
+        ?: if (amountMinor < 0) "-" else "+"
+}

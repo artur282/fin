@@ -44,13 +44,16 @@ import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalMonogram
 import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
+import com.artur282.fin.ui.components.SenalSectionHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import com.artur282.fin.ui.sync.ConflictUi
 import com.artur282.fin.ui.sync.SyncStatusUiState
 import com.artur282.fin.ui.sync.SyncStatusViewModel
@@ -60,6 +63,7 @@ import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
+import com.artur282.fin.ui.theme.PositiveSoft
 import com.artur282.fin.ui.theme.Signal
 import com.artur282.fin.ui.theme.Warning
 
@@ -167,7 +171,17 @@ fun MovesScreen(
                 else -> {
                     groupedMoves.forEach { group ->
                         item(key = "day-${group.date}") {
-                            SenalSectionTitle(group.date)
+                            val net = dayNetMinor(group.items)
+                            val currency = group.items.firstOrNull()?.currency.orEmpty()
+                            SenalSectionHeader(
+                                title = group.date,
+                                trailing = Money.signed(net, currency),
+                                trailingColor = when {
+                                    net < 0 -> Signal
+                                    net > 0 -> Positive
+                                    else -> Muted
+                                },
+                            )
                             Spacer(Modifier.height(8.dp))
                         }
                         item(key = "card-${group.date}") {
@@ -351,10 +365,17 @@ private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
         add(item.accountName)
         if (!isTransfer) item.categoryName?.let { add(it) }
     }.joinToString(" · ")
-    val amountColor = when (moveAmountTone(item.amountMinor)) {
+    val tone = moveAmountTone(item.amountMinor)
+    val amountColor = when (tone) {
         MoveAmountTone.Expense -> Signal
         MoveAmountTone.Income -> Positive
     }
+    val badge = moveBadgeText(
+        categoryName = item.categoryName?.let { translateUiText(it) },
+        counterparty = item.counterparty?.let { translateUiText(it) },
+        transfer = isTransfer,
+        amountMinor = item.amountMinor,
+    )
 
     Row(
         modifier = Modifier
@@ -365,6 +386,11 @@ private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        SenalMonogram(
+            text = badge,
+            background = if (tone == MoveAmountTone.Income) PositiveSoft else LightGray,
+        )
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
