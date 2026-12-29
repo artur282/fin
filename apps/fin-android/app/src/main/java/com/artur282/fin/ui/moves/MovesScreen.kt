@@ -119,6 +119,13 @@ fun MovesScreen(
             onClick = viewModel::openCreate,
             modifier = Modifier.fillMaxWidth(),
         )
+        Spacer(Modifier.height(8.dp))
+        SenalButton(
+            text = "New transfer",
+            onClick = viewModel::openTransfer,
+            variant = SenalButtonVariant.Secondary,
+            modifier = Modifier.fillMaxWidth(),
+        )
         Spacer(Modifier.height(16.dp))
 
         SenalCard {
@@ -157,6 +164,22 @@ fun MovesScreen(
             onDelete = state.items.firstOrNull { it.id == form.id }?.let { item ->
                 { viewModel.requestDelete(item) }
             },
+        )
+    }
+
+    state.transferForm?.let { form ->
+        TransferFormDialog(
+            form = form,
+            accounts = state.accounts,
+            onFromAccountChange = viewModel::onTransferFromAccountChange,
+            onToAccountChange = viewModel::onTransferToAccountChange,
+            onDateChange = viewModel::onTransferDateChange,
+            onAmountChange = viewModel::onTransferAmountChange,
+            onToAmountChange = viewModel::onTransferToAmountChange,
+            onDescriptionChange = viewModel::onTransferDescriptionChange,
+            onNotesChange = viewModel::onTransferNotesChange,
+            onSave = viewModel::saveTransfer,
+            onDismiss = viewModel::dismissTransfer,
         )
     }
 
@@ -264,17 +287,28 @@ private fun MoveRow(item: MoveItem, showPending: Boolean, onClick: () -> Unit) {
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val isTransfer = item.transferId != null
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
-            Text(
-                text = item.counterparty ?: item.description ?: "Move",
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.counterparty ?: item.description ?: if (isTransfer) "Transfer" else "Move",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Ink,
+                    modifier = Modifier.weight(1f),
+                )
+                if (isTransfer) {
+                    Spacer(Modifier.width(8.dp))
+                    TransferBadge()
+                }
+            }
             Spacer(Modifier.height(2.dp))
             val details = buildList {
                 add(item.date)
                 add(item.accountName)
-                item.categoryName?.let { add(it) }
+                if (!isTransfer) item.categoryName?.let { add(it) }
             }.joinToString(" · ")
             SenalLabel(details, color = Muted)
             when {

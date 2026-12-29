@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.artur282.fin.data.MoveInput
 import com.artur282.fin.data.MovesRepository
+import com.artur282.fin.data.api.TransferCreateRequest
 import com.artur282.fin.data.db.AccountEntity
 import com.artur282.fin.data.db.CategoryEntity
 import com.artur282.fin.data.db.LocalStore
@@ -37,6 +38,8 @@ data class MoveItem(
     val conflict: Boolean,
     /** A create that never reached the server; deleting it removes both sides. */
     val unsyncedCreate: Boolean,
+    /** Shared id of the two linked rows of a transfer; null for regular moves. */
+    val transferId: String? = null,
 )
 
 data class MoveFormState(
@@ -53,12 +56,25 @@ data class MoveFormState(
     val error: String? = null,
 )
 
+data class TransferForm(
+    val fromAccountId: String = "",
+    val toAccountId: String = "",
+    val date: String,
+    val amountRaw: String = "",
+    val toAmountRaw: String = "",
+    val description: String = "",
+    val notes: String = "",
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
 data class MovesUiState(
     val loading: Boolean = true,
     val items: List<MoveItem> = emptyList(),
     val accounts: List<AccountEntity> = emptyList(),
     val categories: List<CategoryEntity> = emptyList(),
     val form: MoveFormState? = null,
+    val transferForm: TransferForm? = null,
     val deleteCandidate: MoveItem? = null,
     val notice: String? = null,
     val error: String? = null,
@@ -67,15 +83,18 @@ data class MovesUiState(
 /**
  * Reads the move list from Room and performs offline create/edit/delete through
  * [MovesRepository]. The list is the source of truth even while offline.
+ * Linked transfers go through the injected [TransferActions] instead.
  */
 class MovesViewModel(
     private val repository: MovesRepository,
     store: LocalStore,
     private val onWritten: () -> Unit = {},
+    private val transfers: TransferActions? = null,
 ) : ViewModel() {
 
     private data class Local(
         val form: MoveFormState? = null,
+        val transferForm: TransferForm? = null,
         val deleteCandidate: MoveItem? = null,
         val notice: String? = null,
         val error: String? = null,
@@ -115,11 +134,13 @@ class MovesViewModel(
                         it.state == OutboxMutationEntity.STATE_PENDING &&
                             it.op == MovesRepository.OP_CREATE
                     },
+                    transferId = row.transferId,
                 )
             },
             accounts = accounts,
             categories = categories,
             form = shell.form,
+            transferForm = shell.transferForm,
             deleteCandidate = shell.deleteCandidate,
             notice = shell.notice,
             error = shell.error,
@@ -139,6 +160,7 @@ class MovesViewModel(
                     currency = account.currency,
                     date = LocalDate.now().toString(),
                 ),
+                transferForm = null,
                 notice = null,
                 error = null,
             )
@@ -146,6 +168,15 @@ class MovesViewModel(
     }
 
     fun openEdit(item: MoveItem) {
+        if (item.transferId != null) {
+            local.update {
+                it.copy(
+                    notice = "Transfers cannot be edited. Delete and create it again.",
+                    error = null,
+                )
+            }
+            return
+        }
         if (item.conflict) {
             local.update {
                 it.copy(notice = "Resolve the conflict on this move before editing it.", error = null)
@@ -165,6 +196,7 @@ class MovesViewModel(
                     categoryId = item.categoryId,
                     notes = item.notes.orEmpty(),
                 ),
+                transferForm = null,
                 notice = null,
                 error = null,
             )
@@ -173,6 +205,149 @@ class MovesViewModel(
 
     fun dismissForm() {
         local.update { it.copy(form = null) }
+    }
+
+    fun openTransfer() {
+        val active = state.value.accounts.filter { it.archivedAt == null }
+        local.update {
+            it.copy(
+                form = null,
+                transferForm = TransferForm(
+                    fromAccountId = active.firstOrNull()?.id.orEmpty(),
+                    toAccountId = active.getOrNull(1)?.id.orEmpty(),
+                    date = LocalDate.now().toString(),
+                ),
+                notice = null,
+                error = null,
+            )
+        }
+    }
+
+    fun dismissTransfer() {
+        local.update { it.copy(transferForm = null) }
+    }
+
+    fun updateTransferForm(transform: (TransferForm) -> TransferForm) {
+        local.update { shell ->
+            shell.transferForm?.let { shell.copy(transferForm = transform(it)) } ?: shell
+        }
+    }
+
+    fun onTransferFromAccountChange(id: String) =
+        updateTransferForm { it.copy(fromAccountId = id, error = null) }
+
+    fun onTransferToAccountChange(id: String) =
+        updateTransferForm { it.copy(toAccountId = id, error = null) }
+
+    fun onTransferDateChange(value: String) =
+        updateTransferForm { it.copy(date = value, error = null) }
+
+    fun onTransferAmountChange(value: String) =
+        updateTransferForm { it.copy(amountRaw = value, error = null) }
+
+    fun onTransferToAmountChange(value: String) =
+        updateTransferForm { it.copy(toAmountRaw = value, error = null) }
+
+    fun onTransferDescriptionChange(value: String) =
+        updateTransferForm { it.copy(description = value, error = null) }
+
+    fun onTransferNotesChange(value: String) =
+        updateTransferForm { it.copy(notes = value, error = null) }
+
+    fun saveTransfer() {
+        val form = local.value.transferForm ?: return
+        if (form.saving) return
+        val accounts = state.value.accounts
+        val fromAccount = accounts.firstOrNull { it.id == form.fromAccountId && it.archivedAt == null }
+        val toAccount = accounts.firstOrNull { it.id == form.toAccountId && it.archivedAt == null }
+        if (
+            form.fromAccountId.isBlank() ||
+            form.toAccountId.isBlank() ||
+            form.fromAccountId == form.toAccountId
+        ) {
+            updateTransferForm { it.copy(error = "Choose two different accounts.") }
+            return
+        }
+        if (fromAccount == null || toAccount == null) {
+            updateTransferForm { it.copy(error = "Choose two active accounts.") }
+            return
+        }
+        val date = form.date.trim()
+        if (!DATE_PATTERN.matches(date) || runCatching { LocalDate.parse(date) }.isFailure) {
+            updateTransferForm { it.copy(error = "Date must be YYYY-MM-DD") }
+            return
+        }
+        val amount = form.amountRaw.trim().toLongOrNull()
+        if (amount == null) {
+            updateTransferForm { it.copy(error = "Amount must be a whole number of minor units") }
+            return
+        }
+        if (amount <= 0) {
+            updateTransferForm { it.copy(error = "Amount must be greater than zero") }
+            return
+        }
+        val toAmountRaw = form.toAmountRaw.trim()
+        val parsedToAmount: Long? = if (toAmountRaw.isEmpty()) {
+            null
+        } else {
+            val value = toAmountRaw.toLongOrNull()
+            if (value == null) {
+                updateTransferForm { it.copy(error = "To amount must be a whole number of minor units") }
+                return
+            }
+            if (value <= 0) {
+                updateTransferForm { it.copy(error = "To amount must be greater than zero") }
+                return
+            }
+            value
+        }
+        val sameCurrency = fromAccount.currency == toAccount.currency
+        if (!sameCurrency && parsedToAmount == null) {
+            updateTransferForm { it.copy(error = "To amount is required when currencies differ") }
+            return
+        }
+        val description = form.description.trim().takeIf { it.isNotEmpty() }
+        if (description != null && description.length > 200) {
+            updateTransferForm { it.copy(error = "Description must be 200 characters or fewer") }
+            return
+        }
+        val notes = form.notes.trim().takeIf { it.isNotEmpty() }
+        val actions = transfers
+        if (actions == null) {
+            updateTransferForm { it.copy(error = "Transfers are not available in this profile.") }
+            return
+        }
+        val request = TransferCreateRequest(
+            fromAccountId = fromAccount.id,
+            toAccountId = toAccount.id,
+            date = date,
+            amountMinor = amount,
+            // Same-currency transfers let the server/default mirror the amount;
+            // cross-currency transfers must carry the explicit destination amount.
+            toAmountMinor = if (sameCurrency) null else parsedToAmount,
+            description = description,
+            notes = notes,
+        )
+        updateTransferForm { it.copy(saving = true, error = null) }
+        viewModelScope.launch {
+            try {
+                actions.create(request)
+                local.update {
+                    it.copy(
+                        transferForm = null,
+                        notice = "Transfer created",
+                        error = null,
+                    )
+                }
+                onWritten()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                updateTransferForm {
+                    it.copy(saving = false, error = e.message ?: "Could not create the transfer")
+                }
+            }
+        }
     }
 
     fun onAccountChange(id: String) {
@@ -279,6 +454,42 @@ class MovesViewModel(
 
     fun confirmDelete() {
         val candidate = local.value.deleteCandidate ?: return
+        val transferId = candidate.transferId
+        if (transferId != null) {
+            val actions = transfers
+            if (actions == null) {
+                local.update {
+                    it.copy(
+                        deleteCandidate = null,
+                        error = "Transfers are not available in this profile.",
+                    )
+                }
+                return
+            }
+            viewModelScope.launch {
+                try {
+                    actions.delete(transferId)
+                    local.update { current ->
+                        current.copy(
+                            deleteCandidate = null,
+                            notice = "Transfer deleted",
+                            error = null,
+                        )
+                    }
+                    onWritten()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    local.update {
+                        it.copy(
+                            deleteCandidate = null,
+                            error = e.message ?: "Could not delete the transfer",
+                        )
+                    }
+                }
+            }
+            return
+        }
         viewModelScope.launch {
             try {
                 repository.delete(candidate.id)
@@ -313,12 +524,22 @@ class MovesViewModel(
     }
 
     companion object {
+        private val DATE_PATTERN = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
         fun factory(
             repository: MovesRepository,
             store: LocalStore,
             onWritten: () -> Unit = {},
+            transfers: TransferActions? = null,
         ): ViewModelProvider.Factory = viewModelFactory {
-            initializer { MovesViewModel(repository, store, onWritten) }
+            initializer {
+                MovesViewModel(
+                    repository = repository,
+                    store = store,
+                    onWritten = onWritten,
+                    transfers = transfers,
+                )
+            }
         }
     }
 }

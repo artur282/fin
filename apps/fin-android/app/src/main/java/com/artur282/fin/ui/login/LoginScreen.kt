@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.ui.rememberLocalNetworkAccess
 import com.artur282.fin.ui.components.SenalButton
+import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalLabel
@@ -38,6 +39,7 @@ import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Paper
+import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
 @Composable
@@ -53,6 +55,20 @@ fun LoginScreen(
         requireLocalNetwork(
             state.baseUrl,
             { viewModel.submit() },
+            { viewModel.onLocalNetworkDenied() },
+        )
+    }
+    val sendReset = {
+        requireLocalNetwork(
+            state.baseUrl,
+            { viewModel.requestPasswordReset() },
+            { viewModel.onLocalNetworkDenied() },
+        )
+    }
+    val submitReset = {
+        requireLocalNetwork(
+            state.baseUrl,
+            { viewModel.submitPasswordReset() },
             { viewModel.onLocalNetworkDenied() },
         )
     }
@@ -100,118 +116,285 @@ fun LoginScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        SenalCard {
-            SenalSectionTitle(if (state.registerMode) "Create owner account" else "Sign in")
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (state.registerMode) {
-                    "One-time setup for this personal instance. Tokens are stored encrypted on this device."
-                } else {
-                    "Access and refresh tokens are stored encrypted on this device and never logged."
-                },
-                style = MaterialTheme.typography.bodySmall,
-                color = Muted,
-            )
-            Spacer(Modifier.height(16.dp))
-
-            SenalTextField(
-                value = state.baseUrl,
-                onValueChange = viewModel::onBaseUrlChange,
-                label = "API base URL",
-                placeholder = "https://fin.example.com",
-                keyboardType = KeyboardType.Uri,
-                enabled = !state.submitting,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            SenalTextField(
-                value = state.email,
-                onValueChange = viewModel::onEmailChange,
-                label = "Email",
-                placeholder = "you@example.com",
-                keyboardType = KeyboardType.Email,
-                enabled = !state.submitting,
-            )
-            Spacer(Modifier.height(12.dp))
-
-            SenalTextField(
-                value = state.password,
-                onValueChange = viewModel::onPasswordChange,
-                label = "Password",
-                isPassword = true,
-                keyboardType = KeyboardType.Password,
-                imeAction = if (state.registerMode) ImeAction.Next else ImeAction.Done,
-                enabled = !state.submitting,
-                onSubmit = submit,
-            )
-
-            if (state.registerMode) {
-                Spacer(Modifier.height(12.dp))
-                SenalTextField(
-                    value = state.defaultCurrency,
-                    onValueChange = viewModel::onDefaultCurrencyChange,
-                    label = "Default currency",
-                    placeholder = "USD, EUR or USDC",
-                    enabled = !state.submitting,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "3-10 character code. Only a default for reports and new accounts; " +
-                        "each expense can use another currency.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Muted,
-                )
-            }
-
-            if (state.error != null) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = state.error.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = Signal,
-                )
-                if (!state.requestId.isNullOrBlank()) {
+        when (state.passwordResetStep) {
+            PasswordResetStep.REQUEST -> {
+                SenalCard {
+                    SenalSectionTitle("Reset password")
                     Spacer(Modifier.height(4.dp))
-                    SenalLabel("Ref ${state.requestId}", color = Gray)
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-            SenalButton(
-                text = when {
-                    state.registerMode && state.submitting -> "Creating account"
-                    state.registerMode -> "Create account"
-                    state.submitting -> "Signing in"
-                    else -> "Sign in"
-                },
-                onClick = submit,
-                enabled = !state.submitting,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-            if (state.registerMode) {
-                SenalButton(
-                    text = "Back to sign in",
-                    onClick = viewModel::backToLogin,
-                    enabled = !state.submitting,
-                    variant = com.artur282.fin.ui.components.SenalButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            } else {
-                if (state.registrationStatus?.registrationOpen != false) {
-                    SenalButton(
-                        text = "Create owner account",
-                        onClick = viewModel::prepareRegister,
-                        enabled = !state.submitting && !state.checkingRegistration,
-                        variant = com.artur282.fin.ui.components.SenalButtonVariant.Secondary,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                } else if (state.registrationStatus?.registrationOpen == false) {
                     Text(
-                        text = "Personal instance · registration is closed because the owner account already exists.",
+                        text = "Enter your account email. If it is registered, the server sends a " +
+                            "reset link with a token. The response is always the same.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Muted,
                     )
+                    Spacer(Modifier.height(16.dp))
+
+                    SenalTextField(
+                        value = state.baseUrl,
+                        onValueChange = viewModel::onBaseUrlChange,
+                        label = "API base URL",
+                        placeholder = "https://fin.example.com",
+                        keyboardType = KeyboardType.Uri,
+                        enabled = !state.submitting,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SenalTextField(
+                        value = state.email,
+                        onValueChange = viewModel::onEmailChange,
+                        label = "Email",
+                        placeholder = "you@example.com",
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done,
+                        enabled = !state.submitting,
+                        onSubmit = sendReset,
+                    )
+
+                    if (state.error != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Signal,
+                        )
+                        if (!state.requestId.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            SenalLabel("Ref ${state.requestId}", color = Gray)
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+                    SenalButton(
+                        text = if (state.submitting) "Sending" else "Send reset email",
+                        onClick = sendReset,
+                        enabled = !state.submitting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SenalButton(
+                        text = "Back to sign in",
+                        onClick = viewModel::backToLogin,
+                        enabled = !state.submitting,
+                        variant = SenalButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            PasswordResetStep.RESET -> {
+                SenalCard {
+                    SenalSectionTitle("Set a new password")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Paste the token from the reset email and choose a new password of " +
+                            "8 to 128 characters.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                    state.resetMessage?.let { message ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ink,
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+
+                    SenalTextField(
+                        value = state.baseUrl,
+                        onValueChange = viewModel::onBaseUrlChange,
+                        label = "API base URL",
+                        placeholder = "https://fin.example.com",
+                        keyboardType = KeyboardType.Uri,
+                        enabled = !state.submitting,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SenalTextField(
+                        value = state.resetToken,
+                        onValueChange = viewModel::onResetTokenChange,
+                        label = "Reset token",
+                        placeholder = "Token from the reset email",
+                        enabled = !state.submitting,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    SenalTextField(
+                        value = state.newPassword,
+                        onValueChange = viewModel::onNewPasswordChange,
+                        label = "New password",
+                        isPassword = true,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = ImeAction.Done,
+                        enabled = !state.submitting,
+                        onSubmit = submitReset,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "8 to 128 characters.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+
+                    if (state.error != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Signal,
+                        )
+                        if (!state.requestId.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            SenalLabel("Ref ${state.requestId}", color = Gray)
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+                    SenalButton(
+                        text = if (state.submitting) "Resetting" else "Reset password",
+                        onClick = submitReset,
+                        enabled = !state.submitting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    SenalButton(
+                        text = "Back to sign in",
+                        onClick = viewModel::backToLogin,
+                        enabled = !state.submitting,
+                        variant = SenalButtonVariant.Secondary,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            null -> {
+                SenalCard {
+                    SenalSectionTitle(if (state.registerMode) "Create owner account" else "Sign in")
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = if (state.registerMode) {
+                            "One-time setup for this personal instance. Tokens are stored encrypted on this device."
+                        } else {
+                            "Access and refresh tokens are stored encrypted on this device and never logged."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Muted,
+                    )
+                    Spacer(Modifier.height(16.dp))
+
+                    SenalTextField(
+                        value = state.baseUrl,
+                        onValueChange = viewModel::onBaseUrlChange,
+                        label = "API base URL",
+                        placeholder = "https://fin.example.com",
+                        keyboardType = KeyboardType.Uri,
+                        enabled = !state.submitting,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    SenalTextField(
+                        value = state.email,
+                        onValueChange = viewModel::onEmailChange,
+                        label = "Email",
+                        placeholder = "you@example.com",
+                        keyboardType = KeyboardType.Email,
+                        enabled = !state.submitting,
+                    )
+                    Spacer(Modifier.height(12.dp))
+
+                    SenalTextField(
+                        value = state.password,
+                        onValueChange = viewModel::onPasswordChange,
+                        label = "Password",
+                        isPassword = true,
+                        keyboardType = KeyboardType.Password,
+                        imeAction = if (state.registerMode) ImeAction.Next else ImeAction.Done,
+                        enabled = !state.submitting,
+                        onSubmit = submit,
+                    )
+
+                    if (state.registerMode) {
+                        Spacer(Modifier.height(12.dp))
+                        SenalTextField(
+                            value = state.defaultCurrency,
+                            onValueChange = viewModel::onDefaultCurrencyChange,
+                            label = "Default currency",
+                            placeholder = "USD, EUR or USDC",
+                            enabled = !state.submitting,
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "3-10 character code. Only a default for reports and new accounts; " +
+                                "each expense can use another currency.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Muted,
+                        )
+                    }
+
+                    if (state.notice != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.notice.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Positive,
+                        )
+                    }
+
+                    if (state.error != null) {
+                        Spacer(Modifier.height(12.dp))
+                        Text(
+                            text = state.error.orEmpty(),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Signal,
+                        )
+                        if (!state.requestId.isNullOrBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            SenalLabel("Ref ${state.requestId}", color = Gray)
+                        }
+                    }
+
+                    Spacer(Modifier.height(20.dp))
+                    SenalButton(
+                        text = when {
+                            state.registerMode && state.submitting -> "Creating account"
+                            state.registerMode -> "Create account"
+                            state.submitting -> "Signing in"
+                            else -> "Sign in"
+                        },
+                        onClick = submit,
+                        enabled = !state.submitting,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    if (state.registerMode) {
+                        SenalButton(
+                            text = "Back to sign in",
+                            onClick = viewModel::backToLogin,
+                            enabled = !state.submitting,
+                            variant = SenalButtonVariant.Secondary,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        if (state.registrationStatus?.registrationOpen != false) {
+                            SenalButton(
+                                text = "Create owner account",
+                                onClick = viewModel::prepareRegister,
+                                enabled = !state.submitting && !state.checkingRegistration,
+                                variant = SenalButtonVariant.Secondary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        } else if (state.registrationStatus?.registrationOpen == false) {
+                            Text(
+                                text = "Personal instance · registration is closed because the owner account already exists.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                            )
+                        }
+                        Spacer(Modifier.height(12.dp))
+                        SenalMicroButton(
+                            text = "Forgot password?",
+                            onClick = viewModel::startPasswordReset,
+                            enabled = !state.submitting && !state.checkingRegistration,
+                        )
+                    }
                 }
             }
         }

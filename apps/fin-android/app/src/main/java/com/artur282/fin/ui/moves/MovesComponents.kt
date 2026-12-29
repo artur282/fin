@@ -234,6 +234,164 @@ internal fun MoveFormDialog(
 }
 
 @Composable
+internal fun TransferBadge() {
+    Box(
+        modifier = Modifier
+            .border(2.dp, Signal)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = "TRANSFER",
+            style = MaterialTheme.typography.labelSmall,
+            color = Signal,
+        )
+    }
+}
+
+@Composable
+internal fun TransferFormDialog(
+    form: TransferForm,
+    accounts: List<AccountEntity>,
+    onFromAccountChange: (String) -> Unit,
+    onToAccountChange: (String) -> Unit,
+    onDateChange: (String) -> Unit,
+    onAmountChange: (String) -> Unit,
+    onToAmountChange: (String) -> Unit,
+    onDescriptionChange: (String) -> Unit,
+    onNotesChange: (String) -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val activeAccounts = accounts.filter { it.archivedAt == null }
+    val fromAccount = activeAccounts.firstOrNull { it.id == form.fromAccountId }
+    val toAccount = activeAccounts.firstOrNull { it.id == form.toAccountId }
+    val fromName = fromAccount?.let { "${it.name} · ${it.currency}" } ?: "Select account"
+    val toName = toAccount?.let { "${it.name} · ${it.currency}" } ?: "Select account"
+    val fromCurrency = fromAccount?.currency ?: "EUR"
+    val toCurrency = toAccount?.currency ?: fromCurrency
+    val crossCurrency = fromAccount != null && toAccount != null &&
+        fromAccount.currency != toAccount.currency
+
+    SenalDialog(title = "New transfer", onDismiss = onDismiss) {
+        if (activeAccounts.size < 2) {
+            Text(
+                text = "Create a second account to transfer between accounts.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Signal,
+            )
+            Spacer(Modifier.height(12.dp))
+        }
+
+        ChoiceField(
+            label = "From account",
+            value = fromName,
+            options = activeAccounts.map { it.id to "${it.name} · ${it.currency}" },
+            onSelect = { id -> id?.let(onFromAccountChange) },
+            enabled = !form.saving && activeAccounts.isNotEmpty(),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        ChoiceField(
+            label = "To account",
+            value = toName,
+            options = activeAccounts.map { it.id to "${it.name} · ${it.currency}" },
+            onSelect = { id -> id?.let(onToAccountChange) },
+            enabled = !form.saving && activeAccounts.isNotEmpty(),
+        )
+        Spacer(Modifier.height(12.dp))
+
+        SenalTextField(
+            value = form.date,
+            onValueChange = onDateChange,
+            label = "Date (YYYY-MM-DD)",
+            placeholder = "2026-12-12",
+            enabled = !form.saving,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        SenalTextField(
+            value = form.amountRaw,
+            onValueChange = onAmountChange,
+            label = "Amount (minor units)",
+            placeholder = "1000",
+            keyboardType = KeyboardType.Number,
+            enabled = !form.saving,
+        )
+        minorUnitPreview(form.amountRaw, fromCurrency, signed = false)?.let { preview ->
+            Spacer(Modifier.height(4.dp))
+            SenalLabel(preview, color = Muted)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SenalTextField(
+            value = form.toAmountRaw,
+            onValueChange = onToAmountChange,
+            label = "To amount (optional, minor units)",
+            placeholder = if (crossCurrency) "Required for $toCurrency" else "Same as amount",
+            keyboardType = KeyboardType.Number,
+            enabled = !form.saving,
+        )
+        if (crossCurrency) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "Required when the accounts use different currencies.",
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+            )
+        }
+        minorUnitPreview(form.toAmountRaw, toCurrency, signed = false)?.let { preview ->
+            Spacer(Modifier.height(4.dp))
+            SenalLabel(preview, color = Muted)
+        }
+        Spacer(Modifier.height(12.dp))
+
+        SenalTextField(
+            value = form.description,
+            onValueChange = onDescriptionChange,
+            label = "Description",
+            placeholder = "Optional",
+            enabled = !form.saving,
+        )
+        Spacer(Modifier.height(12.dp))
+
+        SenalTextField(
+            value = form.notes,
+            onValueChange = onNotesChange,
+            label = "Notes",
+            placeholder = "Optional",
+            enabled = !form.saving,
+        )
+
+        form.error?.let { message ->
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyMedium,
+                color = Signal,
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Row(Modifier.fillMaxWidth()) {
+            SenalButton(
+                text = if (form.saving) "Saving" else "Save",
+                onClick = onSave,
+                enabled = !form.saving,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            SenalButton(
+                text = "Cancel",
+                onClick = onDismiss,
+                enabled = !form.saving,
+                variant = SenalButtonVariant.Secondary,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
 internal fun ChoiceField(
     label: String,
     value: String,
@@ -283,14 +441,21 @@ internal fun ConfirmDeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val name = item.counterparty ?: item.description ?: "this move"
-    val message = when {
-        !showSync -> "Delete $name? This removes it from this device."
-        item.unsyncedCreate ->
-            "Delete $name? It has not reached the server, so it will be removed from this device."
-        else -> "Delete $name? It stays in the outbox until the server confirms the delete."
+    val isTransfer = item.transferId != null
+    val name = item.counterparty ?: item.description
+        ?: if (isTransfer) "this transfer" else "this move"
+    val title = if (isTransfer) "Delete transfer" else "Delete move"
+    val message = if (isTransfer) {
+        "Delete transfer? Both linked transactions will be deleted."
+    } else {
+        when {
+            !showSync -> "Delete $name? This removes it from this device."
+            item.unsyncedCreate ->
+                "Delete $name? It has not reached the server, so it will be removed from this device."
+            else -> "Delete $name? It stays in the outbox until the server confirms the delete."
+        }
     }
-    SenalDialog(title = "Delete move", onDismiss = onDismiss) {
+    SenalDialog(title = title, onDismiss = onDismiss) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodyMedium,

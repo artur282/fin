@@ -78,6 +78,7 @@ fun SettingsScreen(
     onReplayOnboarding: () -> Unit = {},
     preferences: PreferencesViewModel? = null,
     onConnectServer: () -> Unit = {},
+    serverToolsContent: (@Composable () -> Unit)? = null,
 ) {
     val syncState = syncStatus?.state?.collectAsStateWithLifecycle()
     val sync = syncState?.value
@@ -295,6 +296,11 @@ fun SettingsScreen(
 
         if (fxRates != null) {
             FxRatesCard(fxRates, showPending = localProfile == null)
+            Spacer(Modifier.height(16.dp))
+        }
+
+        if (localProfile == null && serverToolsContent != null) {
+            serverToolsContent()
             Spacer(Modifier.height(16.dp))
         }
 

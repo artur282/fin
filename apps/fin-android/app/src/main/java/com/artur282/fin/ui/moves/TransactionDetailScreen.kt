@@ -63,8 +63,10 @@ fun TransactionDetailScreen(
     ) {
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(
-            title = "Move",
-            subtitle = move?.let { "Offline move · ${it.date}" } ?: "Offline move",
+            title = if (move?.transferId != null) "Transfer" else "Move",
+            subtitle = move?.let {
+                if (it.transferId != null) "Linked transfer · ${it.date}" else "Offline move · ${it.date}"
+            } ?: "Offline move",
             onBack = onBack,
         )
         Spacer(Modifier.height(16.dp))
@@ -97,7 +99,14 @@ fun TransactionDetailScreen(
                 SenalDivider()
                 SenalKeyValueRow(label = "Account", value = move.accountName)
                 SenalDivider()
-                SenalKeyValueRow(label = "Category", value = move.categoryName ?: "No category")
+                SenalKeyValueRow(
+                    label = "Category",
+                    value = if (move.transferId != null) {
+                        "Transfer between accounts"
+                    } else {
+                        move.categoryName ?: "No category"
+                    },
+                )
                 SenalDivider()
                 SenalKeyValueRow(
                     label = "State",
@@ -122,14 +131,22 @@ fun TransactionDetailScreen(
             }
             Spacer(Modifier.height(16.dp))
 
+            if (move.transferId == null) {
+                SenalButton(
+                    text = "Edit",
+                    onClick = { viewModel.openEdit(move) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
+            } else {
+                SenalLabel(
+                    "Linked transfer: delete removes both rows. Edit it from a new transfer.",
+                    color = Muted,
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             SenalButton(
-                text = "Edit",
-                onClick = { viewModel.openEdit(move) },
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            SenalButton(
-                text = "Delete",
+                text = if (move.transferId != null) "Delete transfer" else "Delete",
                 onClick = { viewModel.requestDelete(move) },
                 variant = SenalButtonVariant.Danger,
                 modifier = Modifier.fillMaxWidth(),

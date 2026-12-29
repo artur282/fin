@@ -67,6 +67,9 @@ import com.artur282.fin.ui.features.SubscriptionsViewModel
 import com.artur282.fin.ui.home.HomeScreen
 import com.artur282.fin.ui.home.HomeViewModel
 import com.artur282.fin.ui.i18n.UiLanguage
+import com.artur282.fin.data.api.TransferCreateRequest
+import com.artur282.fin.data.api.TransferDto
+import com.artur282.fin.ui.moves.TransferActions
 import com.artur282.fin.ui.login.LoginScreen
 import com.artur282.fin.ui.login.LoginViewModel
 import com.artur282.fin.ui.moves.MovesScreen
@@ -75,6 +78,10 @@ import com.artur282.fin.ui.moves.TransactionDetailScreen
 import com.artur282.fin.ui.onboarding.OnboardingScreen
 import com.artur282.fin.ui.onboarding.OnboardingViewModel
 import com.artur282.fin.ui.reports.ReportsScreen
+import com.artur282.fin.ui.settings.DevicesViewModel
+import com.artur282.fin.ui.settings.ServerExportViewModel
+import com.artur282.fin.ui.settings.ServerToolsSection
+import com.artur282.fin.ui.settings.currentDeviceIdFromAccessToken
 import com.artur282.fin.ui.reports.ReportsViewModel
 import com.artur282.fin.ui.settings.BackupViewModel
 import com.artur282.fin.ui.settings.FxRatesViewModel
@@ -259,11 +266,22 @@ private fun MainShell(
     }
     // Hoisted so the Moves list and the move detail share one instance, its
     // form/delete state and its notices.
+    val transferActions = object : TransferActions {
+        override suspend fun create(request: TransferCreateRequest): TransferDto =
+            if (local) container.localFeatureApi.createTransfer(request)
+            else container.api.createTransfer(request)
+
+        override suspend fun delete(transferId: String) {
+            if (local) container.localFeatureApi.deleteTransfer(transferId)
+            else container.api.deleteTransfer(transferId)
+        }
+    }
     val movesViewModel: MovesViewModel = viewModel(
         factory = MovesViewModel.factory(
             repository = container.movesRepository,
             store = container.localStore,
             onWritten = { syncStatus?.syncNow() },
+            transfers = transferActions,
         ),
     )
     // Hoisted so Home, the accounts list and the account detail share one form
@@ -428,6 +446,33 @@ private fun MainShell(
                             backup = backup,
                         )
                     } else {
+                        val serverToolsContent: (@Composable () -> Unit)? = if (!local) {
+                            val exportViewModel: ServerExportViewModel = viewModel(
+                                key = "server-export",
+                                factory = ServerExportViewModel.factory(
+                                    exportData = { container.api.exportData() },
+                                ),
+                            )
+                            val devicesViewModel: DevicesViewModel = viewModel(
+                                key = "server-devices",
+                                factory = DevicesViewModel.factory(
+                                    devices = { container.api.devices() },
+                                    revoke = { container.api.revokeDevice(it) },
+                                    currentDeviceId = {
+                                        currentDeviceIdFromAccessToken(
+                                            container.tokenStore.accessToken(),
+                                        )
+                                    },
+                                    onCurrentDeviceRevoked = { container.session.onExpired() },
+                                ),
+                            )
+                            val content: @Composable () -> Unit = {
+                                ServerToolsSection(exportViewModel, devicesViewModel)
+                            }
+                            content
+                        } else {
+                            null
+                        }
                         SettingsScreen(
                             email = email,
                             baseUrl = baseUrl,
@@ -460,6 +505,7 @@ private fun MainShell(
                             onReplayOnboarding = onReplayOnboarding,
                             preferences = preferencesViewModel,
                             onConnectServer = { showConnect = true },
+                            serverToolsContent = serverToolsContent,
                         )
                     }
                 }
