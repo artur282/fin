@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.ui.components.SenalButton
@@ -27,6 +29,7 @@ import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.theme.Ink
@@ -129,14 +132,17 @@ fun AccountsScreen(
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (visible.isEmpty()) {
-                SenalEmptyState(
-                    when {
-                        state.loading -> "Loading accounts"
-                        activeFilter == AccountListFilter.ARCHIVED -> "No archived accounts"
-                        activeFilter == AccountListFilter.ACTIVE -> "No active accounts"
-                        else -> "No accounts yet"
-                    },
-                )
+                if (state.loading) {
+                    SenalLoading("Loading accounts")
+                } else {
+                    SenalEmptyState(
+                        when {
+                            activeFilter == AccountListFilter.ARCHIVED -> "No archived accounts"
+                            activeFilter == AccountListFilter.ACTIVE -> "No active accounts"
+                            else -> "No accounts yet"
+                        },
+                    )
+                }
             } else {
                 visible.forEachIndexed { index, item ->
                     if (index > 0) SenalDivider()
@@ -171,7 +177,8 @@ private fun AccountRow(item: AccountItem, showSyncState: Boolean, onClick: () ->
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

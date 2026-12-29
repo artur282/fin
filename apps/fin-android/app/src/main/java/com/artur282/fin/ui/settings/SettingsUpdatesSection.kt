@@ -16,6 +16,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.data.update.UpdateManager
 import com.artur282.fin.data.update.UpdatePhase
@@ -131,7 +134,12 @@ private fun UpdateProgressBar(update: UpdateUiState) {
         modifier = Modifier
             .fillMaxWidth()
             .height(2.dp)
-            .background(Paper),
+            .background(Paper)
+            .semantics {
+                if (fraction != null) {
+                    progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+                }
+            },
     ) {
         if (fraction != null) {
             Box(

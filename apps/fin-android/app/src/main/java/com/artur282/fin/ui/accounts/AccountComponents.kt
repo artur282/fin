@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.data.ACCOUNT_TYPES
 import com.artur282.fin.ui.components.SenalButton
@@ -189,7 +191,8 @@ private fun AccountChoiceField(
                 .fillMaxWidth()
                 .background(if (enabled) Paper else LightGray)
                 .border(2.dp, Ink)
-                .clickable(enabled = enabled) { expanded = !expanded }
+                .heightIn(min = 48.dp)
+                .clickable(enabled = enabled, role = Role.Button) { expanded = !expanded }
                 .padding(horizontal = 12.dp, vertical = 14.dp),
         ) {
             Text(value, style = MaterialTheme.typography.bodyLarge, color = Ink)
@@ -201,7 +204,8 @@ private fun AccountChoiceField(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .heightIn(min = 48.dp)
+                            .clickable(role = Role.Button) {
                                 expanded = false
                                 onSelect(id)
                             }
