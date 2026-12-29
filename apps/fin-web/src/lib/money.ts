@@ -128,18 +128,31 @@ export function formatMinor(
   if (!Number.isSafeInteger(amountMinor)) {
     throw new Error("amount must be an integer number of minor units");
   }
-  const digits = minorUnitDigits(currency);
+  const code = normalizeCurrency(currency);
+  const digits = minorUnitDigits(code);
   const major = amountMinor / 10 ** digits;
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency: normalizeCurrency(currency),
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(major);
-  } catch {
-    return `${major.toFixed(digits)} ${normalizeCurrency(currency)}`;
+  if (code.length === 3) {
+    try {
+      return new Intl.NumberFormat(locale, {
+        style: "currency",
+        currency: code,
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      }).format(major);
+    } catch {
+      // Unknown 3-letter codes fall through to the grouped code formatter.
+    }
   }
+  // Wide currency codes (USDC, USDT, TOKEN…) are not valid ISO 4217 codes for
+  // Intl; keep the grouped major-unit + code shape the API formats.
+  const negative = amountMinor < 0;
+  const magnitude = BigInt(Math.abs(amountMinor));
+  const scale = 10n ** BigInt(digits);
+  const whole = magnitude / scale;
+  const fraction = magnitude % scale;
+  const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const decimal = digits > 0 ? `.${fraction.toString().padStart(digits, "0")}` : "";
+  return `${negative ? "-" : ""}${grouped}${decimal} ${code}`;
 }
 
 /** Derive an account balance: opening balance plus every transaction amount. */

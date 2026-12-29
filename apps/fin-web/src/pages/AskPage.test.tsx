@@ -703,7 +703,7 @@ describe("AskPage", () => {
         opening_balance_minor: 150000,
       }),
     );
-    expect(await screen.findByText('Created account "Ahorro USDC" (1500.00 USDC).')).toBeTruthy();
+    expect(await screen.findByText('Created account "Ahorro USDC" (1,500.00 USDC).')).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole("button", { name: "Confirm" })[0] as HTMLElement);
     await waitFor(() =>

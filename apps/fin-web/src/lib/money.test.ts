@@ -88,6 +88,14 @@ describe("formatMinor", () => {
     expect(formatMinor(500, "JPY")).toBe("¥500");
   });
 
+  it("formats wide currency codes with grouping and the code", () => {
+    expect(formatMinor(150000, "USDC")).toBe("1,500.00 USDC");
+    expect(formatMinor(-150000, "usdc")).toBe("-1,500.00 USDC");
+    expect(formatMinor(0, "USDC")).toBe("0.00 USDC");
+    expect(formatMinor(123456789, "USDT")).toBe("1,234,567.89 USDT");
+    expect(formatMinor(123456789, "TOKEN")).toBe("1,234,567.89 TOKEN");
+  });
+
   it("rejects fractional minor units", () => {
     expect(() => formatMinor(12.5, "EUR")).toThrow(/integer/i);
   });
