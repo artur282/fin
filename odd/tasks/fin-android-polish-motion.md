@@ -25,7 +25,7 @@ A4. The user's pre-existing `AGENTS.md` edit is not part of this feature.
 
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
-| T1 | S1 | inline | pending | |
+| T1 | S1 | inline | done | `LocalizedText.kt`, `I18nDictionary.kt`, `MovesComponents.kt`; `LocalizedTextTest` green |
 | T2 | S2 | inline | pending | |
 | T3 | S3 | inline | pending | |
 | T4 | S4 | inline | pending | |
@@ -38,3 +38,5 @@ L1 (user, verbatim): "usa AVD liviano para ver como quedo la interfaz de la apli
 L2 (user, verbatim): "si empieza"
 
 L3: Review visit recorded in `.unslop-anything/visits/2026-12-29-1502-android-main.md`; issue #110 opened. Approved scope: fix batch plus motion within Señal.
+
+L4 (T1): `LocalizedText.kt` adds subtitle, report-note and excluded-count patterns and applies `preserveCase` to pattern results (ALL-CAPS sources stay uppercase). `I18nDictionary.kt` adds `new transfer`, Ajustes detail, Welcome helper, Setup, API key hint, FX help paragraph keys and changes `dismiss` to `Ocultar`. Move and transfer forms translate the account name before composing `Efectivo · EUR`. `LocalizedTextTest` covers the new keys, patterns and English identity; focused run green in 42 s.

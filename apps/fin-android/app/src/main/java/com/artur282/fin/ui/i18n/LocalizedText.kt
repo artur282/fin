@@ -174,6 +174,29 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("^Showing first (\\d+) of (\\d+) rows$", RegexOption.IGNORE_CASE) to { m ->
         "Mostrando ${m.groupValues[1]} de ${m.groupValues[2]} filas"
     },
+    Regex("^Monthly overview · (\\d{4}-\\d{2}) · ([A-Z0-9]{3,10})$", RegexOption.IGNORE_CASE) to { m ->
+        "Resumen mensual · ${m.groupValues[1]} · ${m.groupValues[2]}"
+    },
+    Regex("^Monthly report · (\\d{4}-\\d{2}) · ([A-Z0-9]{3,10})$", RegexOption.IGNORE_CASE) to { m ->
+        "Reporte mensual · ${m.groupValues[1]} · ${m.groupValues[2]}"
+    },
+    Regex("^(\\d+) transactions? in other currencies excluded$", RegexOption.IGNORE_CASE) to { m ->
+        val count = m.groupValues[1]
+        "$count ${if (count == "1") "transacción en otra moneda excluida" else "transacciones en otras monedas excluidas"}"
+    },
+    Regex("^Only ([A-Z0-9]+) transactions are included; (\\d+) transactions in other currencies are excluded because v1 has no FX conversion\\.$", RegexOption.IGNORE_CASE) to { m ->
+        val count = m.groupValues[2]
+        "Solo se incluyen transacciones en ${m.groupValues[1]}; $count ${if (count == "1") "transacción en otra moneda queda excluida" else "transacciones en otras monedas quedan excluidas"} porque la v1 no tiene conversión de monedas."
+    },
+    Regex("^Only ([A-Z0-9]+) transactions are included; (\\d+) transactions? in other currencies (?:is|are) excluded because no FX rate applies\\.$", RegexOption.IGNORE_CASE) to { m ->
+        val count = m.groupValues[2]
+        "Solo se incluyen transacciones en ${m.groupValues[1]}; $count ${if (count == "1") "transacción en otra moneda queda excluida" else "transacciones en otras monedas quedan excluidas"} porque no hay tipo de cambio aplicable."
+    },
+    Regex("^Converted (\\d+) transactions? to ([A-Z0-9]+) using FX rates; (\\d+) transactions? in other currencies (?:is|are) excluded because no FX rate applies\\.$", RegexOption.IGNORE_CASE) to { m ->
+        val converted = m.groupValues[1]
+        val excluded = m.groupValues[3]
+        "Se convirtieron $converted ${if (converted == "1") "transacción" else "transacciones"} a ${m.groupValues[2]} con tipos de cambio; $excluded ${if (excluded == "1") "transacción en otra moneda queda excluida" else "transacciones en otras monedas quedan excluidas"} porque no hay tipo de cambio aplicable."
+    },
 )
 
 private fun translateCore(core: String): String {
@@ -187,7 +210,7 @@ private fun translateCore(core: String): String {
     }
     for ((regex, replace) in PATTERNS) {
         val match = regex.matchEntire(core)
-        if (match != null) return replace(match)
+        if (match != null) return preserveCase(core, replace(match))
     }
     val labelValue = Regex("^([A-Za-z][A-Za-z ]{1,30}):\\s+(.+)$").matchEntire(core)
     if (labelValue != null) {

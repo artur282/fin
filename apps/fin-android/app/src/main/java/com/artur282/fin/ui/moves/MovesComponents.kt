@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -102,7 +103,7 @@ internal fun MoveFormDialog(
     val accountsForCurrency = selectableAccounts.filter { it.currency == selectedCurrency }
         .ifEmpty { selectableAccounts }
     val accountName = accountsForCurrency.firstOrNull { it.id == form.accountId }
-        ?.let { "${it.name} · ${it.currency}" }
+        ?.let { "${translateUiText(it.name)} · ${it.currency}" }
         ?: "Select account"
     val categoryName = form.categoryId
         ?.let { id -> categories.firstOrNull { it.id == id }?.name }
@@ -132,7 +133,7 @@ internal fun MoveFormDialog(
         ChoiceField(
             label = "Account",
             value = accountName,
-            options = accountsForCurrency.map { it.id to "${it.name} · ${it.currency}" },
+            options = accountsForCurrency.map { it.id to "${translateUiText(it.name)} · ${it.currency}" },
             onSelect = { id -> id?.let(onAccountChange) },
             enabled = !form.saving && accountsForCurrency.isNotEmpty(),
         )
@@ -267,8 +268,8 @@ internal fun TransferFormDialog(
     val activeAccounts = accounts.filter { it.archivedAt == null }
     val fromAccount = activeAccounts.firstOrNull { it.id == form.fromAccountId }
     val toAccount = activeAccounts.firstOrNull { it.id == form.toAccountId }
-    val fromName = fromAccount?.let { "${it.name} · ${it.currency}" } ?: "Select account"
-    val toName = toAccount?.let { "${it.name} · ${it.currency}" } ?: "Select account"
+    val fromName = fromAccount?.let { "${translateUiText(it.name)} · ${it.currency}" } ?: "Select account"
+    val toName = toAccount?.let { "${translateUiText(it.name)} · ${it.currency}" } ?: "Select account"
     val fromCurrency = fromAccount?.currency ?: "EUR"
     val toCurrency = toAccount?.currency ?: fromCurrency
     val crossCurrency = fromAccount != null && toAccount != null &&
