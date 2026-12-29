@@ -106,6 +106,14 @@ class HomePresentationTest {
     }
 
     @Test
+    fun accountMonogramUsesFirstLetterOrDot() {
+        assertEquals("E", accountMonogram("Efectivo"))
+        assertEquals("C", accountMonogram("  cash"))
+        assertEquals("•", accountMonogram(""))
+        assertEquals("•", accountMonogram("   "))
+    }
+
+    @Test
     fun monthStatsUsesSignalToneForNegativeNet() {
         val report = MonthlyReportDto(
             month = "2026-12",

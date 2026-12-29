@@ -36,6 +36,10 @@ internal fun homeFailedWithoutData(
     report: MonthlyReportDto?,
 ): Boolean = error != null && balances.isEmpty() && report == null
 
+/** First letter of a visible account name, for the row monogram plate. */
+internal fun accountMonogram(name: String): String =
+    name.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "•"
+
 /** Builds the three flat stat rows shown in the monthly overview card. */
 internal fun monthStats(report: MonthlyReportDto): List<MonthStat> {
     val currency = report.currency
