@@ -41,6 +41,26 @@ Android and the desktop app show two choices:
   collapsed and no raw micros. Nothing is fetched in the background.
   Android (Room schema v3) and desktop (SQLite schema v5) mirror `fx_rates` alongside the
   other six entities; local backups include optional `fx_rates`.
+- Android local **feature parity** (issue #106): Home, Moves, Accounts, Reports and
+  Settings as before, plus the whole **More** tab with no server connection:
+  Budgets (weekly/monthly/quarterly/yearly status, suggestions, create/edit/delete),
+  Goals (priority, linked-account progress, required monthly, months left and buffer),
+  Subscriptions (manual create/edit with `direction` expense/income, confirm/ignore/
+  cancel/delete and on-device detection), Forecast, AI Ask (provider metadata in Room,
+  API key in Android Keystore-backed `EncryptedSharedPreferences` file
+  `fin_secure_ai_keys`, direct provider calls, bounded local context, citations,
+  attachments and Confirm/Discard drafts for transactions, recurring items, goals and
+  budgets), AI providers (add/test/remove without echoing the key, `mock` works offline),
+  Receipts OCR (vision provider, deterministic category suggestion and duplicates),
+  monthly summary and anomaly explanation, CSV Imports (mapping inference, preview,
+  commit and duplicate skipping), Plan (allocation, 50/30/20 settings, projection,
+  plan vs real, runway, planned events with settle/post/recurrence, reminders and
+  investments) and Framework (deterministic Spanish/English parse plus optional AI
+  draft, preview and per-section apply). Reports shows the AI summary and anomalies
+  cards in local mode too. Local planning, framework, AI-provider and import tables are
+  device-local: they are not part of the outbox uploaded when connecting to a server
+  later. See [Limits](#limits) in the Android README for the remaining server-only
+  items.
 - Desktop local **Ask** (the default view at `/`): configure a provider and API key in
   **Settings → AI providers**. Provider metadata (provider, model, optional base URL,
   enabled flag, last use/error) lives in localStorage under
@@ -73,18 +93,18 @@ Android and the desktop app show two choices:
 
 ## What needs a server
 
-Forecast, CSV/PDF imports (including scanned-PDF OCR fallback), receipt OCR, AI monthly
-summaries/anomalies/categorization/framework parsing, full server export, device
-management, password reset/email verification, subscription detection, linked two-account
-transfers and the planning framework (allocation, planned events, scenarios, runway,
-reminders, investments and goal milestones) are server features (manual recurring
-expenses/income, budgets with local suggestions, goals and Ask drafts for transactions,
-subscriptions, goals and budgets work locally). Desktop local Ask and the
-online FX lookup work without a server; Android local mode keeps Ask server-only. In local
-mode unavailable features say they are not available on this device and never ask the user
-to connect to a server (the local backup is a separate local feature). The Plan page and
-the transfer form show that local-mode notice instead of calling the server, and report
-anomalies show the same kind of notice.
+Full server export, device management, password reset/email verification, multi-device
+sync and the server-side PDF import extraction (including scanned-PDF OCR fallback),
+learned AI category rules/categorization endpoints, linked two-account transfers and
+goal-milestone management UI remain server features. Web/desktop still use the server
+for forecast, imports, AI summaries/anomalies/framework parsing and subscription
+detection; Android local profiles compute those on the device as described above
+(local CSV imports only; PDF upload is rejected with a clear message). Manual recurring
+expenses/income, budgets with local suggestions, goals and Ask drafts work locally on
+Android and desktop. Desktop local Ask and the online FX lookup work without a server.
+In local mode unavailable features say they are not available on this device and never
+ask the user to connect to a server (the local backup is a separate local feature). The
+Android transfer form and goal milestones screen are not implemented in either mode.
 
 ## Connecting a server later
 

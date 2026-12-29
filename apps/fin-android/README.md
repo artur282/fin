@@ -11,16 +11,19 @@ A local profile can connect to an empty server account later; the local outbox
 is uploaded before the first bootstrap. It can also export its ledger to a
 versioned JSON file and restore it on the same device or on the desktop; see
 [Backup and restore](#backup-and-restore). Accounts can be created, edited,
-archived and unarchived on the device. In server mode a **More** tab opens
+archived and unarchived on the device. The **More** tab opens
 Budgets, Goals (savings plans), Subscriptions, Forecast, AI Ask (chat thread
 with history, image/PDF attachments and draft Confirm/Dismiss), AI providers,
-Receipts (OCR with expense/income direction), Imports and Categories (create,
-rename, bucket, delete), and Reports adds the AI monthly summary and anomalies
-cards; local mode hides those server features and explains they need a
-connected server. Subscriptions, budgets and goals stay read-only mirrors in the
-offline ledger; see [Limits](#limits). First run shows an onboarding tour for
-language, default currency, AI provider/API key (server only) and first account;
-Settings edits the same preferences and can replay the tour. The default
+Receipts (OCR with expense/income direction), Imports, Plan, Framework and
+Categories (create, rename, bucket, delete) in both server and local profiles;
+Reports adds the AI monthly summary and anomalies cards in both modes. A local
+profile computes budgets, suggestions, goals, forecast, subscription detection,
+CSV imports, the planning framework, receipt OCR, AI summaries/anomalies and
+Ask directly on the device with the user's own provider key; nothing asks to
+connect a server. First run shows an onboarding tour for language, default
+currency, AI provider/API key (stored on the device for local profiles) and
+first account; Settings edits the same preferences and can replay the tour.
+See [Limits](#limits) for the remaining server-only items. The default
 currency is only a default: Moves lets each expense pick a currency among the
 accounts that hold it. Preferred language `es` localizes the Compose interface
 (buttons, titles, dialogs, fields, hints, errors and onboarding) through a
@@ -113,15 +116,22 @@ rejects cleartext.
   local mode foreign rows convert with the latest rate on or before each
   transaction date, direct pair then reciprocal, using integer-only half-away
   rounding like the API.
-- **Plan and Framework (server features, #82/#83)** — Plan manages allocation settings, plan vs real, planned events (create/settle/post/delete), reminders (complete/delete) and investments (add/delete + totals) plus the allocation/pocket summary, runway and projection; Framework accepts a .md/.txt file or pasted text, previews the parsed draft and warnings, and applies the sections you choose (accounts, categories, goal/milestones, planned events, investments, reminders and the FX conversion rate). Currency fields accept 3-10 uppercase alphanumeric codes (USDC, USDT, BTC).
-- **More (server features)** — Budgets shows the current month's status with
-  alert colours, create/edit/delete and suggestions; Goals shows capped progress
-  with the linked balance; Subscriptions detects and confirms/ignores/deletes;
-  Forecast loads 3/6/12-month projections with renewals; AI Ask answers with
-  citations; AI providers adds, tests and removes providers without echoing the
-  key; Receipts runs OCR and creates the transaction; Imports infers the CSV
-  mapping, previews rows and commits. Server-mode Reports adds the AI summary
-  and anomalies cards.
+- **Plan and Framework (#82/#83, local since #106)** — Plan manages allocation settings, plan vs real, planned events (create/settle/post/delete), reminders (complete/delete) and investments (add/delete + totals) plus the allocation/pocket summary, runway and projection; Framework accepts a .md/.txt file or pasted text, previews the parsed draft and warnings, and applies the sections you choose (accounts, categories, goal/milestones, planned events, investments, reminders and the FX conversion rate). Currency fields accept 3-10 uppercase alphanumeric codes (USDC, USDT, BTC). In local mode the deterministic parser, formulas and Room-backed stores run on the device; the optional AI framework draft uses the configured local provider.
+- **More (server and local profiles, #81/#106)** — Budgets shows the
+  current month's status with alert colours (weekly/monthly/quarterly/yearly),
+  create/edit/delete and suggestions; Goals shows capped progress, the linked
+  balance, priority and required monthly/months left; Subscriptions adds,
+  edits (with expense/income direction), detects and confirms/ignores/cancels/
+  deletes; Forecast loads 3/6/12-month projections with renewals; AI Ask
+  answers with citations and confirms/discards transaction, recurring item,
+  goal and budget drafts; AI providers adds, tests and removes providers
+  without echoing the key; Receipts runs OCR and creates the transaction;
+  Imports infers the CSV mapping, previews rows and commits. In local mode the
+  provider key is stored only in Android Keystore-backed
+  `EncryptedSharedPreferences` (`fin_secure_ai_keys`), Room holds the provider
+  metadata and all formulas run on the device; PDF imports are rejected locally
+  with a clear message. Reports adds the AI summary and anomalies cards in both
+  modes.
 - **Accounts** — Home lists active balances with **New account**, **All
   accounts** and **Archived** entries. The accounts list filters All / Active /
   Archived and opens the account detail, which has **Edit account** and
@@ -322,13 +332,20 @@ sync semantics are unchanged; Room opens the file through
   encrypted only when exported with a passphrase.
 - **Single user per install.** A server sign-out clears the local ledger; a
   local sign-out keeps it. There is no multi-account switching.
-- **Offline mirror scope.** Transactions, accounts and FX rates are edited in
-  the offline ledger; budgets, goals, subscriptions, forecast, AI, receipts and
-  imports and category management require a connected server and are managed
-  from the More screens (subscriptions, budgets and goals remain read-only
-  mirrors in Room; local mode still has no linked transfers or category CRUD). Accounts cannot be deleted on Android (archive instead), and
-  changing an account currency is refused while live transactions exist.
-  A local profile starts with one seeded `Cash` account and seven categories.
+- **Offline mirror scope.** The seven synced entities plus categories,
+  budgets, goals and subscriptions are fully editable in the local ledger, and
+  the More screens (forecast, AI, receipts, CSV imports, plan, framework) run
+  on the device with no server. Local-planning, framework, AI-provider and
+  import tables are device-local: connecting to a server later uploads only the
+  seven-entity outbox (transactions, accounts, categories, budgets, goals,
+  subscriptions, FX rates). Still server-only or not implemented on Android:
+  linked two-account transfers, PDF imports (local CSV only; the server has
+  PDF/OCR extraction), learned AI category rules and AI categorization
+  endpoints, goal-milestone management UI, full server export, device/session
+  management and password reset. Accounts cannot be deleted on Android (archive
+  instead), and changing an account currency is refused while live transactions
+  exist. A local profile starts with one seeded `Cash` account and seven
+  categories.
 - **Bounded conflict UI.** Conflicts are resolved per mutation (use server or
   retry), not merged field by field.
 - **Background timing is the OS's.** WorkManager starts the 6-hour job when the
@@ -368,21 +385,25 @@ Source of truth: `design/senal/tokens.json`. Applied in `ui/theme`.
 
 ## Local store
 
-`fin.db` (Room schema v3, encrypted with SQLCipher, exported to `app/schemas/`) has nine tables; the
-v2 -> v3 migration creates `fx_rates` and keeps every existing row:
+`fin.db` (Room schema v4, encrypted with SQLCipher, exported to `app/schemas/`) has
+seventeen tables; the v3 -> v4 migration adds the feature fields and device-local tables and keeps every
+existing row:
 
 | Table | Contents |
 | --- | --- |
-| `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals`, `fx_rates` | the seven sync mirrors; ids/versions/soft deletes and the API payload fields |
+| `accounts`, `categories`, `transactions`, `subscriptions`, `budgets`, `goals`, `fx_rates` | the seven sync mirrors; ids/versions/soft deletes and the API payload fields (bucket, transfer_id, direction, priority, source) |
 | `outbox_mutations` | one pending `create`/`update`/`delete` per entity, stable `mutation_id`, `base_version`, canonical payload, conflict state |
 | `sync_state` | `last_seq`, `last_sync_at`, `bootstrap_done` and the per-install client UUID |
+| `planning_settings`, `planned_events`, `reminders`, `investments`, `goal_milestones` | device-local planning data for Plan and Framework apply |
+| `framework_documents`, `local_ai_providers`, `local_imports` | device-local framework previews, AI provider metadata (keys stay in Keystore-backed storage) and CSV import previews |
 
 Money is stored as Long minor units and dates as ISO-8601 strings. DAO reads are
 Flows filtered by `deleted_at IS NULL`; every multi-row write (bootstrap replace,
 push outcome, pull page, local seed, backup restore) is a single Room transaction.
-Tokens and the local profile never enter Room. Account and FX rate management
-write their mirror tables and `outbox_mutations`. A backup restore needs no
-schema change: it reuses the existing tables.
+Tokens and the local profile never enter Room. Categories, budgets, goals and
+subscriptions write their mirror tables and `outbox_mutations`; the device-local
+tables never enter the outbox. Backups keep the seven-entity projection; see
+[Backup and restore](#backup-and-restore).
 
 ## Layout
 
@@ -397,7 +418,11 @@ app/src/main/java/com/artur282/fin/
   data/auth/TokenStore.kt       encrypted token and local-profile storage
   data/auth/ProfileStore.kt     local profile contract
   data/local/                   local profile, seed, Room ledger, connect/upload,
-                                backup format, validator, encryption and restore
+                                backup format/validator/encryption/restore and the
+                                server-less feature layer: LocalFeatureApi,
+                                LocalEntityWriter, LocalFormulas, LocalFrameworkParser,
+                                LocalImports, LocalAiRepository/LocalAiClient/Prompts/Parsing,
+                                EncryptedLocalAiKeyStore
   data/api/                     Ktor client, DTOs, error envelope, sync endpoints
   data/db/                      Room entities, DAOs, SQLCipher database, key store,
                                 plaintext migration, payload mapping
