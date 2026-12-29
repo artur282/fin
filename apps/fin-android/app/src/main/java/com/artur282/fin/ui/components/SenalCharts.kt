@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.domain.Money
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
@@ -157,8 +158,10 @@ fun SenalSignedBarChart(
     title: String? = null,
     chartHeight: Dp = 148.dp,
 ) {
-    val summary = senalChartSummary(values, currency)
-    val description = if (title.isNullOrBlank()) summary else title + ". " + summary
+    val localizedValues = values.map { it.copy(label = translateUiText(it.label)) }
+    val summary = senalChartSummary(localizedValues, currency)
+    val localizedTitle = title?.let { translateUiText(it) }
+    val description = if (localizedTitle.isNullOrBlank()) summary else localizedTitle + ". " + summary
     val density = LocalDensity.current
     val baselinePx = with(density) { 2.dp.toPx() }
     val gapPx = with(density) { 12.dp.toPx() }
