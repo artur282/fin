@@ -460,6 +460,117 @@ async def test_ask_accepts_pdf_text_attachment(
     assert "Maria Perez" in attachment["text"]
 
 
+async def test_ask_accepts_text_and_markdown_attachments(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-text@example.com")
+    await _add_provider(ai_client, headers)
+    captured: list[Any] = []
+
+    async def fake(
+        settings: Any,
+        row: Any,
+        messages: Any,
+        *,
+        model: Any,
+        response_schema: Any,
+        max_tokens: Any,
+    ) -> ChatResponse:
+        captured.append(messages)
+        return ChatResponse(
+            provider=row.provider,
+            model=model or row.model,
+            text=json.dumps(
+                {
+                    "answer": "Resumen de los archivos listo.",
+                    "insufficient_data": False,
+                    "citations": {"transaction_ids": [], "aggregate_ids": ["month.net"]},
+                    "tool_calls": [],
+                    "proposed_actions": [],
+                }
+            ),
+            usage=_usage(),
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", fake)
+    markdown_text = "# Plan\n\n- Ahorro 20%\n"
+    notes_text = "Notas de la transferencia"
+    response = await ai_client.post(
+        "/v1/ai/ask",
+        json={
+            "question": "Resumí los archivos",
+            "attachments": [
+                {
+                    "filename": "plan.md",
+                    "media_type": "text/markdown",
+                    "data_base64": base64.b64encode(markdown_text.encode()).decode("ascii"),
+                },
+                {
+                    "filename": "notas.txt",
+                    "media_type": "text/plain",
+                    "data_base64": base64.b64encode(notes_text.encode()).decode("ascii"),
+                },
+            ],
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    payload = json.loads(captured[0][-1].content)
+    facts = payload["data"]["attachments"]
+    assert [fact["filename"] for fact in facts] == ["plan.md", "notas.txt"]
+    assert [fact["kind"] for fact in facts] == ["markdown", "text"]
+    assert facts[0]["text"] == markdown_text.strip()
+    assert facts[1]["text"] == notes_text
+    assert facts[0]["truncated"] is False
+    assert facts[0]["chars"] == len(markdown_text.strip())
+
+
+async def test_ask_rejects_invalid_text_attachment(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-bad-text@example.com")
+    await _add_provider(ai_client, headers)
+
+    async def must_not_call(*args: Any, **kwargs: Any) -> ChatResponse:
+        raise AssertionError("provider must not be called for invalid attachments")
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", must_not_call)
+    invalid_utf8 = await ai_client.post(
+        "/v1/ai/ask",
+        json={
+            "question": "Leé este archivo",
+            "attachments": [
+                {
+                    "filename": "bad.txt",
+                    "media_type": "text/plain",
+                    "data_base64": base64.b64encode(b"\xff\xfe").decode("ascii"),
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert invalid_utf8.status_code == 400, invalid_utf8.text
+    assert invalid_utf8.json()["error"]["message"] == "attachment is not valid UTF-8 text"
+
+    empty = await ai_client.post(
+        "/v1/ai/ask",
+        json={
+            "question": "Leé este archivo",
+            "attachments": [
+                {
+                    "filename": "empty.md",
+                    "media_type": "text/markdown",
+                    "data_base64": base64.b64encode(b"  \n\t ").decode("ascii"),
+                }
+            ],
+        },
+        headers=headers,
+    )
+    assert empty.status_code == 400, empty.text
+    assert empty.json()["error"]["message"] == "attachment text is empty"
+
+
 async def test_ask_attachment_validation_errors(
     ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

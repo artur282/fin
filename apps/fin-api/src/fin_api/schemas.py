@@ -779,7 +779,14 @@ class AIAskHistoryMessage(APIModel):
 
 class AIAskAttachment(APIModel):
     filename: str = Field(min_length=1, max_length=160)
-    media_type: Literal["image/png", "image/jpeg", "image/webp", "application/pdf"]
+    media_type: Literal[
+        "image/png",
+        "image/jpeg",
+        "image/webp",
+        "application/pdf",
+        "text/plain",
+        "text/markdown",
+    ]
     data_base64: str = Field(min_length=1, max_length=8_000_000)
 
 

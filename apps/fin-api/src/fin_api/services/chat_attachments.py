@@ -27,6 +27,9 @@ from fin_api.services.ocr import (
 from fin_api.services.pdf_import import render_pdf_pages
 
 MAX_PDF_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_TEXT_ATTACHMENT_BYTES = 5 * 1024 * 1024
+MAX_TEXT_ATTACHMENT_CHARS = 8000
+TEXT_MEDIA_TYPES = {"text/plain": "text", "text/markdown": "markdown"}
 MAX_PDF_TEXT_PAGES = 5
 MAX_PDF_TEXT_CHARS = 8000
 MIN_PDF_TEXT_CHARS = 20
@@ -139,6 +142,39 @@ async def prepare_chat_attachments(
     results: list[dict[str, Any]] = []
     for attachment in attachments:
         raw = _decode_base64(attachment.data_base64)
+        if attachment.media_type in TEXT_MEDIA_TYPES:
+            if len(raw) > MAX_TEXT_ATTACHMENT_BYTES:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "attachment text is too large",
+                    details={"bytes": len(raw), "max_bytes": MAX_TEXT_ATTACHMENT_BYTES},
+                )
+            try:
+                decoded = raw.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "attachment is not valid UTF-8 text",
+                    details={"filename": attachment.filename},
+                ) from exc
+            text = decoded.replace("\x00", "").strip()
+            if not text:
+                raise AppError(
+                    ErrorCode.INVALID_INPUT,
+                    "attachment text is empty",
+                    details={"filename": attachment.filename},
+                )
+            bounded = text[:MAX_TEXT_ATTACHMENT_CHARS]
+            results.append(
+                {
+                    "filename": attachment.filename,
+                    "kind": TEXT_MEDIA_TYPES[attachment.media_type],
+                    "chars": len(text),
+                    "text": bounded,
+                    "truncated": len(text) > len(bounded),
+                }
+            )
+            continue
         if attachment.media_type == "application/pdf":
             if len(raw) > MAX_PDF_ATTACHMENT_BYTES:
                 raise AppError(
