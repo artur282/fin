@@ -1,6 +1,7 @@
 package com.artur282.fin.ui.features
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,6 +12,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AIProviderDto
@@ -31,6 +40,7 @@ import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
@@ -81,7 +91,9 @@ fun AiProvidersScreen(
             Spacer(Modifier.height(12.dp))
         }
         state.notice?.let { message ->
-            FeatureMessage(message)
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(message)
+            }
             Spacer(Modifier.height(8.dp))
         }
         state.status?.let { status ->
@@ -119,7 +131,11 @@ fun AiProvidersScreen(
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.providers.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading providers" else "No providers yet")
+                if (state.loading) {
+                    SenalLoading("Loading providers")
+                } else {
+                    SenalEmptyState("No providers yet")
+                }
             } else {
                 state.providers.forEachIndexed { index, provider ->
                     if (index > 0) SenalDivider()
@@ -186,36 +202,69 @@ private fun ProviderRow(
     onTest: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val testLabel = translateUiText("Test") + " " + provider.provider
+    val removeLabel = translateUiText("Remove") + " " + provider.provider
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
         ) {
-            Text(
-                text = provider.provider.uppercase() + " · " + provider.model,
-                style = MaterialTheme.typography.titleMedium,
-                color = Ink,
-                modifier = Modifier.weight(1f),
-            )
-            SenalLabel(if (provider.enabled) "ENABLED" else "DISABLED", color = if (provider.enabled) Positive else Muted)
-        }
-        provider.baseUrl?.takeIf { it.isNotBlank() }?.let {
-            Spacer(Modifier.height(2.dp))
-            SenalLabel(it, color = Muted)
-        }
-        provider.lastError?.takeIf { it.isNotBlank() }?.let {
-            Spacer(Modifier.height(2.dp))
-            SenalLabel("Last error: " + it, color = Signal)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = provider.provider.uppercase() + " · " + provider.model,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Ink,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                SenalLabel(
+                    providerStatusLabel(provider.enabled),
+                    color = if (provider.enabled) Positive else Muted,
+                )
+            }
+            provider.baseUrl?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Muted,
+                    modifier = Modifier.fillMaxWidth(),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            provider.lastError?.takeIf { it.isNotBlank() }?.let {
+                Spacer(Modifier.height(2.dp))
+                SenalLabel("Last error: " + it, color = Signal)
+            }
         }
         testResult?.let {
             Spacer(Modifier.height(2.dp))
-            FeatureMessage(it, isError = it.startsWith("Failed"))
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(it, isError = providerTestFailed(it))
+            }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            SenalMicroButton(text = "Test", onClick = onTest, enabled = !busy)
-            SenalMicroButton(text = "Remove", onClick = onDelete, enabled = !busy)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+        ) {
+            SenalMicroButton(
+                text = "Test",
+                onClick = onTest,
+                enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = testLabel },
+            )
+            SenalMicroButton(
+                text = "Remove",
+                onClick = onDelete,
+                enabled = !busy,
+                modifier = Modifier.semantics { contentDescription = removeLabel },
+            )
         }
     }
 }
@@ -279,21 +328,34 @@ private fun AddProviderDialog(
                 onClick = { enabled = !enabled },
                 enabled = !saving,
                 variant = SenalButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics {
+                        toggleableState = if (enabled) ToggleableState.On else ToggleableState.Off
+                    },
             )
             validationError?.let { message ->
                 Spacer(Modifier.height(8.dp))
-                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Signal,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
             Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 SenalButton(
-                    text = if (saving) "Adding" else "Add",
+                    text = "Add",
                     onClick = { onSave(provider, model, apiKey, baseUrl, enabled) },
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(0.dp))
                 SenalButton(
                     text = "Cancel",
                     onClick = onDismiss,
@@ -301,6 +363,10 @@ private fun AddProviderDialog(
                     variant = SenalButtonVariant.Secondary,
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (saving) {
+                Spacer(Modifier.height(8.dp))
+                SenalLoading("Adding")
             }
         }
     }

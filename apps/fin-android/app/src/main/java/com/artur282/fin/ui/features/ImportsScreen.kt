@@ -3,6 +3,7 @@ package com.artur282.fin.ui.features
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,23 +21,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.WarningInk
 
 private const val MAX_IMPORT_BYTES = 10 * 1024 * 1024
+private const val PREVIEW_ROWS_SHOWN = 8
 
 @Composable
 fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -45,6 +55,10 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
     var picker by remember { mutableStateOf(false) }
     var accountPicker by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var pendingAction by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.busy) {
+        if (!state.busy) pendingAction = null
+    }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
             var isPdf = false
@@ -124,22 +138,24 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             Spacer(Modifier.height(12.dp))
         }
         localError?.let { message ->
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            ImportsInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.validationError?.let { message ->
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            ImportsInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let { message ->
-            FeatureMessage(message)
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(message)
+            }
             Spacer(Modifier.height(8.dp))
         }
 
         SenalCard {
             SenalSectionTitle("File and account")
             Spacer(Modifier.height(6.dp))
-            SenalKeyValueRow(
+            SenalField(
                 label = "File",
                 value = state.filename.ifBlank { "No file selected" },
             )
@@ -149,7 +165,7 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             }
             SenalDivider()
             val account = state.accounts.firstOrNull { it.id == state.accountId }
-            SenalKeyValueRow(
+            SenalField(
                 label = "Account",
                 value = account?.let { it.name + " · " + it.currency } ?: "Select an account",
             )
@@ -171,17 +187,27 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             )
             if (state.loadingAccounts) {
                 Spacer(Modifier.height(4.dp))
-                SenalLabel("Loading accounts", color = Muted)
+                SenalLoading("Loading accounts")
+            } else if (state.accounts.isEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                SenalEmptyState("No active accounts")
             }
         }
         Spacer(Modifier.height(16.dp))
 
         SenalButton(
-            text = if (state.busy && state.infer == null) "Inferring" else "Infer mapping",
-            onClick = viewModel::inferMapping,
+            text = "Infer mapping",
+            onClick = {
+                pendingAction = "infer"
+                viewModel.inferMapping()
+            },
             enabled = !state.busy,
             modifier = Modifier.fillMaxWidth(),
         )
+        if (state.busy && pendingAction == "infer") {
+            Spacer(Modifier.height(4.dp))
+            SenalLoading("Inferring")
+        }
 
         state.infer?.let { infer ->
             Spacer(Modifier.height(12.dp))
@@ -211,11 +237,18 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             }
             Spacer(Modifier.height(12.dp))
             SenalButton(
-                text = if (state.busy && state.preview == null) "Previewing" else "Preview import",
-                onClick = viewModel::previewImport,
+                text = "Preview import",
+                onClick = {
+                    pendingAction = "preview"
+                    viewModel.previewImport()
+                },
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.busy && pendingAction == "preview") {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Previewing")
+            }
         }
 
         state.preview?.let { preview ->
@@ -228,21 +261,62 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
                 SenalKeyValueRow(label = "Rows with errors", value = preview.rowsError.toString(), valueColor = if (preview.rowsError > 0) Signal else Ink)
                 SenalDivider()
                 SenalKeyValueRow(label = "Duplicates", value = preview.duplicates.toString())
-                preview.rows.filter { it.error != null }.take(5).forEach { row ->
+                val fallbackCurrency = state.accounts.firstOrNull { it.id == state.accountId }?.currency.orEmpty()
+                preview.rows.take(PREVIEW_ROWS_SHOWN).forEach { row ->
+                    val summary = importPreviewRowSummary(row, fallbackCurrency)
                     SenalDivider()
-                    SenalLabel(
-                        "Row " + row.rowIndex.toString() + ": " + row.error.orEmpty(),
-                        color = Signal,
-                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .semantics(mergeDescendants = true) {},
+                    ) {
+                        Text(
+                            text = summary.title,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Ink,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (summary.detail.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = summary.detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Muted,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        SenalLabel(
+                            text = summary.statusLabel,
+                            color = when (summary.status) {
+                                ImportPreviewRowStatus.Error -> Signal
+                                ImportPreviewRowStatus.Duplicate -> WarningInk
+                                ImportPreviewRowStatus.Ok -> Positive
+                            },
+                        )
+                    }
+                }
+                if (preview.rows.size > PREVIEW_ROWS_SHOWN) {
+                    SenalDivider()
+                    Spacer(Modifier.height(4.dp))
+                    FeatureHint("Showing first $PREVIEW_ROWS_SHOWN of ${preview.rows.size} rows")
                 }
             }
             Spacer(Modifier.height(12.dp))
             SenalButton(
-                text = if (state.busy) "Committing" else "Commit import",
-                onClick = viewModel::commitImport,
+                text = "Commit import",
+                onClick = {
+                    pendingAction = "commit"
+                    viewModel.commitImport()
+                },
                 enabled = !state.busy,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.busy && pendingAction == "commit") {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Committing")
+            }
         }
 
         state.commit?.let { commit ->
@@ -273,4 +347,16 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             onDismiss = { accountPicker = false },
         )
     }
+}
+
+@Composable
+private fun ImportsInlineError(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = Signal,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }

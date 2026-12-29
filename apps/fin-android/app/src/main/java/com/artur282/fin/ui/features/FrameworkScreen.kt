@@ -2,6 +2,7 @@ package com.artur282.fin.ui.features
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
@@ -20,12 +26,15 @@ import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
+import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
-import com.artur282.fin.ui.theme.Muted
 
 @Composable
 fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -58,11 +67,13 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
         )
         Spacer(Modifier.height(12.dp))
         state.error?.let {
-            FeatureMessage(it, isError = true)
+            SenalErrorCard(message = it)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let {
-            FeatureMessage(it)
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(it)
+            }
             Spacer(Modifier.height(8.dp))
         }
 
@@ -92,11 +103,19 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
             }
             Spacer(Modifier.height(10.dp))
             SenalButton(
-                text = if (state.loading) "Parsing" else "Parse framework",
+                text = "Parse framework",
                 onClick = viewModel::parse,
                 enabled = !state.loading && !state.applying && state.content.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.loading) {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Parsing")
+            }
+            if (state.document == null && !state.loading) {
+                Spacer(Modifier.height(4.dp))
+                SenalEmptyState("No parsed framework yet")
+            }
         }
         Spacer(Modifier.height(12.dp))
 
@@ -114,7 +133,7 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
                 SenalKeyValueRow("Income items", draft.income.size.toString())
                 SenalKeyValueRow("Expense items", draft.expenses.size.toString())
                 SenalKeyValueRow("Categories", draft.categories.size.toString())
-                SenalKeyValueRow("Goal", draft.goal?.name ?: "—")
+                SenalField("Goal", draft.goal?.name ?: "—")
                 draft.goal?.let {
                     SenalKeyValueRow(
                         "Goal target",
@@ -128,7 +147,7 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
                 SenalKeyValueRow("Pocket scenarios", draft.pocketScenarios.size.toString())
                 draft.accounts.forEach { account ->
                     SenalDivider()
-                    SenalKeyValueRow(
+                    SenalField(
                         account.name,
                         "${Money.format(account.balanceMinor, account.currency)} · ${account.type}",
                     )
@@ -151,20 +170,28 @@ fun FrameworkScreen(viewModel: FrameworkViewModel, onBack: () -> Unit, modifier:
                     Triple("FX conversion rate", state.applyConversion, "conversion"),
                 ).forEach { (label, enabled, key) ->
                     SenalButton(
-                        text = label + ": " + if (enabled) "ON" else "OFF",
+                        text = frameworkToggleLabel(label, enabled),
                         onClick = { viewModel.toggleApply(key) },
                         enabled = !state.loading && !state.applying && document.status != "applied",
                         variant = SenalButtonVariant.Secondary,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics {
+                                toggleableState = if (enabled) ToggleableState.On else ToggleableState.Off
+                            },
                     )
                     Spacer(Modifier.height(4.dp))
                 }
                 SenalButton(
-                    text = if (state.applying) "Applying" else "Apply to ledger",
+                    text = "Apply to ledger",
                     onClick = viewModel::apply,
                     enabled = !state.loading && !state.applying && document.status != "applied",
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (state.applying) {
+                    Spacer(Modifier.height(4.dp))
+                    SenalLoading("Applying")
+                }
             }
             Spacer(Modifier.height(12.dp))
         }

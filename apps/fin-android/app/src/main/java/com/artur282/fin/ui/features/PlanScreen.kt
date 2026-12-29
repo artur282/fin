@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.features
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,6 +10,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,6 +19,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AllocationBucketDto
@@ -25,16 +33,17 @@ import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
+import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
-import com.artur282.fin.ui.components.SenalMicroButton
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.theme.Muted
 import java.time.LocalDate
-import java.util.Locale
 
 @Composable
 fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -55,12 +64,18 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
         )
         Spacer(Modifier.height(12.dp))
         state.error?.let {
-            FeatureMessage(it, isError = true)
+            SenalErrorCard(message = it, onRetry = viewModel::load)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let {
-            FeatureMessage(it)
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(it)
+            }
             Spacer(Modifier.height(8.dp))
+        }
+        if (state.actionBusy) {
+            SenalLoading("Saving")
+            Spacer(Modifier.height(4.dp))
         }
 
         state.allocation?.let { allocation ->
@@ -89,6 +104,14 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
             }
             Spacer(Modifier.height(12.dp))
         }
+        if (state.allocation == null && state.loading) {
+            SenalCard {
+                SenalSectionTitle("Allocation")
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Loading allocation")
+            }
+            Spacer(Modifier.height(12.dp))
+        }
 
         PlanSettingsCard(state, viewModel)
         Spacer(Modifier.height(12.dp))
@@ -98,16 +121,17 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
             Spacer(Modifier.height(8.dp))
             val runway = state.runway
             if (runway == null) {
-                FeatureHint(if (state.loading) "Loading runway" else "No runway data yet")
+                if (state.loading) {
+                    SenalLoading("Loading runway")
+                } else {
+                    SenalEmptyState("No runway data yet")
+                }
             } else {
                 SenalKeyValueRow("Total assets", Money.format(runway.totalAssetsMinor, runway.currency))
                 SenalDivider()
                 SenalKeyValueRow("Monthly essential", Money.format(runway.monthlyEssentialMinor, runway.currency))
                 SenalDivider()
-                SenalKeyValueRow(
-                    "Months covered",
-                    runway.monthsCovered?.let { String.format(Locale.US, "%.2f", it) } ?: "—",
-                )
+                SenalKeyValueRow("Months covered", formatRunwayMonthsCovered(runway.monthsCovered))
                 SenalDivider()
                 SenalKeyValueRow("3-month target", Money.format(runway.target3MonthsMinor, runway.currency))
                 SenalKeyValueRow("6-month target", Money.format(runway.target6MonthsMinor, runway.currency))
@@ -132,12 +156,16 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
             )
             Spacer(Modifier.height(8.dp))
             SenalButton(
-                text = if (state.projectionLoading) "Loading" else "Load projection",
+                text = "Load projection",
                 onClick = viewModel::loadProjection,
                 enabled = !state.projectionLoading,
                 variant = SenalButtonVariant.Secondary,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.projectionLoading) {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Loading")
+            }
             val projection = state.projection
             if (projection != null) {
                 Spacer(Modifier.height(8.dp))
@@ -158,6 +186,7 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
                                 ),
                             style = MaterialTheme.typography.bodySmall,
                             color = Muted,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
                 }
@@ -173,12 +202,16 @@ fun PlanScreen(viewModel: PlanViewModel, onBack: () -> Unit, modifier: Modifier 
             SenalTextField(state.planTo, viewModel::onPlanToChange, label = "To (YYYY-MM)")
             Spacer(Modifier.height(8.dp))
             SenalButton(
-                text = if (state.planVsRealLoading) "Loading" else "Load plan vs real",
+                text = "Load plan vs real",
                 onClick = viewModel::loadPlanVsReal,
                 enabled = !state.planVsRealLoading,
                 variant = SenalButtonVariant.Secondary,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.planVsRealLoading) {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Loading")
+            }
             state.planVsReal?.let { pvr ->
                 Spacer(Modifier.height(8.dp))
                 FeatureHint("Currency " + pvr.currency + " · " + pvr.rows.size + " months")
@@ -233,7 +266,7 @@ private fun PlanSettingsCard(state: PlanUiState, viewModel: PlanViewModel) {
         SenalTextField(income, { income = it }, label = "Expected monthly income (minor units)")
         Spacer(Modifier.height(8.dp))
         SenalButton(
-            text = if (state.actionBusy) "Saving" else "Save allocation settings",
+            text = "Save allocation settings",
             onClick = { viewModel.saveSettings(needs, wants, savings, income) },
             enabled = !state.actionBusy,
             variant = SenalButtonVariant.Secondary,
@@ -254,28 +287,41 @@ private fun PlannedEventsCard(state: PlanUiState, viewModel: PlanViewModel) {
     var include by rememberSaveable { mutableStateOf(true) }
     var accountId by rememberSaveable { mutableStateOf<String?>(null) }
     var picker by remember { mutableStateOf<String?>(null) }
+    val settleLabel = translateUiText("Settle")
+    val postLabel = translateUiText("Post")
+    val deleteLabel = translateUiText("Delete")
 
     SenalCard {
         SenalSectionTitle("Planned events")
         Spacer(Modifier.height(8.dp))
         if (state.events.isEmpty()) {
-            FeatureHint(if (state.loading) "Loading planned events" else "No planned events yet")
+            if (state.loading) {
+                SenalLoading("Loading planned events")
+            } else {
+                SenalEmptyState("No planned events yet")
+            }
         } else {
             state.events.forEachIndexed { index, event ->
                 if (index > 0) SenalDivider()
                 Spacer(Modifier.height(8.dp))
-                SenalLabel(event.name + " · " + event.date + " · " + event.direction)
-                SenalKeyValueRow(
-                    label = event.scenario + " · " + event.status + " · " + event.recurrence,
-                    value = Money.format(event.amountMinor, event.currency),
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                ) {
+                    SenalLabel(event.name + " · " + event.date + " · " + event.direction)
+                    SenalKeyValueRow(
+                        label = event.scenario + " · " + event.status + " · " + event.recurrence,
+                        value = Money.format(event.amountMinor, event.currency),
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
                     text = "Settle",
                     onClick = { viewModel.settleEvent(event.id) },
                     enabled = !state.actionBusy && event.status != "settled",
                     variant = SenalButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$settleLabel ${event.name}" },
                 )
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
@@ -283,7 +329,9 @@ private fun PlannedEventsCard(state: PlanUiState, viewModel: PlanViewModel) {
                     onClick = { viewModel.postEvent(event.id) },
                     enabled = !state.actionBusy && event.status != "cancelled",
                     variant = SenalButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$postLabel ${event.name}" },
                 )
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
@@ -291,7 +339,9 @@ private fun PlannedEventsCard(state: PlanUiState, viewModel: PlanViewModel) {
                     onClick = { viewModel.deleteEvent(event.id) },
                     enabled = !state.actionBusy,
                     variant = SenalButtonVariant.Danger,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$deleteLabel ${event.name}" },
                 )
             }
         }
@@ -328,7 +378,11 @@ private fun PlannedEventsCard(state: PlanUiState, viewModel: PlanViewModel) {
             text = "Projection: " + if (include) "included" else "excluded",
             onClick = { include = !include },
             variant = SenalButtonVariant.Secondary,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    toggleableState = if (include) ToggleableState.On else ToggleableState.Off
+                },
         )
         Spacer(Modifier.height(6.dp))
         val accountLabel = state.accounts.firstOrNull { it.id == accountId }?.name ?: "No linked account"
@@ -340,7 +394,7 @@ private fun PlannedEventsCard(state: PlanUiState, viewModel: PlanViewModel) {
         )
         Spacer(Modifier.height(8.dp))
         SenalButton(
-            text = if (state.actionBusy) "Saving" else "Add planned event",
+            text = "Add planned event",
             onClick = {
                 viewModel.saveEvent(name, date, direction, amount, currency, scenario, recurrence, include, accountId)
                 name = ""
@@ -381,28 +435,40 @@ private fun RemindersCard(state: PlanUiState, viewModel: PlanViewModel) {
     var due by rememberSaveable { mutableStateOf(LocalDate.now().toString()) }
     var cadence by rememberSaveable { mutableStateOf("none") }
     var picker by remember { mutableStateOf(false) }
+    val completeLabel = translateUiText("Complete")
+    val deleteLabel = translateUiText("Delete")
 
     SenalCard {
         SenalSectionTitle("Reminders")
         Spacer(Modifier.height(8.dp))
         if (state.reminders.isEmpty()) {
-            FeatureHint(if (state.loading) "Loading reminders" else "No reminders yet")
+            if (state.loading) {
+                SenalLoading("Loading reminders")
+            } else {
+                SenalEmptyState("No reminders yet")
+            }
         } else {
             state.reminders.forEachIndexed { index, reminder ->
                 if (index > 0) SenalDivider()
                 Spacer(Modifier.height(6.dp))
-                SenalLabel(reminder.title)
-                FeatureHint(
-                    reminder.dueDate + " · " + reminder.cadence +
-                        if (reminder.completedAt != null) " · completed" else "",
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                ) {
+                    SenalLabel(reminder.title)
+                    FeatureHint(
+                        reminder.dueDate + " · " + reminder.cadence +
+                            if (reminder.completedAt != null) " · completed" else "",
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
                     text = "Complete",
                     onClick = { viewModel.completeReminder(reminder.id) },
                     enabled = !state.actionBusy,
                     variant = SenalButtonVariant.Secondary,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$completeLabel ${reminder.title}" },
                 )
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
@@ -410,7 +476,9 @@ private fun RemindersCard(state: PlanUiState, viewModel: PlanViewModel) {
                     onClick = { viewModel.deleteReminder(reminder.id) },
                     enabled = !state.actionBusy,
                     variant = SenalButtonVariant.Danger,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$deleteLabel ${reminder.title}" },
                 )
             }
         }
@@ -431,7 +499,7 @@ private fun RemindersCard(state: PlanUiState, viewModel: PlanViewModel) {
         )
         Spacer(Modifier.height(8.dp))
         SenalButton(
-            text = if (state.actionBusy) "Saving" else "Add reminder",
+            text = "Add reminder",
             onClick = {
                 viewModel.addReminder(title, due, cadence)
                 title = ""
@@ -462,13 +530,18 @@ private fun InvestmentsCard(state: PlanUiState, viewModel: PlanViewModel) {
     var current by rememberSaveable { mutableStateOf("") }
     var currency by rememberSaveable { mutableStateOf("EUR") }
     var picker by remember { mutableStateOf(false) }
+    val deleteInvestmentLabel = translateUiText("Delete investment")
 
     SenalCard {
         SenalSectionTitle("Investments")
         Spacer(Modifier.height(8.dp))
         val investments = state.investments
         if (investments == null || investments.items.isEmpty()) {
-            FeatureHint(if (state.loading) "Loading investments" else "No investments yet")
+            if (state.loading) {
+                SenalLoading("Loading investments")
+            } else {
+                SenalEmptyState("No investments yet")
+            }
         } else {
             investments.totals.forEach { total ->
                 SenalKeyValueRow(
@@ -479,19 +552,25 @@ private fun InvestmentsCard(state: PlanUiState, viewModel: PlanViewModel) {
             investments.items.forEachIndexed { index, item ->
                 if (index > 0) SenalDivider()
                 Spacer(Modifier.height(6.dp))
-                SenalLabel(item.name + (item.symbol?.let { " · " + it } ?: "") + " · " + item.assetClass)
-                FeatureHint(
-                    "Invested " + Money.format(item.investedMinor, item.currency) +
-                        " · value " + Money.format(item.currentValueMinor, item.currency) +
-                        " · gain " + Money.signed(item.gainMinor, item.currency),
-                )
+                Column(
+                    modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                ) {
+                    SenalLabel(item.name + (item.symbol?.let { " · " + it } ?: "") + " · " + item.assetClass)
+                    FeatureHint(
+                        "Invested " + Money.format(item.investedMinor, item.currency) +
+                            " · value " + Money.format(item.currentValueMinor, item.currency) +
+                            " · gain " + Money.signed(item.gainMinor, item.currency),
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 SenalButton(
                     text = "Delete investment",
                     onClick = { viewModel.deleteInvestment(item.id) },
                     enabled = !state.actionBusy,
                     variant = SenalButtonVariant.Danger,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "$deleteInvestmentLabel ${item.name}" },
                 )
             }
         }
@@ -518,7 +597,7 @@ private fun InvestmentsCard(state: PlanUiState, viewModel: PlanViewModel) {
         SenalTextField(currency, { currency = it }, label = "Currency")
         Spacer(Modifier.height(8.dp))
         SenalButton(
-            text = if (state.actionBusy) "Saving" else "Add investment",
+            text = "Add investment",
             onClick = {
                 viewModel.addInvestment(name, assetClass, invested, current, currency, symbol)
                 name = ""

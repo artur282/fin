@@ -3,6 +3,7 @@ package com.artur282.fin.ui.features
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
@@ -27,16 +31,17 @@ import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.moves.ChoiceField
-import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
-import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 
 @Composable
@@ -90,15 +95,17 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             Spacer(Modifier.height(12.dp))
         }
         localError?.let { message ->
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            ReceiptsInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.validationError?.let { message ->
-            Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+            ReceiptsInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let { message ->
-            FeatureMessage(message)
+            Box(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }) {
+                FeatureMessage(message)
+            }
             Spacer(Modifier.height(8.dp))
         }
         SenalCard {
@@ -107,11 +114,15 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             FeatureHint("Images only (JPEG, PNG or WebP). The server extracts merchant, date and total.")
             Spacer(Modifier.height(12.dp))
             SenalButton(
-                text = if (state.analyzing) "Reading receipt" else "Choose receipt image",
+                text = "Choose receipt image",
                 onClick = { imagePicker = true },
                 enabled = !state.analyzing,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (state.analyzing) {
+                Spacer(Modifier.height(4.dp))
+                SenalLoading("Reading receipt")
+            }
         }
         Spacer(Modifier.height(16.dp))
 
@@ -119,7 +130,7 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             SenalCard {
                 SenalSectionTitle("Detected receipt")
                 Spacer(Modifier.height(6.dp))
-                SenalKeyValueRow(label = "Merchant", value = result.merchant.ifBlank { "—" })
+                SenalField(label = "Merchant", value = result.merchant.ifBlank { "—" })
                 SenalDivider()
                 SenalKeyValueRow(label = "Date", value = result.date.ifBlank { "—" })
                 SenalDivider()
@@ -136,7 +147,7 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
                 SenalKeyValueRow(label = "Provider", value = result.provider + " · " + result.model)
                 if (result.suggestedCategoryName != null) {
                     SenalDivider()
-                    SenalKeyValueRow(
+                    SenalField(
                         label = "Suggested category",
                         value = result.suggestedCategoryName + " (" +
                             result.suggestedCategorySource + ", " +
@@ -149,13 +160,18 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
                 SenalCard {
                     SenalSectionTitle("Possible duplicate")
                     Spacer(Modifier.height(4.dp))
-                    result.duplicateTransactions.forEach { duplicate ->
-                        SenalLabel(
-                            (duplicate.counterparty ?: duplicate.description ?: "Transaction") + " · " +
-                                duplicate.date + " · " +
-                                Money.signed(duplicate.amountMinor, duplicate.currency),
-                            color = Signal,
-                        )
+                    result.duplicateTransactions.forEachIndexed { index, duplicate ->
+                        if (index > 0) Spacer(Modifier.height(4.dp))
+                        Column(
+                            modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {},
+                        ) {
+                            SenalLabel(
+                                (duplicate.counterparty ?: duplicate.description ?: "Transaction") + " · " +
+                                    duplicate.date + " · " +
+                                    Money.signed(duplicate.amountMinor, duplicate.currency),
+                                color = Signal,
+                            )
+                        }
                     }
                 }
             }
@@ -186,21 +202,22 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(4.dp))
-                SenalLabel(
-                    if (state.loadingAccounts) "Loading accounts" else state.accounts.size.toString() + " active accounts",
-                    color = Muted,
-                )
+                when {
+                    state.loadingAccounts -> SenalLoading("Loading accounts")
+                    state.accounts.isEmpty() -> SenalEmptyState("No active accounts")
+                    else -> SenalLabel(state.accounts.size.toString() + " active accounts", color = Muted)
+                }
                 Spacer(Modifier.height(12.dp))
                 SenalButton(
-                    text = when {
-                        state.creating -> "Creating"
-                        state.created -> "Transaction created"
-                        else -> "Create transaction"
-                    },
+                    text = if (state.created) "Transaction created" else "Create transaction",
                     onClick = viewModel::createTransaction,
                     enabled = !state.creating && !state.created,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (state.creating) {
+                    Spacer(Modifier.height(4.dp))
+                    SenalLoading("Creating")
+                }
             }
         }
         Spacer(Modifier.height(32.dp))
@@ -217,4 +234,16 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             onDismiss = { accountPicker = false },
         )
     }
+}
+
+@Composable
+private fun ReceiptsInlineError(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.bodySmall,
+        color = Signal,
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics { liveRegion = LiveRegionMode.Polite },
+    )
 }
