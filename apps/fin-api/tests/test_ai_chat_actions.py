@@ -21,7 +21,15 @@ from reportlab.platypus import Paragraph, SimpleDocTemplate
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
-from fin_api.models import AIUsage, PlannedEvent, User
+from fin_api.models import (
+    AIUsage,
+    FxRate,
+    Investment,
+    PlannedEvent,
+    PlanningSettings,
+    Reminder,
+    User,
+)
 from fin_api.services import ai_gateway
 from tests.helpers import (
     auth_headers,
@@ -766,6 +774,8 @@ async def test_ask_finalizes_subscription_goal_and_budget_drafts(
         "create_subscription",
         "create_goal",
         "create_budget",
+        "create_account",
+        "create_category",
     }
     assert "period" in schema["properties"]["proposed_actions"]["items"]["properties"]
 
@@ -937,3 +947,218 @@ async def test_build_context_includes_goals_and_subscription_direction(
         "amount_formatted": "2,000.00 USD",
     }
     assert context["subscriptions"][0]["direction"] == "income"
+
+
+async def test_ask_proposes_create_account_and_category_drafts(
+    ai_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-create-drafts@example.com")
+    await create_account(ai_client, headers, name="Wallet", currency="USD")
+    await _add_provider(ai_client, headers)
+    captured: list[dict[str, Any]] = []
+
+    async def fake(
+        settings: Any,
+        row: Any,
+        messages: Any,
+        *,
+        model: Any,
+        response_schema: Any,
+        max_tokens: Any,
+    ) -> ChatResponse:
+        captured.append({"messages": messages, "schema": response_schema})
+        return ChatResponse(
+            provider=row.provider,
+            model=model or row.model,
+            text=json.dumps(
+                {
+                    "answer": "Preparé el borrador de la cuenta en USDC y la categoría.",
+                    "insufficient_data": False,
+                    "citations": {"transaction_ids": [], "aggregate_ids": []},
+                    "tool_calls": [],
+                    "proposed_actions": [
+                        {
+                            **_action(
+                                kind="create_account",
+                                direction="income",
+                                amount_minor=150000,
+                                currency="usdc",
+                                account_id=None,
+                                date=None,
+                                counterparty=None,
+                                description="Ahorro en USDC",
+                                name="Ahorro USDC",
+                            ),
+                            "account_type": "savings",
+                        },
+                        {
+                            **_action(
+                                kind="create_account",
+                                direction="income",
+                                amount_minor=0,
+                                currency="BTC",
+                                account_id=None,
+                                date=None,
+                                counterparty=None,
+                                description=None,
+                                name="Cartera BTC",
+                            ),
+                            "account_type": None,
+                        },
+                        {
+                            **_action(
+                                kind="create_category",
+                                direction="expense",
+                                amount_minor=0,
+                                currency="USDC",
+                                account_id=None,
+                                date=None,
+                                counterparty=None,
+                                description=None,
+                                name="Cripto",
+                            ),
+                            "bucket": "savings",
+                        },
+                        # No name: the draft must be dropped.
+                        _action(
+                            kind="create_account",
+                            direction="income",
+                            amount_minor=0,
+                            currency="USDC",
+                            account_id=None,
+                            date=None,
+                            counterparty=None,
+                            description=None,
+                            name=None,
+                        ),
+                    ],
+                }
+            ),
+            usage=_usage(),
+            finish_reason="stop",
+        )
+
+    monkeypatch.setattr(ai_gateway, "_call_provider", fake)
+    response = await ai_client.post(
+        "/v1/ai/ask",
+        json={"question": "Registrá mi ahorro en USDC"},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    actions = response.json()["proposed_actions"]
+    assert [item["kind"] for item in actions] == [
+        "create_account",
+        "create_account",
+        "create_category",
+    ]
+
+    usdc = actions[0]
+    assert usdc["direction"] == "income"
+    assert usdc["amount_minor"] == 150000
+    assert usdc["amount_formatted"] == "1,500.00 USDC"
+    assert usdc["currency"] == "USDC"
+    assert usdc["name"] == "Ahorro USDC"
+    assert usdc["account_type"] == "savings"
+
+    btc = actions[1]
+    assert btc["amount_minor"] == 0
+    assert btc["amount_formatted"] == "0.00 BTC"
+    assert btc["account_type"] == "other"
+
+    category = actions[2]
+    assert category["direction"] == "expense"
+    assert category["name"] == "Cripto"
+    assert category["bucket"] == "savings"
+    assert category["amount_minor"] == 0
+
+    schema = captured[0]["schema"]
+    kinds = schema["properties"]["proposed_actions"]["items"]["properties"]["kind"]["enum"]
+    assert {"create_account", "create_category"} <= set(kinds)
+    system_prompt = captured[0]["messages"][0].content
+    assert "create_account" in system_prompt
+    assert "USDC" in system_prompt
+    assert "NOT a fixed list" in system_prompt
+
+    # Nothing was written by the model/API: drafts live only in the response.
+    accounts = await ai_client.get("/v1/accounts", headers=headers)
+    assert [item["currency"] for item in accounts.json()] == ["USD"]
+
+
+async def test_build_context_includes_whole_app_sections(
+    ai_client: httpx.AsyncClient, db: AsyncEngine
+) -> None:
+    headers = await auth_headers(ai_client, email="chat-whole-app@example.com")
+    account = await create_account(ai_client, headers, name="Wallet", currency="USD")
+    async with AsyncSession(db) as session:
+        user = await session.scalar(select(User).where(User.email == "chat-whole-app@example.com"))
+        assert user is not None
+        user.base_currency = "USD"
+        session.add(
+            PlanningSettings(
+                user_id=user.id,
+                needs_pct=55,
+                wants_pct=25,
+                savings_pct=20,
+                expected_monthly_income_minor=250000,
+            )
+        )
+        session.add(
+            PlannedEvent(
+                user_id=user.id,
+                name="Rent",
+                date=date.today() + timedelta(days=5),
+                direction="expense",
+                amount_minor=80000,
+                currency="USD",
+                recurrence="monthly",
+                account_id=account["id"],
+            )
+        )
+        session.add(
+            Investment(
+                user_id=user.id,
+                name="Index fund",
+                symbol="VOO",
+                asset_class="etf",
+                invested_minor=100000,
+                current_value_minor=110000,
+                currency="USD",
+            )
+        )
+        session.add(
+            Reminder(
+                user_id=user.id,
+                title="Pay rent",
+                due_date=date.today() + timedelta(days=2),
+                cadence="monthly",
+            )
+        )
+        session.add(
+            FxRate(
+                user_id=user.id,
+                from_currency="USD",
+                to_currency="USDC",
+                rate_date=date.today(),
+                rate_micros=1_000_000,
+                source="manual",
+            )
+        )
+        await session.flush()
+
+        context, _, _ = await ai_gateway.build_context(session, user)
+
+    assert context["planning"] == {
+        "needs_pct": 55,
+        "wants_pct": 25,
+        "savings_pct": 20,
+        "expected_monthly_income_minor": 250000,
+        "expected_monthly_income_formatted": "2,500.00 USD",
+    }
+    assert context["planned_events"][0]["name"] == "Rent"
+    assert context["planned_events"][0]["amount_formatted"] == "800.00 USD"
+    assert context["planned_events"][0]["recurrence"] == "monthly"
+    assert context["investments"][0]["name"] == "Index fund"
+    assert context["investments"][0]["current_value_formatted"] == "1,100.00 USD"
+    assert context["reminders"][0]["title"] == "Pay rent"
+    assert context["fx_rates"][0]["from_currency"] == "USD"
+    assert context["fx_rates"][0]["to_currency"] == "USDC"

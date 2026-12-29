@@ -811,6 +811,8 @@ class AIProposedActionOut(BaseModel):
         "create_subscription",
         "create_goal",
         "create_budget",
+        "create_account",
+        "create_category",
     ]
     direction: EventDirection
     amount_minor: int
@@ -828,6 +830,8 @@ class AIProposedActionOut(BaseModel):
     notes: str | None = None
     duplicate_transactions: list[TransactionOut] = Field(default_factory=list)
     period: str | None = None
+    account_type: str | None = None
+    bucket: str | None = None
 
 
 class AIAskResponse(BaseModel):
