@@ -42,6 +42,7 @@ fun SettingsScreen(
     preferences: PreferencesViewModel? = null,
     onConnectServer: () -> Unit = {},
     serverToolsContent: (@Composable () -> Unit)? = null,
+    onBack: (() -> Unit)? = null,
 ) {
     val syncState = syncStatus?.state?.collectAsStateWithLifecycle()
     val sync = syncState?.value
@@ -90,6 +91,7 @@ fun SettingsScreen(
         SenalPageHeader(
             title = "Settings",
             subtitle = if (localProfile != null) "Local profile and app" else "Account and app",
+            onBack = onBack,
         )
         Spacer(Modifier.height(16.dp))
 

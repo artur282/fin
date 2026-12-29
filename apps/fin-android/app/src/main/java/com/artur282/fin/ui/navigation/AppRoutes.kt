@@ -7,8 +7,11 @@ import com.artur282.fin.ui.accounts.AccountListFilter
 import kotlinx.serialization.Serializable
 
 // Type-safe destinations for Navigation Compose 2.10.1. The five top-level
-// routes map to the shell tabs and keep the shell chrome; everything else is
-// pushed as a detail destination.
+// routes map to the shell tabs and keep the shell chrome; everything else
+// (including Settings, reached from More) is pushed as a detail destination.
+
+@Serializable
+data object AskRoute
 
 @Serializable
 data object HomeRoute
@@ -42,20 +45,20 @@ data object ConnectRoute
 
 /** Maps a shell tab to its top-level navigation route. */
 fun routeForTab(tab: FinTab): Any = when (tab) {
+    FinTab.AI -> AskRoute
     FinTab.HOME -> HomeRoute
     FinTab.MOVES -> MovesRoute
     FinTab.REPORTS -> ReportsRoute
     FinTab.MORE -> MoreRoute
-    FinTab.SETTINGS -> SettingsRoute
 }
 
 /** Returns the shell tab for a route, or null when it is a detail destination. */
 fun topLevelTabForRoute(route: Any): FinTab? = when (route) {
+    AskRoute -> FinTab.AI
     HomeRoute -> FinTab.HOME
     MovesRoute -> FinTab.MOVES
     ReportsRoute -> FinTab.REPORTS
     MoreRoute -> FinTab.MORE
-    SettingsRoute -> FinTab.SETTINGS
     else -> null
 }
 
@@ -64,11 +67,11 @@ fun isTopLevelRoute(route: Any): Boolean = topLevelTabForRoute(route) != null
 
 /** Returns the shell tab for the current navigation destination, if any. */
 fun NavDestination.topLevelTab(): FinTab? = when {
+    hasRoute<AskRoute>() -> FinTab.AI
     hasRoute<HomeRoute>() -> FinTab.HOME
     hasRoute<MovesRoute>() -> FinTab.MOVES
     hasRoute<ReportsRoute>() -> FinTab.REPORTS
     hasRoute<MoreRoute>() -> FinTab.MORE
-    hasRoute<SettingsRoute>() -> FinTab.SETTINGS
     else -> null
 }
 

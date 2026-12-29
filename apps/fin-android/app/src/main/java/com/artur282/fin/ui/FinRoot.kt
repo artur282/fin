@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -25,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -70,6 +72,7 @@ import com.artur282.fin.ui.features.GoalsScreen
 import com.artur282.fin.ui.features.GoalsViewModel
 import com.artur282.fin.ui.features.ImportsScreen
 import com.artur282.fin.ui.features.ImportsViewModel
+import com.artur282.fin.ui.features.MORE_SETTINGS_ID
 import com.artur282.fin.ui.features.MoreScreen
 import com.artur282.fin.ui.features.PlanScreen
 import com.artur282.fin.ui.features.PlanViewModel
@@ -88,6 +91,7 @@ import com.artur282.fin.ui.moves.TransactionDetailScreen
 import com.artur282.fin.ui.moves.TransferActions
 import com.artur282.fin.ui.navigation.AccountDetailRoute
 import com.artur282.fin.ui.navigation.AccountListRoute
+import com.artur282.fin.ui.navigation.AskRoute
 import com.artur282.fin.ui.navigation.ConnectRoute
 import com.artur282.fin.ui.navigation.FeatureDetailRoute
 import com.artur282.fin.ui.navigation.HomeRoute
@@ -247,7 +251,7 @@ private fun MainShell(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
-    val selectedTab = currentDestination?.topLevelTab() ?: FinTab.HOME
+    val selectedTab = currentDestination?.topLevelTab() ?: FinTab.AI
     val isTopLevel = currentDestination?.isTopLevelDestination() ?: true
     val email = remember { container.tokenStore.email() }
     val baseUrl = remember { container.tokenStore.baseUrl() }
@@ -322,6 +326,12 @@ private fun MainShell(
     )
     val accountsState by accountsViewModel.state.collectAsStateWithLifecycle()
     val ledger: LedgerReader = if (local) container.localLedger else container.api
+    // Hoisted so the AI chat stays alive while switching tabs; New chat resets it.
+    val featureApi = if (local) container.localFeatureApi else container.api
+    val askViewModel: AskViewModel = viewModel(
+        key = if (local) "ask-local" else "ask-server",
+        factory = AskViewModel.factory(featureApi, { container.session.onExpired() }),
+    )
     val preferencesViewModel: PreferencesViewModel? = if (local) {
         null
     } else {
@@ -361,7 +371,8 @@ private fun MainShell(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = shouldUseNavigationRail(maxWidth.value.roundToInt())
-        val showBottomBar = !useRail && isTopLevel
+        val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+        val showBottomBar = !useRail && isTopLevel && !imeVisible
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -400,10 +411,20 @@ private fun MainShell(
                 ) {
                     NavHost(
                         navController = navController,
-                        startDestination = HomeRoute,
+                        startDestination = AskRoute,
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.TopCenter,
                     ) {
+                        composable<AskRoute> {
+                            AskScreen(
+                                viewModel = askViewModel,
+                                onBack = null,
+                                onOpenProviders = {
+                                    navController.navigate(FeatureDetailRoute(FeatureIds.AI_PROVIDERS))
+                                },
+                            )
+                        }
+
                         composable<HomeRoute> {
                             val homeViewModel: HomeViewModel = viewModel(
                                 key = if (local) "home-local" else "home-server",
@@ -448,7 +469,11 @@ private fun MainShell(
                         composable<MoreRoute> {
                             MoreScreen(
                                 onOpenFeature = { feature ->
-                                    navController.navigate(FeatureDetailRoute(feature))
+                                    if (feature == MORE_SETTINGS_ID) {
+                                        navController.navigate(SettingsRoute)
+                                    } else {
+                                        navController.navigate(FeatureDetailRoute(feature))
+                                    }
                                 },
                             )
                         }
@@ -514,6 +539,7 @@ private fun MainShell(
                                 preferences = preferencesViewModel,
                                 onConnectServer = { navController.navigate(ConnectRoute) },
                                 serverToolsContent = serverToolsContent,
+                                onBack = { navController.popBackStack() },
                             )
                         }
 
@@ -656,7 +682,7 @@ private fun FeatureDetail(
             val vm: AskViewModel = viewModel(
                 factory = AskViewModel.factory(api, onExpired),
             )
-            AskScreen(vm, onBack)
+            AskScreen(viewModel = vm, onBack = onBack)
         }
         FeatureIds.AI_PROVIDERS -> {
             val vm: AiProvidersViewModel = viewModel(

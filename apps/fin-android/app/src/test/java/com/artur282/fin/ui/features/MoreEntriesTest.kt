@@ -7,9 +7,9 @@ import org.junit.Test
 class MoreEntriesTest {
 
     @Test
-    fun exposesElevenDestinationsInThreeOrderedSections() {
-        assertEquals(listOf("Planning", "AI", "Data"), moreSections.map { it.title })
-        assertEquals(listOf(5, 3, 3), moreSections.map { it.entries.size })
+    fun exposesElevenDestinationsInFourOrderedSections() {
+        assertEquals(listOf("Planning", "AI", "Data", "App"), moreSections.map { it.title })
+        assertEquals(listOf(5, 2, 3, 1), moreSections.map { it.entries.size })
 
         val entries = moreSections.flatMap { it.entries }
         assertEquals(11, entries.size)
@@ -20,21 +20,30 @@ class MoreEntriesTest {
                 FeatureIds.SUBSCRIPTIONS,
                 FeatureIds.FORECAST,
                 FeatureIds.PLAN,
-                FeatureIds.ASK,
                 FeatureIds.AI_PROVIDERS,
                 FeatureIds.RECEIPTS,
                 FeatureIds.IMPORTS,
                 FeatureIds.FRAMEWORK,
                 FeatureIds.CATEGORIES,
+                MORE_SETTINGS_ID,
             ),
             entries.map { it.id },
         )
         assertEquals(
-            listOf("BU", "GO", "SU", "FO", "PL", "AI", "PR", "RE", "IM", "FW", "CA"),
+            listOf("BU", "GO", "SU", "FO", "PL", "PR", "RE", "IM", "FW", "CA", "SE"),
             entries.map { it.monogram },
         )
+        assertTrue(entries.none { it.id == FeatureIds.ASK })
         assertTrue(entries.all { it.title.isNotBlank() && it.detail.isNotBlank() })
         assertTrue(entries.all { it.monogram.length in 2..3 && it.monogram == it.monogram.uppercase() })
+    }
+
+    @Test
+    fun settingsEntryIsReachableAndSearchable() {
+        val settings = filterMoreSections("  bAcKuP  ").single()
+        assertEquals("App", settings.title)
+        assertEquals(listOf(MORE_SETTINGS_ID), settings.entries.map { it.id })
+        assertEquals("Settings", settings.entries.single().title)
     }
 
     @Test
@@ -78,9 +87,8 @@ class MoreEntriesTest {
     @Test
     fun keepsSectionAndEntryOrderAcrossMatches() {
         val ledger = filterMoreSections("LEDGER")
-        assertEquals(listOf("AI", "Data"), ledger.map { it.title })
-        assertEquals(listOf(FeatureIds.ASK), ledger[0].entries.map { it.id })
-        assertEquals(listOf(FeatureIds.FRAMEWORK), ledger[1].entries.map { it.id })
+        assertEquals(listOf("Data"), ledger.map { it.title })
+        assertEquals(listOf(FeatureIds.FRAMEWORK), ledger.single().entries.map { it.id })
 
         val plan = filterMoreSections("plan")
         assertEquals(listOf("Planning"), plan.map { it.title })

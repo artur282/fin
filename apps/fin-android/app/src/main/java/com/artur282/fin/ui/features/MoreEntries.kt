@@ -2,6 +2,9 @@ package com.artur282.fin.ui.features
 
 import java.util.Locale
 
+/** Special More entry id that routes to the Settings detail screen. */
+const val MORE_SETTINGS_ID = "settings"
+
 /** A single destination in the More hub. [monogram] is a short square badge label. */
 data class MoreEntry(
     val id: String,
@@ -56,12 +59,6 @@ internal val moreSections: List<MoreSection> = listOf(
         title = "AI",
         entries = listOf(
             MoreEntry(
-                id = FeatureIds.ASK,
-                title = "AI Ask",
-                detail = "Ask questions over your ledger",
-                monogram = "AI",
-            ),
-            MoreEntry(
                 id = FeatureIds.AI_PROVIDERS,
                 title = "AI providers",
                 detail = "Keys, models and connection tests",
@@ -95,6 +92,17 @@ internal val moreSections: List<MoreSection> = listOf(
                 title = "Categories",
                 detail = "Create, rename, bucket or delete categories",
                 monogram = "CA",
+            ),
+        ),
+    ),
+    MoreSection(
+        title = "App",
+        entries = listOf(
+            MoreEntry(
+                id = MORE_SETTINGS_ID,
+                title = "Settings",
+                detail = "Profile, language, backup, sync, updates and server",
+                monogram = "SE",
             ),
         ),
     ),

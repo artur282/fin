@@ -31,6 +31,7 @@ class AppRoutesTest {
 
     @Test
     fun topLevelRoutesSurviveSerializationRoundTrip() {
+        assertEquals(AskRoute, roundTrip(AskRoute))
         assertEquals(HomeRoute, roundTrip(HomeRoute))
         assertEquals(MovesRoute, roundTrip(MovesRoute))
         assertEquals(ReportsRoute, roundTrip(ReportsRoute))
@@ -42,11 +43,11 @@ class AppRoutesTest {
     @Test
     fun tabRouteMappingCoversAllFiveTabs() {
         val expected = mapOf(
+            FinTab.AI to AskRoute,
             FinTab.HOME to HomeRoute,
             FinTab.MOVES to MovesRoute,
             FinTab.REPORTS to ReportsRoute,
             FinTab.MORE to MoreRoute,
-            FinTab.SETTINGS to SettingsRoute,
         )
         assertEquals(FinTab.entries.toSet(), expected.keys)
         expected.forEach { (tab, route) ->
@@ -57,8 +58,19 @@ class AppRoutesTest {
     }
 
     @Test
+    fun aiChatIsTheFirstAndDefaultTab() {
+        assertEquals(FinTab.AI, FinTab.entries.first())
+        assertEquals(AskRoute, routeForTab(FinTab.entries.first()))
+        assertEquals(
+            listOf(FinTab.AI, FinTab.HOME, FinTab.MOVES, FinTab.REPORTS, FinTab.MORE),
+            FinTab.entries,
+        )
+    }
+
+    @Test
     fun detailRoutesAreNotTopLevel() {
         val details = listOf(
+            SettingsRoute,
             AccountListRoute(),
             AccountListRoute(AccountListFilter.ACTIVE),
             AccountListRoute(AccountListFilter.ARCHIVED),

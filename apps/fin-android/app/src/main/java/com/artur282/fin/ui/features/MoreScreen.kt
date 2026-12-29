@@ -55,7 +55,7 @@ fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
             .padding(horizontal = 20.dp),
     ) {
         Spacer(Modifier.height(16.dp))
-        SenalPageHeader(title = "More", subtitle = "Planning, AI and data tools")
+        SenalPageHeader(title = "More", subtitle = "Planning, AI, data and app")
         Spacer(Modifier.height(16.dp))
         SenalTextField(
             value = query,

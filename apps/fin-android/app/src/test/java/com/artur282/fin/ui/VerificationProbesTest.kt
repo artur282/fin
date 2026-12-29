@@ -64,12 +64,13 @@ class VerificationProbesTest {
     // S2: routes, top-level detection and adaptive breakpoint.
     @Test
     fun routesAndBreakpointBoundaries() {
-        listOf(HomeRoute, MovesRoute, ReportsRoute, MoreRoute, SettingsRoute).forEach {
+        listOf(AskRoute, HomeRoute, MovesRoute, ReportsRoute, MoreRoute).forEach {
             assertTrue(isTopLevelRoute(it))
         }
         val details = listOf(
-            AccountListRoute("all"), AccountListRoute("archived"), AccountDetailRoute("acc-1"),
-            MoveDetailRoute("move-1"), FeatureDetailRoute("budgets"), ConnectRoute,
+            SettingsRoute, AccountListRoute("all"), AccountListRoute("archived"),
+            AccountDetailRoute("acc-1"), MoveDetailRoute("move-1"),
+            FeatureDetailRoute("budgets"), ConnectRoute,
         )
         details.forEach { assertFalse(isTopLevelRoute(it)); assertNull(topLevelTabForRoute(it)) }
         assertFalse(shouldUseNavigationRail(-1))
@@ -85,9 +86,9 @@ class VerificationProbesTest {
         assertEquals(
             setOf(
                 FeatureIds.BUDGETS, FeatureIds.GOALS, FeatureIds.SUBSCRIPTIONS,
-                FeatureIds.FORECAST, FeatureIds.PLAN, FeatureIds.ASK,
+                FeatureIds.FORECAST, FeatureIds.PLAN,
                 FeatureIds.AI_PROVIDERS, FeatureIds.RECEIPTS, FeatureIds.IMPORTS,
-                FeatureIds.FRAMEWORK, FeatureIds.CATEGORIES,
+                FeatureIds.FRAMEWORK, FeatureIds.CATEGORIES, MORE_SETTINGS_ID,
             ),
             moreSections.flatMap { it.entries }.map { it.id }.toSet(),
         )
