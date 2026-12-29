@@ -33,7 +33,11 @@ shared consistently by the API and the offline clients.
   is the UTC date of the provider's `time_last_update_utc`. Online rows are saved as
   ordinary per-user rates with `source = "open.er-api.com"` through the same API/local
   endpoints, creating or updating the same pair and date. Users can still enter any
-  manual rate; offline conversion keeps the manual/as-of rules above.
+  manual rate; offline conversion keeps the manual/as-of rules above. The card shows the
+  default currency and the other currencies in use, offers one primary **Update online
+  rates** action for them, and keeps a manual form anchored to the default currency
+  (live `1 FROM = RATE TO` preview, Date and Source under More options); the per-pair
+  **Fetch online rate** fills that form without saving.
 - **Integer micros only.** Rates and conversions use integer arithmetic, never floats.
   Direct conversion is `amount_minor * rate_micros / 1_000_000`; reciprocal conversion is
   `amount_minor * 1_000_000 / rate_micros`; both round half away from zero with integer

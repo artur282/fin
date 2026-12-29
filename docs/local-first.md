@@ -30,11 +30,15 @@ Android and the desktop app show two choices:
   transaction, the seeded account follows the new base currency (onboarding currency step).
 - FX rates: both profiles have an **FX rates** card in Settings to list, add and delete
   per-user rates. Rates carry a `source` label (default `manual`; desktop local mirror
-  schema v5 and backups preserve it). The card also offers an explicit **Fetch online
-  rate** for one pair and **Update online rates** for the base currency, using the free,
-  keyless `open.er-api.com` endpoint (`/v6/latest/<base>`); only the base currency code is
-  sent, the rate date is the provider's UTC update date, and the result is saved as a
-  normal rate with source `open.er-api.com`. Nothing is fetched in the background.
+  schema v5 and backups preserve it). The card shows the default currency and the other
+  currencies in use, offers one primary **Update online rates** action for those
+  currencies, and a manual form anchored to the default currency (`From`, `Rate`, `To`,
+  live `1 EUR = 1.08 USD` preview, Date/Source under More options). A per-pair **Fetch
+  online rate** fills that form without saving. Online lookup uses the free, keyless
+  `open.er-api.com` endpoint (`/v6/latest/<base>`); only the base currency code is sent,
+  the rate date is the provider's UTC update date, and the result is saved as a normal
+  rate with source `open.er-api.com`. Rates list as `1 EUR = 1.08 USD` with older dates
+  collapsed and no raw micros. Nothing is fetched in the background.
   Android (Room schema v3) and desktop (SQLite schema v5) mirror `fx_rates` alongside the
   other six entities; local backups include optional `fx_rates`.
 - Desktop local **Ask** (the default view at `/`): configure a provider and API key in
