@@ -80,7 +80,9 @@ class AskViewModel(
             return
         }
         if (mediaType !in ALLOWED_MEDIA_TYPES) {
-            _state.update { it.copy(validationError = "Attach an image (PNG, JPEG, WebP) or a PDF.") }
+            _state.update {
+                it.copy(validationError = "Attach an image (PNG, JPEG, WebP), a PDF, text or Markdown file.")
+            }
             return
         }
         if (dataBase64.isBlank() || dataBase64.length > MAX_ATTACHMENT_BASE64_CHARS) {
@@ -331,7 +333,14 @@ class AskViewModel(
     companion object {
         private const val MAX_ATTACHMENTS = 4
         private const val MAX_ATTACHMENT_BASE64_CHARS = 7_000_000
-        private val ALLOWED_MEDIA_TYPES = setOf("image/png", "image/jpeg", "image/webp", "application/pdf")
+        private val ALLOWED_MEDIA_TYPES = setOf(
+            "image/png",
+            "image/jpeg",
+            "image/webp",
+            "application/pdf",
+            "text/plain",
+            "text/markdown",
+        )
         private val DRAFT_KINDS = setOf(
             "create_transaction",
             "create_planned_event",

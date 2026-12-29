@@ -590,15 +590,21 @@ class FeatureViewModelsTest {
             ),
         )
         vm.addAttachment("transfer.png", "image/png", "aGVsbG8=")
-        vm.addAttachment("bad.txt", "text/plain", "aGVsbG8=")
-        assertEquals("Attach an image (PNG, JPEG, WebP) or a PDF.", vm.state.value.validationError)
+        vm.addAttachment("bad.gif", "image/gif", "aGVsbG8=")
+        assertEquals(
+            "Attach an image (PNG, JPEG, WebP), a PDF, text or Markdown file.",
+            vm.state.value.validationError,
+        )
+        vm.addAttachment("notes.md", "text/markdown", "aGVsbG8=")
         vm.addAttachment("receipt.png", "image/png", "aGVsbG8=")
         vm.ask()
         advanceUntilIdle()
         val request = api.askRequest
         assertNotNull(request)
         assertEquals("", request?.question)
-        assertEquals(2, request?.attachments?.size)
+        assertEquals(3, request?.attachments?.size)
+        assertEquals("notes.md", request?.attachments?.get(1)?.filename)
+        assertEquals("text/markdown", request?.attachments?.get(1)?.mediaType)
         assertEquals(2, request?.history?.size)
         val turn = vm.state.value.turns.last()
         assertEquals(2, turn.drafts.size)

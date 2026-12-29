@@ -198,8 +198,10 @@ class LocalAiRepository(
         val provider = store.allLocalAiProviders().firstOrNull { it.enabled }
             ?: throw IllegalArgumentException("no AI provider is configured")
         val questionText = request.question.trim().ifEmpty { "Register or analyze this attachment." }
-        val images = attachmentImages(request.attachments)
-        if (request.question.trim().isEmpty() && images.isEmpty()) {
+        val preparedAttachments = prepareAskAttachments(request.attachments)
+        val images = preparedAttachments.images
+        val textFacts = preparedAttachments.texts
+        if (request.question.trim().isEmpty() && images.isEmpty() && textFacts.isEmpty()) {
             throw IllegalArgumentException("Enter a question or attach a receipt.")
         }
         val ledger = buildAskLedger()
@@ -236,12 +238,20 @@ class LocalAiRepository(
                         ),
                     )
                 }
+                val data = if (textFacts.isEmpty()) {
+                    ledger.context
+                } else {
+                    buildJsonObject {
+                        ledger.context.forEach { (key, value) -> put(key, value) }
+                        put("attachments", buildJsonArray { textFacts.forEach { add(it) } })
+                    }
+                }
                 add(
                     LocalAiMessage(
                         role = "user",
                         content = buildJsonObject {
                             put("question", questionText)
-                            put("data", ledger.context)
+                            put("data", data)
                         }.toString(),
                         images = images,
                     ),
@@ -909,7 +919,7 @@ class LocalAiRepository(
         for (attachment in attachments) {
             if (attachment.mediaType == "application/pdf") {
                 throw IllegalArgumentException(
-                    "PDF attachments are not supported in local mode yet. Attach an image instead.",
+                    "PDF attachments are not supported in local mode yet. Attach an image or a text file instead.",
                 )
             }
             if (attachment.mediaType !in IMAGE_MEDIA_TYPES) {
@@ -927,6 +937,71 @@ class LocalAiRepository(
             )
         }
         return images
+    }
+
+    private data class PreparedAskAttachments(
+        val images: List<LocalAiImage>,
+        val texts: List<JsonObject>,
+    )
+
+    private fun prepareAskAttachments(attachments: List<AIQuestionAttachment>): PreparedAskAttachments {
+        if (attachments.size > MAX_ATTACHMENTS) {
+            throw IllegalArgumentException("Up to $MAX_ATTACHMENTS attachments per message.")
+        }
+        val images = ArrayList<LocalAiImage>(attachments.size)
+        val texts = ArrayList<JsonObject>(attachments.size)
+        for (attachment in attachments) {
+            when {
+                attachment.mediaType in TEXT_MEDIA_TYPES -> {
+                    if (attachment.dataBase64.trim().isEmpty()) {
+                        throw IllegalArgumentException("An attachment is empty.")
+                    }
+                    if (attachment.dataBase64.length > MAX_ATTACHMENT_BASE64) {
+                        throw IllegalArgumentException("An attachment exceeds the 5 MiB limit.")
+                    }
+                    val raw = decodeAttachmentBase64(attachment.dataBase64)
+                    if (raw.size > MAX_ATTACHMENT_BYTES) {
+                        throw IllegalArgumentException("An attachment exceeds the 5 MiB limit.")
+                    }
+                    val decoded = raw.toString(Charsets.UTF_8).trim()
+                    if (decoded.isEmpty()) {
+                        throw IllegalArgumentException("An attachment is empty.")
+                    }
+                    val bounded = decoded.take(MAX_TEXT_ATTACHMENT_CHARS)
+                    texts += buildJsonObject {
+                        put("filename", attachment.filename)
+                        put("kind", if (attachment.mediaType == "text/markdown") "markdown" else "text")
+                        put("text", bounded)
+                        if (decoded.length > bounded.length) put("truncated", true)
+                    }
+                }
+                attachment.mediaType == "application/pdf" -> throw IllegalArgumentException(
+                    "PDF attachments are not supported in local mode yet. Attach an image or a text file instead.",
+                )
+                attachment.mediaType in IMAGE_MEDIA_TYPES -> {
+                    if (attachment.dataBase64.trim().isEmpty()) {
+                        throw IllegalArgumentException("An attachment is empty.")
+                    }
+                    if (attachment.dataBase64.length > MAX_ATTACHMENT_BASE64) {
+                        throw IllegalArgumentException("An attachment exceeds the 5 MiB limit.")
+                    }
+                    images += LocalAiImage(
+                        mediaType = attachment.mediaType,
+                        dataBase64 = attachment.dataBase64,
+                    )
+                }
+                else -> throw IllegalArgumentException(
+                    "Only JPEG, PNG, WebP, text or Markdown files are supported locally.",
+                )
+            }
+        }
+        return PreparedAskAttachments(images = images, texts = texts)
+    }
+
+    private fun decodeAttachmentBase64(value: String): ByteArray = try {
+        Base64.getDecoder().decode(value.trim())
+    } catch (_: IllegalArgumentException) {
+        throw IllegalArgumentException("Attachment is not valid base64.")
     }
 
     private fun decodeBase64Strict(value: String): ByteArray = try {
@@ -997,7 +1072,10 @@ class LocalAiRepository(
         const val ASK_HISTORY_CHARS = 4000
         const val MAX_ATTACHMENTS = 4
         const val MAX_ATTACHMENT_BASE64 = 7_000_000
+        const val MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024
+        const val MAX_TEXT_ATTACHMENT_CHARS = 8000
         const val MAX_IMAGE_BYTES = 5 * 1024 * 1024
+        val TEXT_MEDIA_TYPES = setOf("text/plain", "text/markdown")
         const val OCR_DUPLICATE_LIMIT = 5
         const val COMPLETE_MAX_TOKENS = 1024
         val IMAGE_MEDIA_TYPES = setOf("image/jpeg", "image/png", "image/webp")

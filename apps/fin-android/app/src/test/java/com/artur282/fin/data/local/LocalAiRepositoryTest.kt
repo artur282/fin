@@ -558,6 +558,58 @@ class LocalAiRepositoryTest {
     // The request-shape assertions for Ask live in a separate test so the
     // drafts test above stays readable.
     @Test
+    fun askIncludesTextAndMarkdownAttachmentFacts() = runTest {
+        seedAskLedger()
+        val repo0 = repo(MockEngine { error("unused") })
+        repo0.createProvider(
+            AIProviderCreateRequest("openai", "gpt-4.1-mini", apiKey = "sk-secret-key"),
+        )
+        var capturedBody = JsonObject(emptyMap())
+        val engine = MockEngine { request ->
+            capturedBody = Json.parseToJsonElement((request.body as TextContent).text).jsonObject
+            respondJson(
+                openAiResponse(
+                    content = askJson(
+                        answer = "Leí los archivos.",
+                        aggregateIds = listOf("month.net"),
+                    ),
+                ),
+            )
+        }
+        val repo = repo(engine)
+        val markdown = "# Plan\n\n- Ahorro 20%\n"
+        val notes = "Transferencia de María"
+        repo.ask(
+            AIQuestionRequest(
+                question = "Resumí los archivos",
+                attachments = listOf(
+                    AIQuestionAttachment(
+                        "plan.md",
+                        "text/markdown",
+                        Base64.getEncoder().encodeToString(markdown.toByteArray()),
+                    ),
+                    AIQuestionAttachment(
+                        "notas.txt",
+                        "text/plain",
+                        Base64.getEncoder().encodeToString(notes.toByteArray()),
+                    ),
+                ),
+            ),
+        )
+        val user = capturedBody.arr("messages").last().jsonObject
+        val envelope = Json.parseToJsonElement(user.str("content")).jsonObject
+        val facts = envelope.obj("data").arr("attachments")
+        assertEquals(2, facts.size)
+        assertEquals("plan.md", facts[0].jsonObject.str("filename"))
+        assertEquals("markdown", facts[0].jsonObject.str("kind"))
+        assertEquals(markdown.trim(), facts[0].jsonObject.str("text"))
+        assertEquals("notas.txt", facts[1].jsonObject.str("filename"))
+        assertEquals("text", facts[1].jsonObject.str("kind"))
+        assertEquals(notes, facts[1].jsonObject.str("text"))
+        assertEquals("Resumí los archivos", envelope.str("question"))
+    }
+
+    @Test
     fun askRequestIncludesSystemHistoryContextAndImage() = runTest {
         seedAskLedger()
         val repo0 = repo(MockEngine { error("unused") })
@@ -1683,7 +1735,7 @@ class LocalAiRepositoryTest {
             )
         }.exceptionOrNull()
         assertEquals(
-            "PDF attachments are not supported in local mode yet. Attach an image instead.",
+            "PDF attachments are not supported in local mode yet. Attach an image or a text file instead.",
             pdf?.message,
         )
 
@@ -1710,16 +1762,32 @@ class LocalAiRepositoryTest {
             askFailure(listOf(image, image, image, image, image)),
         )
         assertEquals(
-            "PDF attachments are not supported in local mode yet. Attach an image instead.",
+            "PDF attachments are not supported in local mode yet. Attach an image or a text file instead.",
             askFailure(listOf(AIQuestionAttachment("statement.pdf", "application/pdf", "AAAA"))),
         )
         assertEquals(
-            "PDF attachments are not supported in local mode yet. Attach an image instead.",
+            "PDF attachments are not supported in local mode yet. Attach an image or a text file instead.",
             askFailure(listOf(AIQuestionAttachment("statement.pdf", "application/pdf", ""))),
         )
         assertEquals(
-            "Only JPEG, PNG or WebP images are supported locally.",
+            "Only JPEG, PNG, WebP, text or Markdown files are supported locally.",
             askFailure(listOf(AIQuestionAttachment("anim.gif", "image/gif", "AAAA"))),
+        )
+        assertEquals(
+            "Attachment is not valid base64.",
+            askFailure(listOf(AIQuestionAttachment("notes.txt", "text/plain", "not-base64!!"))),
+        )
+        assertEquals(
+            "An attachment is empty.",
+            askFailure(
+                listOf(
+                    AIQuestionAttachment(
+                        "notes.txt",
+                        "text/plain",
+                        Base64.getEncoder().encodeToString("   \n".toByteArray()),
+                    ),
+                ),
+            ),
         )
         assertEquals(
             "An attachment is empty.",

@@ -1,5 +1,6 @@
 package com.artur282.fin.ui.features
 
+import com.artur282.fin.ui.i18n.translateUiText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,5 +32,39 @@ class AskUiTest {
         assertTrue(askSuggestions.all { it.isNotBlank() })
         assertTrue(askSuggestions.all { it == it.trim() })
         assertEquals(askSuggestions.size, askSuggestions.toSet().size)
+    }
+
+    @Test
+    fun attachmentMediaTypeResolvesImagesPdfAndTextByTypeAndExtension() {
+        assertEquals("image/png", attachmentMediaType("image/png", "receipt.png"))
+        assertEquals("image/jpeg", attachmentMediaType("image/jpg", "photo.JPG"))
+        assertEquals("application/pdf", attachmentMediaType(null, "statement.PDF"))
+        assertEquals("text/plain", attachmentMediaType("text/plain; charset=utf-8", "notes.txt"))
+        assertEquals("text/markdown", attachmentMediaType("text/x-markdown", "plan.md"))
+        assertEquals("text/markdown", attachmentMediaType("application/octet-stream", "plan.md"))
+        assertEquals("text/plain", attachmentMediaType("application/octet-stream", "notes.txt"))
+        assertEquals("image/webp", attachmentMediaType(null, "receipt.webp"))
+        assertEquals("image/gif", attachmentMediaType("image/gif", "anim.gif"))
+    }
+
+    @Test
+    fun chatCopyHasSpanishTranslations() {
+        assertEquals("¿Por dónde empezamos?", translateUiText("Where should we start?", "es"))
+        assertEquals("Fin IA", translateUiText("Fin AI", "es"))
+        assertEquals("Nuevo chat", translateUiText("New chat", "es"))
+        assertEquals("Adjuntar archivo", translateUiText("Attach file", "es"))
+        assertEquals("Texto / Markdown", translateUiText("Text / Markdown", "es"))
+        assertEquals("Pensando", translateUiText("Thinking", "es"))
+        assertEquals(
+            "Fin IA puede equivocarse. Revisá la información importante antes de confirmar borradores.",
+            translateUiText(
+                "Fin AI can make mistakes. Check important info before confirming drafts.",
+                "es",
+            ),
+        )
+        assertEquals(
+            "Adjuntá una imagen (PNG, JPEG, WebP), un PDF, texto o Markdown.",
+            translateUiText("Attach an image (PNG, JPEG, WebP), a PDF, text or Markdown file.", "es"),
+        )
     }
 }
