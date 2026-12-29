@@ -89,8 +89,9 @@ class FxRatesViewModelTest {
         viewModel.openCreate()
         awaitState { it.form != null }
         val form = viewModel.state.value.form!!
-        assertEquals("", form.fromCurrency)
-        assertEquals("EUR", form.toCurrency)
+        assertEquals("EUR", viewModel.state.value.baseCurrency)
+        assertEquals("EUR", form.fromCurrency)
+        assertEquals("", form.toCurrency)
         assertEquals("2026-12-14", form.rateDate)
 
         viewModel.onFromChange("usd")

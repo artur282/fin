@@ -165,6 +165,12 @@ private val PATTERNS: List<Pair<Regex, (MatchResult) -> String>> = listOf(
     Regex("^Linked to (.+)$", RegexOption.IGNORE_CASE) to { m ->
         "Vinculada a ${m.groupValues[1]}"
     },
+    Regex("^Reports and budgets convert transactions in other currencies to ([A-Z0-9]+) using these rates\\.$", RegexOption.IGNORE_CASE) to { m ->
+        "Los reportes y presupuestos convierten las transacciones en otras monedas a ${m.groupValues[1]} usando estos tipos de cambio."
+    },
+    Regex("^Delete 1 (.+) = (.+) (.+) on (.+)\\? The rate stops applying to local reports and budgets immediately\\.$", RegexOption.IGNORE_CASE) to { m ->
+        "¿Eliminar 1 ${m.groupValues[1]} = ${m.groupValues[2]} ${m.groupValues[3]} del ${m.groupValues[4]}? El tipo de cambio deja de aplicarse a reportes y presupuestos locales de inmediato."
+    },
 )
 
 private fun translateCore(core: String): String {

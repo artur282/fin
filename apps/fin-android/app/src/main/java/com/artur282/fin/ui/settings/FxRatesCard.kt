@@ -32,6 +32,8 @@ import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.Signal
 import com.artur282.fin.ui.theme.Warning
+import com.artur282.fin.domain.FxMicros
+import java.util.Locale
 
 /**
  * S4: minimal FX rate management in Settings for local and server profiles.
@@ -61,9 +63,13 @@ fun FxRatesCard(
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = "1 from currency = rate to currency on the rate date. Reports and " +
-                "budgets convert foreign rows with the latest rate on or before each " +
-                "transaction date.",
+            text = if (state.baseCurrency.isNotEmpty()) {
+                "Reports and budgets convert transactions in other currencies to " +
+                    "${state.baseCurrency} using these rates."
+            } else {
+                "Reports and budgets convert transactions in other currencies using " +
+                    "these rates."
+            },
             style = MaterialTheme.typography.bodySmall,
             color = Muted,
         )
@@ -96,16 +102,12 @@ fun FxRatesCard(
                 ) {
                     Column(Modifier.weight(1f).padding(end = 12.dp)) {
                         Text(
-                            text = "${item.fromCurrency} → ${item.toCurrency}",
+                            text = "1 ${item.fromCurrency} = ${item.displayRate} ${item.toCurrency}",
                             style = MaterialTheme.typography.titleMedium,
                             color = Ink,
                         )
                         Spacer(Modifier.height(2.dp))
-                        SenalLabel(
-                            "${item.rateDate} · 1 ${item.fromCurrency} = " +
-                                "${item.displayRate} ${item.toCurrency}",
-                            color = Muted,
-                        )
+                        SenalLabel(item.rateDate, color = Muted)
                         when {
                             item.conflict -> {
                                 Spacer(Modifier.height(4.dp))
@@ -193,15 +195,42 @@ private fun FxRateFormDialog(
         SenalTextField(
             value = form.fromCurrency,
             onValueChange = onFromChange,
-            label = "From currency (3 letters)",
+            label = "From currency",
             placeholder = "USD",
             enabled = !form.saving,
         )
         Spacer(Modifier.height(12.dp))
         SenalTextField(
+            value = form.rate,
+            onValueChange = onRateChange,
+            label = "Rate",
+            placeholder = "1.08",
+            enabled = !form.saving,
+            keyboardType = KeyboardType.Decimal,
+        )
+        Spacer(Modifier.height(6.dp))
+        val fromCode = form.fromCurrency.trim().uppercase(Locale.ROOT)
+        val toCode = form.toCurrency.trim().uppercase(Locale.ROOT)
+        val preview = if (fromCode.isNotEmpty() && toCode.isNotEmpty()) {
+            val rateText = try {
+                FxMicros.formatRateMicros(FxMicros.parseRateMicros(form.rate))
+            } catch (_: IllegalArgumentException) {
+                "?"
+            }
+            "1 $fromCode = $rateText $toCode"
+        } else {
+            null
+        }
+        Text(
+            text = preview ?: "Up to 6 decimal places.",
+            style = MaterialTheme.typography.bodySmall,
+            color = Muted,
+        )
+        Spacer(Modifier.height(12.dp))
+        SenalTextField(
             value = form.toCurrency,
             onValueChange = onToChange,
-            label = "To currency (3 letters)",
+            label = "To currency",
             placeholder = "EUR",
             enabled = !form.saving,
         )
@@ -209,24 +238,9 @@ private fun FxRateFormDialog(
         SenalTextField(
             value = form.rateDate,
             onValueChange = onRateDateChange,
-            label = "Rate date (YYYY-MM-DD)",
+            label = "Date",
             placeholder = "2026-05-01",
             enabled = !form.saving,
-        )
-        Spacer(Modifier.height(12.dp))
-        SenalTextField(
-            value = form.rate,
-            onValueChange = onRateChange,
-            label = "Rate (1 from = ? to)",
-            placeholder = "1.25",
-            enabled = !form.saving,
-            keyboardType = KeyboardType.Decimal,
-        )
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = "Enter the decimal exactly; up to 6 decimal places are stored as micros.",
-            style = MaterialTheme.typography.bodySmall,
-            color = Muted,
         )
         form.error?.let { message ->
             Spacer(Modifier.height(12.dp))

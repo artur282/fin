@@ -46,6 +46,7 @@ data class FxRateFormState(
 
 data class FxRatesUiState(
     val loading: Boolean = true,
+    val baseCurrency: String = "",
     val items: List<FxRateItem> = emptyList(),
     val form: FxRateFormState? = null,
     val deleteCandidate: FxRateItem? = null,
@@ -82,6 +83,7 @@ class FxRatesViewModel(
         val perEntity = outbox.groupBy { it.entityId }
         FxRatesUiState(
             loading = false,
+            baseCurrency = baseCurrency().trim().uppercase(Locale.ROOT),
             items = rates.map { row -> row.toItem(perEntity[row.id].orEmpty()) },
             form = shell.form,
             deleteCandidate = shell.deleteCandidate,
@@ -94,8 +96,8 @@ class FxRatesViewModel(
         local.update {
             it.copy(
                 form = FxRateFormState(
-                    fromCurrency = "",
-                    toCurrency = baseCurrency().trim().uppercase(Locale.ROOT),
+                    fromCurrency = baseCurrency().trim().uppercase(Locale.ROOT),
+                    toCurrency = "",
                     rateDate = today().toString(),
                 ),
                 notice = null,

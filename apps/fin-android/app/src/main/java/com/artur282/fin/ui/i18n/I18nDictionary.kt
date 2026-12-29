@@ -1440,4 +1440,6 @@ internal val ES_DICTIONARY: Map<String, String> = mapOf(
     "your local ledger already includes a cash account and starter categories. you can add or edit accounts on the accounts page." to "Tu libro local ya incluye una cuenta Efectivo y categorías iniciales. Podés agregar o editar cuentas en la página Cuentas.",
     "your money." to "Tu dinero.",
     "your profile, devices and session. only what the api supports is enabled." to "Tu perfil, dispositivos y sesión. Solo está habilitado lo que soporta la API.",
+    "reports and budgets convert transactions in other currencies using these rates." to "Los reportes y presupuestos convierten las transacciones en otras monedas usando estos tipos de cambio.",
+    "up to 6 decimal places." to "Hasta 6 decimales.",
 )
