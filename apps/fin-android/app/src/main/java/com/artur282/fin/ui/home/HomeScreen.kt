@@ -1,26 +1,30 @@
 package com.artur282.fin.ui.home
 
 import com.artur282.fin.ui.components.senalContentWidth
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
@@ -33,20 +37,19 @@ import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
-import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.excludedTransactionsLabel
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
 import com.artur282.fin.ui.theme.SenalNumber
 import com.artur282.fin.ui.theme.SenalNumberLarge
 import com.artur282.fin.ui.theme.Signal
-import java.util.Locale
 
 @Composable
 fun HomeScreen(
@@ -65,12 +68,7 @@ fun HomeScreen(
         if (accountsState.revision > 0) viewModel.load()
     }
 
-    val totals = remember(state.balances) {
-        state.balances
-            .groupBy { it.currency.uppercase(Locale.ROOT) }
-            .mapValues { entry -> entry.value.sumOf { it.balanceMinor } }
-            .toSortedMap()
-    }
+    val totals = remember(state.balances) { balanceTotals(state.balances) }
 
     Column(
         modifier = modifier
@@ -112,10 +110,14 @@ fun HomeScreen(
         }
 
         SenalCard {
-            SenalLabel("Total balance")
+            SenalSectionTitle("Total balance")
             Spacer(Modifier.height(8.dp))
             if (totals.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading accounts" else "No accounts yet")
+                if (state.loading) {
+                    SenalLoading("Loading accounts")
+                } else {
+                    SenalEmptyState("No accounts yet")
+                }
             } else {
                 totals.entries.forEachIndexed { index, entry ->
                     if (index > 0) Spacer(Modifier.height(8.dp))
@@ -148,26 +150,20 @@ fun HomeScreen(
             Spacer(Modifier.height(8.dp))
             val report = state.report
             if (report == null) {
-                SenalEmptyState(if (state.loading) "Loading report" else "No report yet")
+                if (state.loading) {
+                    SenalLoading("Loading report")
+                } else {
+                    SenalEmptyState("No report yet")
+                }
             } else {
-                SenalKeyValueRow(
-                    label = "Income",
-                    value = "+${Money.format(report.incomeMinor, report.currency)}",
-                    valueColor = Positive,
-                )
-                SenalDivider()
-                SenalKeyValueRow(
-                    label = "Expenses",
-                    value = "-${Money.format(report.expensesMinor, report.currency)}",
-                    valueColor = Signal,
-                )
-                SenalDivider()
-                SenalKeyValueRow(
-                    label = "Net",
-                    value = Money.signed(report.netMinor, report.currency),
-                    valueColor = if (report.netMinor >= 0) Positive else Signal,
-                    valueStyle = SenalNumber,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    monthStats(report).forEach { stat ->
+                        MonthStatTile(stat = stat, modifier = Modifier.weight(1f))
+                    }
+                }
                 if (report.excludedTransactions > 0) {
                     Spacer(Modifier.height(4.dp))
                     SenalEmptyState(excludedTransactionsLabel(report.excludedTransactions))
@@ -180,14 +176,20 @@ fun HomeScreen(
             SenalSectionTitle("Accounts")
             Spacer(Modifier.height(8.dp))
             if (state.balances.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading accounts" else "No accounts yet")
+                if (state.loading) {
+                    SenalLoading("Loading accounts")
+                } else {
+                    SenalEmptyState("No accounts yet")
+                }
             } else {
                 state.balances.forEachIndexed { index, balance ->
                     if (index > 0) SenalDivider()
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onAccountClick(balance.accountId) }
+                            .heightIn(min = 56.dp)
+                            .semantics(mergeDescendants = true) {}
+                            .clickable(role = Role.Button) { onAccountClick(balance.accountId) }
                             .padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
@@ -204,6 +206,14 @@ fun HomeScreen(
                         SenalMoney(
                             text = Money.format(balance.balanceMinor, balance.currency),
                             color = if (balance.balanceMinor < 0) Signal else Ink,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "›",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = Muted,
+                            modifier = Modifier.clearAndSetSemantics {},
                         )
                     }
                 }
@@ -232,5 +242,27 @@ fun HomeScreen(
             }
         }
         Spacer(Modifier.height(32.dp))
+    }
+}
+
+@Composable
+private fun MonthStatTile(stat: MonthStat, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .border(2.dp, Ink)
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+    ) {
+        SenalLabel(stat.label)
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = stat.value,
+            style = SenalNumber,
+            color = when (stat.tone) {
+                MonthStatTone.Positive -> Positive
+                MonthStatTone.Signal -> Signal
+            },
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
