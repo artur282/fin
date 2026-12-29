@@ -1,49 +1,53 @@
 package com.artur282.fin.ui.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.artur282.fin.ui.components.SenalButton
-import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
+import com.artur282.fin.ui.components.SenalDivider
+import com.artur282.fin.ui.components.SenalEmptyState
+import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
-
-private data class MoreEntry(val id: String, val label: String, val detail: String)
-
-private val PLANNING = listOf(
-    MoreEntry(FeatureIds.BUDGETS, "Budgets", "Limits, status and monthly suggestions"),
-    MoreEntry(FeatureIds.GOALS, "Goals · Savings plans", "Targets linked to an account balance"),
-    MoreEntry(FeatureIds.SUBSCRIPTIONS, "Subscriptions", "Detected charges, confirm or ignore"),
-    MoreEntry(FeatureIds.FORECAST, "Forecast", "Expected income and expenses"),
-    MoreEntry(FeatureIds.PLAN, "Plan", "Allocation, projection, plan vs real, runway, reminders and investments"),
-)
-
-private val AI_ENTRIES = listOf(
-    MoreEntry(FeatureIds.ASK, "AI Ask", "Ask questions over your ledger"),
-    MoreEntry(FeatureIds.AI_PROVIDERS, "AI providers", "Keys, models and connection tests"),
-    MoreEntry(FeatureIds.RECEIPTS, "Receipts · OCR", "Turn a receipt photo into a transaction"),
-)
-
-private val DATA_ENTRIES = listOf(
-    MoreEntry(FeatureIds.IMPORTS, "Imports", "CSV mapping, preview and commit"),
-    MoreEntry(FeatureIds.FRAMEWORK, "Framework", "Parse a financial framework .md and apply it to the ledger"),
-    MoreEntry(FeatureIds.CATEGORIES, "Categories", "Create, rename, bucket or delete categories"),
-)
 
 @Composable
 fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val sections = filterMoreSections(query)
     Column(
         modifier = modifier
             .senalContentWidth()
@@ -53,30 +57,95 @@ fun MoreScreen(onOpenFeature: (String) -> Unit, modifier: Modifier = Modifier) {
         Spacer(Modifier.height(16.dp))
         SenalPageHeader(title = "More", subtitle = "Planning, AI and data tools")
         Spacer(Modifier.height(16.dp))
-        Section("Planning", PLANNING, onOpenFeature)
-        Spacer(Modifier.height(12.dp))
-        Section("AI", AI_ENTRIES, onOpenFeature)
-        Spacer(Modifier.height(12.dp))
-        Section("Data", DATA_ENTRIES, onOpenFeature)
+        SenalTextField(
+            value = query,
+            onValueChange = { query = it },
+            label = "Search",
+            placeholder = "Search tools",
+            imeAction = ImeAction.Search,
+        )
+        if (query.isNotEmpty()) {
+            Spacer(Modifier.height(4.dp))
+            SenalMicroButton(text = "Clear", onClick = { query = "" })
+        }
+        Spacer(Modifier.height(16.dp))
+        if (sections.isEmpty()) {
+            SenalCard {
+                SenalEmptyState("No matching tools")
+            }
+        } else {
+            sections.forEachIndexed { index, section ->
+                if (index > 0) Spacer(Modifier.height(12.dp))
+                MoreSectionCard(section = section, onOpenFeature = onOpenFeature)
+            }
+        }
         Spacer(Modifier.height(32.dp))
     }
 }
 
 @Composable
-private fun Section(title: String, entries: List<MoreEntry>, onOpen: (String) -> Unit) {
-    SenalCard {
-        SenalSectionTitle(title)
-        Spacer(Modifier.height(4.dp))
-        entries.forEach { entry ->
-            Spacer(Modifier.height(8.dp))
-            SenalButton(
-                text = entry.label,
-                onClick = { onOpen(entry.id) },
-                variant = SenalButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
+private fun MoreSectionCard(section: MoreSection, onOpenFeature: (String) -> Unit) {
+    SenalCard(contentPadding = PaddingValues(0.dp)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            SenalSectionTitle(section.title)
+        }
+        section.entries.forEachIndexed { index, entry ->
+            if (index > 0) SenalDivider()
+            MoreRow(
+                entry = entry,
+                onClick = { onOpenFeature(entry.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun MoreRow(entry: MoreEntry, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics(mergeDescendants = true) {}
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .background(LightGray)
+                .border(2.dp, Ink)
+                .clearAndSetSemantics {},
+            contentAlignment = Alignment.Center,
+        ) {
+            SenalLabel(text = entry.monogram, color = Ink)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.title,
+                style = MaterialTheme.typography.titleMedium,
+                color = Ink,
             )
             Spacer(Modifier.height(2.dp))
-            Text(entry.detail, style = MaterialTheme.typography.bodySmall, color = Muted)
+            Text(
+                text = entry.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = "›",
+            style = MaterialTheme.typography.titleLarge,
+            color = Muted,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }
