@@ -36,6 +36,7 @@ import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalSectionTitle
@@ -409,12 +410,7 @@ private fun Modifier.busyLiveRegion(busy: Boolean): Modifier =
 @Composable
 private fun InlineLoginError(message: String, requestId: String?) {
     Spacer(Modifier.height(12.dp))
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodyMedium,
-        color = Signal,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
+    SenalInlineError(message)
     if (!requestId.isNullOrBlank()) {
         Spacer(Modifier.height(4.dp))
         SenalLabel("Ref $requestId", color = Gray)

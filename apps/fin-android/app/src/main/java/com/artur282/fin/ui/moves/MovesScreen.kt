@@ -45,7 +45,7 @@ import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
-import com.artur282.fin.ui.components.SenalLoading
+import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
@@ -137,7 +137,7 @@ fun MovesScreen(
 
             when {
                 state.loading && state.items.isEmpty() -> {
-                    SenalCard { SenalLoading("Loading moves") }
+                    SenalCard { SenalSkeleton("Loading moves") }
                     Spacer(Modifier.height(16.dp))
                 }
                 state.items.isEmpty() -> {

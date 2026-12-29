@@ -42,6 +42,7 @@ import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.excludedTransactionsLabel
 import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Ink
@@ -105,7 +106,7 @@ fun HomeScreen(
         }
 
         if (state.loading && state.balances.isEmpty() && state.report == null) {
-            SenalCard { SenalLoading("Reading balances and report") }
+            SenalCard { SenalSkeleton("Reading balances and report") }
             Spacer(Modifier.height(16.dp))
         }
 

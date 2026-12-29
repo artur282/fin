@@ -34,11 +34,13 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalField
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.moves.ChoiceField
 import com.artur282.fin.ui.theme.Muted
@@ -95,11 +97,11 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
             Spacer(Modifier.height(12.dp))
         }
         localError?.let { message ->
-            ReceiptsInlineError(message)
+            SenalInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.validationError?.let { message ->
-            ReceiptsInlineError(message)
+            SenalInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let { message ->
@@ -203,7 +205,7 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
                 )
                 Spacer(Modifier.height(4.dp))
                 when {
-                    state.loadingAccounts -> SenalLoading("Loading accounts")
+                    state.loadingAccounts -> SenalSkeleton("Loading accounts")
                     state.accounts.isEmpty() -> SenalEmptyState("No active accounts")
                     else -> SenalLabel(state.accounts.size.toString() + " active accounts", color = Muted)
                 }
@@ -236,14 +238,3 @@ fun ReceiptsScreen(viewModel: ReceiptsViewModel, onBack: () -> Unit, modifier: M
     }
 }
 
-@Composable
-private fun ReceiptsInlineError(message: String) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = Signal,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}

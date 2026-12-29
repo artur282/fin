@@ -16,10 +16,10 @@ import androidx.compose.ui.unit.dp
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalDialog
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
-import com.artur282.fin.ui.theme.SignalDark
 
 object FeatureIds {
     const val BUDGETS = "budgets"
@@ -74,12 +74,16 @@ fun PickerDialog(
 
 @Composable
 fun FeatureMessage(text: String, isError: Boolean = false) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodySmall,
-        color = if (isError) SignalDark else Positive,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
+    if (isError) {
+        SenalInlineError(text)
+    } else {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = Positive,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+    }
 }
 
 @Composable

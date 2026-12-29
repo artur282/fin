@@ -34,7 +34,7 @@ import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalField
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
-import com.artur282.fin.ui.components.SenalLoading
+import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
@@ -175,7 +175,7 @@ fun ReportsScreen(
             } else {
                 Spacer(Modifier.height(8.dp))
                 if (state.loading) {
-                    SenalLoading("Loading report")
+                    SenalSkeleton("Loading report")
                 } else {
                     SenalEmptyState("No report data")
                 }

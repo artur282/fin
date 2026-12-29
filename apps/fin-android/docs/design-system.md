@@ -79,11 +79,11 @@ All components live in `com.artur282.fin.ui.components`.
 | `SenalSurfaces.kt` | `SenalCard`, `SenalLabel`, `SenalSectionTitle`, `SenalDivider`, `SenalKeyValueRow`, `SenalField` | Card is square, 2 dp ink border, 0 elevation, 16 dp padding. `SenalSectionTitle` adds `heading()` semantics. Labels are uppercased. Key-value values wrap instead of clipping. |
 | `SenalButtons.kt` | `SenalButton`, `SenalMicroButton`, `SenalButtonVariant` (`Primary`, `Secondary`, `Danger`) | Square, 2 dp ink border, zero elevation, 48 dp minimum height. `SenalMicroButton` is 48×48 dp minimum with `Role.Button`. |
 | `SenalInputs.kt` | `SenalTextField` | Labelled `BasicTextField` with 2 dp ink border, placeholder, password mode, keyboard type and IME action/submit. |
-| `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading is polite live region + `stateDescription`. |
+| `SenalFeedback.kt` | `SenalErrorCard`, `SenalLoading`, `SenalEmptyState`, `SenalInlineError`, `SenalSkeleton` | Error card is assertive live region + `stateDescription`, optional request id and Retry. Loading and skeleton are polite live regions + `stateDescription`; skeleton renders flat light-gray placeholder bars for first loads. `SenalInlineError` is the single inline form/dialog error. |
 | `SenalOverlays.kt` | `SenalDialog` | Square 2 dp border dialog; content scrolls inside `heightIn(max = 560.dp)` with `imePadding()`. |
 | `SenalNavigation.kt` | `SenalPageHeader`, `SenalBottomBar`, `SenalNavigationRail` | Page header title is a heading; optional refresh/back. Bottom bar is the ink bar with 5 `Role.Tab` items. Rail is the 96 dp paper/ink wide-layout navigation. |
 | `SenalMoney.kt` | `SenalMoney` | Money figure with `SenalNumber` by default and explicit color override (positive/ink/signal). |
-| `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged `contentDescription` summary on the bar chart. Geometry is pure Kotlin. |
+| `SenalCharts.kt` | `SenalSignedBarChart`, `SenalBarMeter`, `senalSignedBarGeometry`, `senalMeterFraction`, `senalChartSummary`, `SenalBarSpec`, `SenalBarGeometry`, `SenalChartGeometry` | Flat Canvas charts with square bars, ink baseline, positive/negative Señal colors and one merged, localized `contentDescription` summary on the bar chart. Geometry is pure Kotlin. |
 | `SenalLayout.kt` | `Modifier.senalContentWidth()` | Caps content at 720 dp and fills available height/width. |
 
 Example composition:
@@ -109,7 +109,8 @@ SenalCard {
   `showBackground = true`; most container previews use `widthDp = 360`.
 - Covered primitives: page header, card, label, section title, key-value row,
   field, primary/secondary/danger/micro buttons, text field, error card,
-  dialog, loading, empty state, money, bottom bar and navigation rail.
+  dialog, loading, skeleton, inline error, empty state, money, bottom bar and
+  navigation rail.
 - Preview tooling dependencies are `compose-ui-tooling-preview` (implementation)
   and `compose-ui-tooling` (debug) from `gradle/libs.versions.toml`.
 - To add a preview: keep it private, wrap it in `FinTheme` on a `Paper`

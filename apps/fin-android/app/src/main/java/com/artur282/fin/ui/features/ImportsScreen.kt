@@ -33,11 +33,13 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalField
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
+import com.artur282.fin.ui.components.SenalSkeleton
 import com.artur282.fin.ui.components.senalContentWidth
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
@@ -138,11 +140,11 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             Spacer(Modifier.height(12.dp))
         }
         localError?.let { message ->
-            ImportsInlineError(message)
+            SenalInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.validationError?.let { message ->
-            ImportsInlineError(message)
+            SenalInlineError(message)
             Spacer(Modifier.height(8.dp))
         }
         state.notice?.let { message ->
@@ -187,7 +189,7 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
             )
             if (state.loadingAccounts) {
                 Spacer(Modifier.height(4.dp))
-                SenalLoading("Loading accounts")
+                SenalSkeleton("Loading accounts")
             } else if (state.accounts.isEmpty()) {
                 Spacer(Modifier.height(4.dp))
                 SenalEmptyState("No active accounts")
@@ -349,14 +351,3 @@ fun ImportsScreen(viewModel: ImportsViewModel, onBack: () -> Unit, modifier: Mod
     }
 }
 
-@Composable
-private fun ImportsInlineError(message: String) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = Signal,
-        modifier = Modifier
-            .fillMaxWidth()
-            .semantics { liveRegion = LiveRegionMode.Polite },
-    )
-}

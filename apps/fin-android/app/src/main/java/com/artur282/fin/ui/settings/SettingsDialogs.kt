@@ -15,11 +15,11 @@ import com.artur282.fin.data.local.summary
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalDialog
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
-import com.artur282.fin.ui.theme.Signal
 
 /** Destructive confirmation shown after a backup file has been validated. */
 @Composable
@@ -93,7 +93,7 @@ internal fun LanguageDialog(
         )
         error?.let { message ->
             Spacer(Modifier.height(8.dp))
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
+            SenalInlineError(message)
         }
         Spacer(Modifier.height(16.dp))
         SenalButton(
@@ -139,11 +139,7 @@ internal fun BaseCurrencyDialog(
         )
         error?.let { message ->
             Spacer(Modifier.height(8.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium,
-                color = Signal,
-            )
+            SenalInlineError(message)
         }
         Spacer(Modifier.height(16.dp))
         SenalButton(

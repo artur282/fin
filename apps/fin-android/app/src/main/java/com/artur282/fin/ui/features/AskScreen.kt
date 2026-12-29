@@ -27,9 +27,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -40,6 +37,7 @@ import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
 import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalErrorCard
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
 import com.artur282.fin.ui.components.SenalLoading
@@ -171,11 +169,11 @@ fun AskScreen(viewModel: AskViewModel, onBack: () -> Unit, modifier: Modifier = 
             )
             state.validationError?.let { message ->
                 Spacer(Modifier.height(6.dp))
-                InlineError(message)
+                SenalInlineError(message)
             }
             localError?.let { message ->
                 Spacer(Modifier.height(6.dp))
-                InlineError(message)
+                SenalInlineError(message)
             }
             if (state.attachments.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
@@ -246,16 +244,6 @@ private fun AskEmptyState(onSuggestion: (String) -> Unit) {
             }
         }
     }
-}
-
-@Composable
-private fun InlineError(message: String) {
-    Text(
-        text = message,
-        style = MaterialTheme.typography.bodySmall,
-        color = Signal,
-        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-    )
 }
 
 @Composable
@@ -477,7 +465,7 @@ private fun DraftCard(
         }
         draft.error?.let { message ->
             Spacer(Modifier.height(6.dp))
-            InlineError(message)
+            SenalInlineError(message)
         }
         if (draft.confirmed) {
             Spacer(Modifier.height(8.dp))

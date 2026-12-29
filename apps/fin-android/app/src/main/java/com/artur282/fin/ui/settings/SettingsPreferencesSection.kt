@@ -10,12 +10,12 @@ import androidx.compose.ui.unit.dp
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalCard
+import com.artur282.fin.ui.components.SenalInlineError
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
-import com.artur282.fin.ui.theme.Signal
 
 /** Server-mode preferences card: interface language and default currency. */
 @Composable
@@ -63,7 +63,7 @@ internal fun SettingsPreferencesSection(
         )
         state.error?.let { message ->
             Spacer(Modifier.height(8.dp))
-            Text(text = message, style = MaterialTheme.typography.bodyMedium, color = Signal)
+            SenalInlineError(message)
         }
         state.notice?.let { message ->
             Spacer(Modifier.height(8.dp))

@@ -185,6 +185,22 @@ private fun SenalEmptyStatePreview() {
     }
 }
 
+@Preview(name = "Skeleton", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalSkeletonPreview() {
+    SenalPreviewContainer {
+        SenalSkeleton("Loading moves")
+    }
+}
+
+@Preview(name = "Inline error", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalInlineErrorPreview() {
+    SenalPreviewContainer {
+        SenalInlineError("Enter an amount")
+    }
+}
+
 @Preview(name = "Money", showBackground = true)
 @Composable
 private fun SenalMoneyPreview() {
