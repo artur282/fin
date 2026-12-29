@@ -1,21 +1,25 @@
 package com.artur282.fin.ui.features
 
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.CollectionInfo
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.collectionInfo
+import androidx.compose.ui.semantics.isTraversalGroup
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.ui.components.SenalButton
 import com.artur282.fin.ui.components.SenalButtonVariant
 import com.artur282.fin.ui.components.SenalDialog
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
-import com.artur282.fin.ui.theme.Signal
+import com.artur282.fin.ui.theme.SignalDark
 
 object FeatureIds {
     const val BUDGETS = "budgets"
@@ -41,8 +45,14 @@ fun PickerDialog(
     onDismiss: () -> Unit,
 ) {
     SenalDialog(title = title, onDismiss = onDismiss) {
-        androidx.compose.foundation.layout.Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics {
+                    isTraversalGroup = true
+                    collectionInfo = CollectionInfo(rowCount = options.size + 1, columnCount = 1)
+                },
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             options.forEach { option ->
                 SenalButton(
@@ -51,7 +61,6 @@ fun PickerDialog(
                     variant = SenalButtonVariant.Secondary,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
             }
             SenalButton(
                 text = "Cancel",
@@ -68,7 +77,8 @@ fun FeatureMessage(text: String, isError: Boolean = false) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = if (isError) Signal else Positive,
+        color = if (isError) SignalDark else Positive,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
 }
 

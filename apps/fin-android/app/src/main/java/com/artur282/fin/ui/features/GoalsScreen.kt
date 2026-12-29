@@ -1,9 +1,15 @@
 package com.artur282.fin.ui.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -11,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -20,6 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.AccountDto
@@ -34,16 +43,19 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
+import com.artur282.fin.ui.components.SenalMoney
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.minorUnitPreview
 import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
 import com.artur282.fin.ui.theme.Positive
-import com.artur282.fin.ui.theme.Signal
 import java.time.LocalDate
 import kotlin.math.min
 
@@ -109,7 +121,11 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.goals.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading goals" else "No goals yet")
+                if (state.loading) {
+                    SenalLoading("Loading goals")
+                } else {
+                    SenalEmptyState("No goals yet")
+                }
             } else {
                 state.goals.forEachIndexed { index, goal ->
                     if (index > 0) SenalDivider()
@@ -193,6 +209,30 @@ fun GoalsScreen(viewModel: GoalsViewModel, onBack: () -> Unit, modifier: Modifie
 }
 
 @Composable
+private fun GoalProgressBar(percent: Int, completed: Boolean, modifier: Modifier = Modifier) {
+    val fraction = percent.coerceIn(0, 100) / 100f
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(10.dp)
+            .background(LightGray)
+            .border(2.dp, Ink)
+            .semantics {
+                stateDescription = "$percent%"
+                progressBarRangeInfo = ProgressBarRangeInfo(fraction, 0f..1f)
+            },
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .background(if (completed) Positive else Ink),
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun GoalRow(
     goal: GoalDto,
     accountName: String?,
@@ -214,21 +254,22 @@ private fun GoalRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             Text(
                 text = goal.name,
                 style = MaterialTheme.typography.titleMedium,
                 color = Ink,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             SenalLabel(if (completed) "COMPLETED" else percent.toString() + "%", color = if (completed) Positive else Muted)
         }
         Spacer(Modifier.height(4.dp))
-        Text(
+        GoalProgressBar(percent = percent, completed = completed)
+        Spacer(Modifier.height(4.dp))
+        SenalMoney(
             text = Money.format(shownProgress, goal.currency) + " of " +
                 Money.format(goal.targetMinor, goal.currency),
-            style = MaterialTheme.typography.bodyMedium,
             color = Ink,
         )
         if (goal.progressMinor > goal.targetMinor) {
@@ -260,7 +301,7 @@ private fun GoalRow(
                     modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f)) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
                             text = milestone.name,
                             style = MaterialTheme.typography.bodyMedium,
@@ -286,7 +327,11 @@ private fun GoalRow(
             }
         }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             SenalMicroButton(text = "Add milestone", onClick = onAddMilestone, enabled = !busy)
             SenalMicroButton(text = "Edit", onClick = onEdit, enabled = !busy)
             SenalMicroButton(text = "Delete", onClick = onDelete, enabled = !busy)
@@ -305,7 +350,7 @@ private fun MilestoneFormDialog(
     onDismiss: () -> Unit,
 ) {
     SenalDialog(title = "Add milestone · " + form.goalName, onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             SenalTextField(
                 value = form.name,
                 onValueChange = { value -> onUpdate { it.copy(name = value) } },
@@ -338,7 +383,7 @@ private fun MilestoneFormDialog(
             )
             validationError?.let { message ->
                 Spacer(Modifier.height(8.dp))
-                Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                FeatureMessage(message, isError = true)
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -348,6 +393,7 @@ private fun MilestoneFormDialog(
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
                 )
+                Spacer(Modifier.width(8.dp))
                 SenalButton(
                     text = "Cancel",
                     onClick = onDismiss,
@@ -384,7 +430,7 @@ private fun GoalFormDialog(
         ?: "No linked account"
 
     SenalDialog(title = if (initial == null) "New goal" else "Edit goal", onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             SenalTextField(
                 value = name,
                 onValueChange = { name = it; localError = null },
@@ -445,7 +491,7 @@ private fun GoalFormDialog(
             val error = localError ?: validationError
             if (error != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(text = error, style = MaterialTheme.typography.bodySmall, color = Signal)
+                FeatureMessage(error, isError = true)
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -462,7 +508,7 @@ private fun GoalFormDialog(
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(0.dp))
+                Spacer(Modifier.width(8.dp))
                 SenalButton(
                     text = "Cancel",
                     onClick = onDismiss,

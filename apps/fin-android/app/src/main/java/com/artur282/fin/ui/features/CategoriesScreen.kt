@@ -1,6 +1,7 @@
 package com.artur282.fin.ui.features
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,10 +11,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,15 +26,16 @@ import com.artur282.fin.ui.components.SenalDivider
 import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.moves.ChoiceField
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Muted
-import com.artur282.fin.ui.theme.Signal
 
 @Composable
 fun CategoriesScreen(
@@ -78,15 +80,20 @@ fun CategoriesScreen(
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.categories.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading categories" else "No categories yet")
+                if (state.loading) {
+                    SenalLoading("Loading categories")
+                } else {
+                    SenalEmptyState("No categories yet")
+                }
             } else {
                 state.categories.forEachIndexed { index, category ->
                     if (index > 0) SenalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = category.name,
                                 style = MaterialTheme.typography.titleMedium,
@@ -115,22 +122,30 @@ fun CategoriesScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                SenalSectionTitle("Categorization rules")
+                Box(Modifier.weight(1f).padding(end = 8.dp)) {
+                    SenalSectionTitle("Categorization rules")
+                }
                 SenalMicroButton(text = "Refresh", onClick = viewModel::load, enabled = !state.loading)
             }
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.rules.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading rules" else "No learned rules yet")
+                if (state.loading) {
+                    SenalLoading("Loading rules")
+                } else {
+                    SenalEmptyState("No learned rules yet")
+                }
             } else {
                 state.rules.forEachIndexed { index, rule ->
                     if (index > 0) SenalDivider()
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.Top,
                     ) {
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.weight(1f).padding(end = 8.dp)) {
                             Text(
                                 text = rule.matchPattern,
                                 style = MaterialTheme.typography.titleMedium,
@@ -160,6 +175,7 @@ fun CategoriesScreen(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 SenalButton(
                     text = "Preview suggestions",
@@ -211,7 +227,7 @@ fun CategoriesScreen(
             title = if (form.id == null) "New category" else "Edit category",
             onDismiss = viewModel::dismissForm,
         ) {
-            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            Column(Modifier.fillMaxWidth()) {
                 SenalTextField(
                     value = form.name,
                     onValueChange = viewModel::onNameChange,
@@ -242,7 +258,7 @@ fun CategoriesScreen(
                 )
                 state.validationError?.let { message ->
                     Spacer(Modifier.height(8.dp))
-                    Text(text = message, style = MaterialTheme.typography.bodySmall, color = Signal)
+                    FeatureMessage(message, isError = true)
                 }
                 Spacer(Modifier.height(16.dp))
                 SenalButton(

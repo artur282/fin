@@ -1,16 +1,24 @@
 package com.artur282.fin.ui.features
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import com.artur282.fin.ui.i18n.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,6 +27,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.data.api.BudgetDto
@@ -34,17 +46,24 @@ import com.artur282.fin.ui.components.SenalEmptyState
 import com.artur282.fin.ui.components.SenalErrorCard
 import com.artur282.fin.ui.components.SenalKeyValueRow
 import com.artur282.fin.ui.components.SenalLabel
+import com.artur282.fin.ui.components.SenalLoading
 import com.artur282.fin.ui.components.SenalMicroButton
 import com.artur282.fin.ui.components.SenalPageHeader
 import com.artur282.fin.ui.components.SenalSectionTitle
 import com.artur282.fin.ui.components.SenalTextField
 import com.artur282.fin.ui.components.senalContentWidth
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.minorUnitPreview
+import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
+import com.artur282.fin.ui.theme.LightGray
 import com.artur282.fin.ui.theme.Muted
+import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
-import com.artur282.fin.ui.theme.Signal
-import com.artur282.fin.ui.theme.Warning
+import com.artur282.fin.ui.theme.SenalNumber
+import com.artur282.fin.ui.theme.SignalDark
+import com.artur282.fin.ui.theme.WarningInk
+import java.util.Locale
 
 @Composable
 fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, modifier: Modifier = Modifier) {
@@ -102,7 +121,11 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, modifier: Mod
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.statuses.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading budgets" else "No budgets yet")
+                if (state.loading) {
+                    SenalLoading("Loading budgets")
+                } else {
+                    SenalEmptyState("No budgets yet")
+                }
             } else {
                 state.statuses.forEachIndexed { index, status ->
                     if (index > 0) SenalDivider()
@@ -130,7 +153,11 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, modifier: Mod
             Spacer(Modifier.height(4.dp))
             SenalDivider()
             if (state.suggestions.isEmpty()) {
-                SenalEmptyState(if (state.loading) "Loading suggestions" else "No suggestions yet")
+                if (state.loading) {
+                    SenalLoading("Loading suggestions")
+                } else {
+                    SenalEmptyState("No suggestions yet")
+                }
             } else {
                 state.suggestions.forEachIndexed { index, suggestion ->
                     if (index > 0) SenalDivider()
@@ -162,6 +189,7 @@ fun BudgetsScreen(viewModel: BudgetsViewModel, onBack: () -> Unit, modifier: Mod
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BudgetStatusRow(
     status: BudgetStatusDto,
@@ -174,13 +202,13 @@ private fun BudgetStatusRow(
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             Text(
                 text = status.categoryName ?: "All categories",
                 style = MaterialTheme.typography.titleMedium,
                 color = Ink,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
             )
             SenalLabel(
                 text = status.period + (if (rollover) " · ROLLOVER" else "") + " · " + status.currency,
@@ -191,28 +219,39 @@ private fun BudgetStatusRow(
         SenalKeyValueRow(
             label = "Spent",
             value = Money.format(status.spentMinor, status.currency),
+            valueStyle = SenalNumber,
         )
         SenalDivider()
         SenalKeyValueRow(
             label = "Remaining",
             value = Money.format(status.remainingMinor, status.currency),
-            valueColor = if (status.remainingMinor < 0) Signal else Ink,
+            valueColor = if (status.remainingMinor < 0) SignalDark else Ink,
+            valueStyle = SenalNumber,
         )
         SenalDivider()
-        SenalKeyValueRow(
-            label = "Used",
-            value = status.percent.toString() + "% · " + status.alert.uppercase(),
-            valueColor = when (status.alert) {
-                "over" -> Signal
-                "warning" -> Warning
-                else -> Positive
+        Box(
+            modifier = Modifier.semantics(mergeDescendants = true) {
+                stateDescription = status.percent.toString() + "% · " + status.alert.uppercase(Locale.ROOT)
             },
-        )
+        ) {
+            SenalKeyValueRow(
+                label = "Used",
+                value = status.percent.toString() + "% · " + status.alert.uppercase(Locale.ROOT),
+                valueColor = when (status.alert) {
+                    "over" -> SignalDark
+                    "warning" -> WarningInk
+                    else -> Positive
+                },
+            )
+        }
         Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             if (onEdit != null) {
                 SenalMicroButton(text = "Edit", onClick = onEdit, enabled = !busy)
-                Spacer(Modifier.height(0.dp))
             }
             SenalMicroButton(text = "Delete", onClick = onDelete, enabled = !busy)
         }
@@ -271,7 +310,7 @@ private fun BudgetFormDialog(
     var localError by remember { mutableStateOf<String?>(null) }
 
     SenalDialog(title = if (initial == null) "New budget" else "Edit budget", onDismiss = onDismiss) {
-        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(Modifier.fillMaxWidth()) {
             SenalLabel("Category")
             Spacer(Modifier.height(4.dp))
             SenalButton(
@@ -284,14 +323,17 @@ private fun BudgetFormDialog(
             Spacer(Modifier.height(12.dp))
             SenalLabel("Period")
             Spacer(Modifier.height(4.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth().selectableGroup()) {
                 listOf("week", "month", "quarter", "year").forEach { option ->
                     SenalButton(
                         text = option.replaceFirstChar { it.uppercase() },
                         onClick = { period = option },
                         enabled = !saving,
                         variant = if (period == option) SenalButtonVariant.Primary else SenalButtonVariant.Secondary,
-                        modifier = Modifier.weight(1f).padding(end = 4.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 4.dp)
+                            .semantics { selected = period == option },
                     )
                 }
             }
@@ -318,17 +360,31 @@ private fun BudgetFormDialog(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            SenalButton(
-                text = if (rollover) "Rollover: ON" else "Rollover: OFF",
-                onClick = { rollover = !rollover },
-                enabled = !saving,
-                variant = SenalButtonVariant.Secondary,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .background(if (saving) LightGray else Paper)
+                    .border(2.dp, Ink)
+                    .toggleable(
+                        value = rollover,
+                        enabled = !saving,
+                        role = Role.Checkbox,
+                        onValueChange = { rollover = it },
+                    )
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Text(
+                    text = (if (rollover) "Rollover: ON" else "Rollover: OFF").uppercase(Locale.ROOT),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (saving) Gray else Ink,
+                )
+            }
             val error = localError ?: validationError
             if (error != null) {
                 Spacer(Modifier.height(8.dp))
-                Text(text = error, style = MaterialTheme.typography.bodySmall, color = Signal)
+                FeatureMessage(error, isError = true)
             }
             Spacer(Modifier.height(16.dp))
             Row(Modifier.fillMaxWidth()) {
@@ -345,7 +401,7 @@ private fun BudgetFormDialog(
                                     categoryId = categoryId,
                                     period = period,
                                     amountMinor = minor,
-                                    currency = currency.trim().uppercase(),
+                                    currency = currency.trim().uppercase(Locale.ROOT),
                                     rollover = rollover,
                                 ),
                             )
@@ -354,7 +410,7 @@ private fun BudgetFormDialog(
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(0.dp))
+                Spacer(Modifier.width(8.dp))
                 SenalButton(
                     text = "Cancel",
                     onClick = onDismiss,
