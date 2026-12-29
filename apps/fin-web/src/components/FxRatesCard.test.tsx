@@ -85,7 +85,7 @@ function field(label: string): HTMLInputElement {
   return screen.getByLabelText(label) as HTMLInputElement;
 }
 
-describe("FxRatesCard online rates", () => {
+describe("FxRatesCard", () => {
   beforeEach(() => {
     mocks.fxRates.mockReset();
     mocks.createFxRate.mockReset();
@@ -94,7 +94,9 @@ describe("FxRatesCard online rates", () => {
     mocks.accounts.mockReset();
     mocks.fxRates.mockResolvedValue([]);
     mocks.accounts.mockResolvedValue([]);
-    mocks.createFxRate.mockImplementation(async (input) => rate({ id: `created-${input.to_currency}`, ...input }));
+    mocks.createFxRate.mockImplementation(async (input) =>
+      rate({ id: `created-${input.to_currency}`, ...input }),
+    );
     mocks.updateFxRate.mockImplementation(async (id, patch) => rate({ id, ...patch }));
     vi.stubGlobal(
       "fetch",
@@ -105,20 +107,134 @@ describe("FxRatesCard online rates", () => {
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
-  it("fetches one pair into the form without saving it", async () => {
+  it("shows the default currency, currencies in use and readable grouped rates", async () => {
+    mocks.fxRates.mockResolvedValue([
+      rate({ id: "new", from_currency: "EUR", to_currency: "USD", rate_micros: 1_080_000 }),
+      rate({
+        id: "old",
+        from_currency: "EUR",
+        to_currency: "USD",
+        rate_date: "2026-12-01",
+        rate_micros: 1_050_000,
+      }),
+      rate({
+        id: "ves",
+        from_currency: "EUR",
+        to_currency: "VES",
+        rate_micros: 300_500_000,
+        source: "open.er-api.com",
+      }),
+    ]);
+    mocks.accounts.mockResolvedValue([account("EUR"), account("USD"), account("VES")]);
+
+    renderCard("EUR");
+
+    expect(screen.getByText("Default currency: EUR")).toBeTruthy();
+    expect(await screen.findByText("1 EUR = 1.08 USD")).toBeTruthy();
+    expect(screen.getByText("1 EUR = 300.5 VES")).toBeTruthy();
+    expect(screen.getByText("Other currencies in use: USD, VES")).toBeTruthy();
+    expect(screen.getByText(/Dec 26, 2026 · manual/)).toBeTruthy();
+    expect(screen.getByText(/Dec 26, 2026 · open\.er-api\.com/)).toBeTruthy();
+    expect(screen.getByText("1 earlier rate")).toBeTruthy();
+    expect(screen.getByText("1 EUR = 1.05 USD")).toBeTruthy();
+    expect(screen.queryByText(/micros/i)).toBeNull();
+  });
+
+  it("updates online rates for every currency in use and names the saved currencies", async () => {
+    mocks.accounts.mockResolvedValue([account("USD"), account("VES")]);
     renderCard("EUR");
     await screen.findByText("No FX rates yet");
 
-    fireEvent.change(field("From currency"), { target: { value: "eur" } });
+    expect(screen.getByText("Other currencies in use: USD, VES")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+
+    await waitFor(() => expect(mocks.createFxRate).toHaveBeenCalledTimes(2));
+    expect(mocks.createFxRate.mock.calls.map(([input]) => input)).toEqual([
+      {
+        from_currency: "EUR",
+        to_currency: "USD",
+        rate_date: "2026-12-26",
+        rate_micros: 1_080_000,
+        source: "open.er-api.com",
+      },
+      {
+        from_currency: "EUR",
+        to_currency: "VES",
+        rate_date: "2026-12-26",
+        rate_micros: 300_500_000,
+        source: "open.er-api.com",
+      },
+    ]);
+    expect(
+      await screen.findByText("Updated online rates for EUR (2026-12-26): USD, VES."),
+    ).toBeTruthy();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith(
+      "https://open.er-api.com/v6/latest/EUR",
+      expect.objectContaining({ method: "GET" }),
+    );
+  });
+
+  it("updates an existing pair/date and reports currencies without an online rate", async () => {
+    mocks.fxRates.mockResolvedValue([
+      rate({ id: "fx-1", rate_date: "2026-12-26", rate_micros: 1_000_000 }),
+    ]);
+    mocks.accounts.mockResolvedValue([account("USD"), account("VES")]);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => quoteResponse("EUR", { USD: 1.08 })),
+    );
+    renderCard("EUR");
+    await screen.findByText("1 EUR = 1 USD");
+
+    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+
+    await waitFor(() =>
+      expect(mocks.updateFxRate).toHaveBeenCalledWith("fx-1", {
+        rate_micros: 1_080_000,
+        source: "open.er-api.com",
+      }),
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(
+        "Updated online rates for EUR (2026-12-26): USD. No online rate for VES.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("says online rates are already up to date when the quote matches", async () => {
+    mocks.fxRates.mockResolvedValue([
+      rate({ id: "fx-1", rate_micros: 1_080_000, source: "open.er-api.com" }),
+    ]);
+    mocks.accounts.mockResolvedValue([account("USD")]);
+    renderCard("EUR");
+    await screen.findByText("1 EUR = 1.08 USD");
+
+    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+
+    expect(
+      await screen.findByText("Online rates are already up to date."),
+    ).toBeTruthy();
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+    expect(mocks.updateFxRate).not.toHaveBeenCalled();
+  });
+
+  it("fills one pair from the online service without saving it", async () => {
+    renderCard("EUR");
+    await screen.findByText("No FX rates yet");
+
+    expect(field("From currency").value).toBe("EUR");
     fireEvent.change(field("To currency"), { target: { value: "usd" } });
     fireEvent.click(screen.getByRole("button", { name: "Fetch online rate" }));
 
     await waitFor(() => expect(field("Rate").value).toBe("1.08"));
     expect(field("From currency").value).toBe("EUR");
     expect(field("To currency").value).toBe("USD");
-    expect(field("Rate date").value).toBe("2026-12-26");
+    expect(field("Date").value).toBe("2026-12-26");
     expect(field("Source").value).toBe("open.er-api.com");
     expect(
       await screen.findByText("Online rate EUR → USD loaded for 2026-12-26."),
@@ -140,7 +256,6 @@ describe("FxRatesCard online rates", () => {
     renderCard("EUR");
     await screen.findByText("No FX rates yet");
 
-    fireEvent.change(field("From currency"), { target: { value: "EUR" } });
     fireEvent.change(field("To currency"), { target: { value: "USD" } });
     fireEvent.click(screen.getByRole("button", { name: "Fetch online rate" }));
 
@@ -152,73 +267,94 @@ describe("FxRatesCard online rates", () => {
     expect(mocks.createFxRate).not.toHaveBeenCalled();
   });
 
-  it("updates online rates for every currency found in accounts and rates", async () => {
-    mocks.accounts.mockResolvedValue([account("USD"), account("VES")]);
+  it("adds a manual rate anchored to the default currency and previews the conversion", async () => {
     renderCard("EUR");
     await screen.findByText("No FX rates yet");
 
-    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+    expect(screen.getByText("No other currencies in use.")).toBeTruthy();
+    fireEvent.change(field("To currency"), { target: { value: "usd" } });
+    fireEvent.change(field("Rate"), { target: { value: "1.08" } });
 
-    await waitFor(() => expect(mocks.createFxRate).toHaveBeenCalledTimes(2));
-    expect(mocks.createFxRate.mock.calls.map(([input]) => input)).toEqual([
-      {
-        from_currency: "EUR",
-        to_currency: "USD",
-        rate_date: "2026-12-26",
-        rate_micros: 1_080_000,
-        source: "open.er-api.com",
-      },
-      {
-        from_currency: "EUR",
-        to_currency: "VES",
-        rate_date: "2026-12-26",
-        rate_micros: 300_500_000,
-        source: "open.er-api.com",
-      },
-    ]);
-    expect(
-      await screen.findByText(
-        "Online rates for EUR (2026-12-26): 2 created, 0 updated, 0 skipped.",
-      ),
-    ).toBeTruthy();
-    expect(fetch).toHaveBeenCalledTimes(1);
-  });
+    expect(screen.getByText("1 EUR = 1.08 USD")).toBeTruthy();
 
-  it("updates an existing pair/date and skips currencies the provider lacks", async () => {
-    mocks.fxRates.mockResolvedValue([rate()]);
-    mocks.accounts.mockResolvedValue([account("USD"), account("VES")]);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () => quoteResponse("EUR", { USD: 1.08 })),
-    );
-    renderCard("EUR");
-    await screen.findByText(/Effective 2026-12-26/);
-
-    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+    fireEvent.change(field("Date"), { target: { value: "2026-12-02" } });
+    fireEvent.change(field("Source"), { target: { value: "BCV" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
 
     await waitFor(() =>
-      expect(mocks.updateFxRate).toHaveBeenCalledWith("fx-1", {
+      expect(mocks.createFxRate).toHaveBeenCalledWith({
+        from_currency: "EUR",
+        to_currency: "USD",
+        rate_date: "2026-12-02",
         rate_micros: 1_080_000,
-        source: "open.er-api.com",
+        source: "BCV",
       }),
     );
-    expect(mocks.createFxRate).not.toHaveBeenCalled();
-    expect(
-      await screen.findByText(
-        "Online rates for EUR (2026-12-26): 0 created, 1 updated, 1 skipped.",
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText("FX rate added.")).toBeTruthy();
+    expect(field("To currency").value).toBe("");
+    expect(field("Rate").value).toBe("");
   });
 
-  it("requires a default currency for the bulk update", async () => {
-    renderCard("");
+  it("rejects invalid manual input with clear errors and calls nothing", async () => {
+    renderCard("EUR");
     await screen.findByText("No FX rates yet");
 
-    fireEvent.click(screen.getByRole("button", { name: "Update online rates" }));
+    fireEvent.change(field("To currency"), { target: { value: "USD" } });
+    fireEvent.change(field("Rate"), { target: { value: "1.1234567" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "Rate must be a positive decimal with at most 6 decimal places",
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
 
-    expect(
-      await screen.findByText("Set a default currency before updating online rates."),
-    ).toBeTruthy();
-    expect(fetch).not.toHaveBeenCalled();
+    fireEvent.change(field("From currency"), { target: { value: "USD" } });
+    fireEvent.change(field("To currency"), { target: { value: "usd" } });
+    fireEvent.change(field("Rate"), { target: { value: "1" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "From and to currencies must differ.",
+    );
+    expect(mocks.createFxRate).not.toHaveBeenCalled();
+  });
+
+  it("deletes a rate after a confirmation naming the rate and date", async () => {
+    mocks.fxRates.mockResolvedValue([rate({ rate_micros: 900_000, rate_date: "2026-12-01" })]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    renderCard("EUR");
+    await screen.findByText("1 EUR = 0.9 USD");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete FX rate EUR/USD 2026-12-01" }),
+    );
+
+    expect(confirm).toHaveBeenCalledWith(
+      "Delete the rate 1 EUR = 0.9 USD for Dec 1, 2026?",
+    );
+    await waitFor(() => expect(mocks.deleteFxRate).toHaveBeenCalledWith("fx-1"));
+    expect(await screen.findByText("FX rate deleted.")).toBeTruthy();
+  });
+
+  it("does not delete when the confirmation is declined", async () => {
+    mocks.fxRates.mockResolvedValue([rate({ rate_date: "2026-12-01" })]);
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    renderCard("EUR");
+    await screen.findByText("1 EUR = 1 USD");
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Delete FX rate EUR/USD 2026-12-01" }),
+    );
+
+    expect(confirm).toHaveBeenCalled();
+    expect(mocks.deleteFxRate).not.toHaveBeenCalled();
+  });
+
+  it("asks for a default currency before using FX rates", async () => {
+    renderCard("");
+    await screen.findByText("Set a default currency first to use FX rates.");
+
+    expect(screen.queryByRole("button", { name: "Update online rates" })).toBeNull();
+    expect(screen.queryByText("Add a rate manually")).toBeNull();
   });
 });

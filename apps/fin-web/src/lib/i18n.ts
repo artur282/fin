@@ -208,13 +208,31 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     replace: (m) => `Tipo en línea ${m[1]} → ${m[2]} cargado para ${m[3]}.`,
   },
   {
-    regex: /^Online rates for (.+) \((\d{4}-\d{2}-\d{2})\): (\d+) created, (\d+) updated, (\d+) skipped\.$/i,
+    regex: /^Updated online rates for ([A-Z0-9]+) \((\d{4}-\d{2}-\d{2})\): (.+)\. No online rate for (.+)\.$/i,
     replace: (m) =>
-      `Tipos en línea para ${m[1]} (${m[2]}): ${m[3]} creados, ${m[4]} actualizados, ${m[5]} omitidos.`,
+      `Tipos en línea actualizados para ${m[1]} (${m[2]}): ${m[3]}. Sin tipo en línea para ${m[4]}.`,
   },
   {
-    regex: /^No other currencies to update from (.+)\.$/i,
-    replace: (m) => `No hay otras monedas para actualizar desde ${m[1]}.`,
+    regex: /^Updated online rates for ([A-Z0-9]+) \((\d{4}-\d{2}-\d{2})\): (.+)\.$/i,
+    replace: (m) =>
+      `Tipos en línea actualizados para ${m[1]} (${m[2]}): ${m[3]}.`,
+  },
+  {
+    regex: /^No online rate for (.+)\.$/i,
+    replace: (m) => `Sin tipo en línea para ${m[1]}.`,
+  },
+  {
+    regex: /^Reports and budgets convert transactions in other currencies to ([A-Z0-9]+) using these rates\.$/i,
+    replace: (m) =>
+      `Los reportes y presupuestos convierten las transacciones en otras monedas a ${m[1]} usando estos tipos de cambio.`,
+  },
+  {
+    regex: /^(\d+) earlier rates?$/i,
+    replace: (m) => `${m[1]} ${m[1] === "1" ? "tipo anterior" : "tipos anteriores"}`,
+  },
+  {
+    regex: /^Delete the rate (.+) for (.+)\?$/i,
+    replace: (m) => `¿Eliminar el tipo de cambio ${m[1]} del ${m[2]}?`,
   },
   {
     regex: /^No online rates are available for (.+) \((.+)\)\.$/i,
@@ -243,10 +261,6 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
   {
     regex: /^Could not reach (.+)\.$/i,
     replace: (m) => `No se pudo conectar con ${m[1]}.`,
-  },
-  {
-    regex: /^Effective (\d{4}-\d{2}-\d{2}) · source (.+) · (\d+) micros per 1 ([A-Z0-9]+)$/i,
-    replace: (m) => `Vigente ${m[1]} · fuente ${m[2]} · ${m[3]} micros por 1 ${m[4]}`,
   },
   {
     regex: /^(\d+)\/(\d+) characters\. The model never runs SQL and never writes to the ledger\.$/i,

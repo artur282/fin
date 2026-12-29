@@ -58,16 +58,32 @@ describe("translateText", () => {
   it("translates the QA localization gaps", () => {
     expect(
       translateText(
-        "1 from currency equals the entered rate in the to currency. Reports and budgets use the latest rate on or before each transaction date, direct or reciprocal.",
+        "Reports and budgets convert transactions in other currencies to EUR using these rates.",
         "es",
       ),
-    ).toContain("moneda origen");
+    ).toBe(
+      "Los reportes y presupuestos convierten las transacciones en otras monedas a EUR usando estos tipos de cambio.",
+    );
+    expect(translateText("Other currencies in use: USD, VES", "es")).toBe(
+      "Otras monedas en uso: USD, VES",
+    );
+    expect(
+      translateText("Updated online rates for EUR (2026-12-26): USD, VES.", "es"),
+    ).toBe("Tipos en línea actualizados para EUR (2026-12-26): USD, VES.");
     expect(
       translateText(
-        "Effective 2026-12-28 · source open.er-api.com · 949222600 micros per 1 USD",
+        "Updated online rates for EUR (2026-12-26): USD. No online rate for VES.",
         "es",
       ),
-    ).toBe("Vigente 2026-12-28 · fuente open.er-api.com · 949222600 micros por 1 USD");
+    ).toBe(
+      "Tipos en línea actualizados para EUR (2026-12-26): USD. Sin tipo en línea para VES.",
+    );
+    expect(translateText("Delete the rate 1 EUR = 0.9 USD for 1 dic 2026?", "es")).toBe(
+      "¿Eliminar el tipo de cambio 1 EUR = 0.9 USD del 1 dic 2026?",
+    );
+    expect(translateText("1 earlier rate", "es")).toBe("1 tipo anterior");
+    expect(translateText("2 earlier rates", "es")).toBe("2 tipos anteriores");
+    expect(translateText("Date and source", "es")).toBe("Fecha y fuente");
     expect(translateText("365/2000 characters. The model never runs SQL and never writes to the ledger.", "es")).toBe(
       "365/2000 caracteres. El modelo nunca ejecuta SQL ni escribe en el libro.",
     );

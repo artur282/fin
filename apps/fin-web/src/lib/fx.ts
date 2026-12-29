@@ -6,7 +6,8 @@
  * string math and no floating point, matching the server's integer contract.
  */
 
-import type { AppliedFxRate } from "./types";
+import { normalizeCurrency } from "./money";
+import type { AppliedFxRate, FxRate } from "./types";
 
 export const RATE_MICROS_SCALE = 1_000_000;
 
@@ -51,6 +52,53 @@ export function formatRateMicros(rateMicros: number): string {
   const whole = micros / scale;
   const fraction = String(micros % scale).padStart(6, "0").replace(/0+$/, "");
   return fraction === "" ? String(whole) : `${whole}.${fraction}`;
+}
+
+export interface FxRateGroup {
+  from_currency: string;
+  to_currency: string;
+  latest: FxRate;
+  older: FxRate[];
+}
+
+/**
+ * Group rates per currency pair, newest date first, so the card shows the
+ * current rate for each pair and collapses older dates under it.
+ */
+export function groupRatesByPair(rates: readonly FxRate[]): FxRateGroup[] {
+  const groups = new Map<string, { from: string; to: string; rows: FxRate[] }>();
+  for (const rate of rates) {
+    const from = normalizeCurrency(rate.from_currency);
+    const to = normalizeCurrency(rate.to_currency);
+    const key = `${from}\u0000${to}`;
+    const group = groups.get(key) ?? { from, to, rows: [] };
+    group.rows.push(rate);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map(({ from, to, rows }) => {
+      const sorted = [...rows].sort((left, right) => {
+        if (left.rate_date !== right.rate_date) {
+          return left.rate_date < right.rate_date ? 1 : -1;
+        }
+        return left.id < right.id ? 1 : left.id > right.id ? -1 : 0;
+      });
+      return {
+        from_currency: from,
+        to_currency: to,
+        latest: sorted[0],
+        older: sorted.slice(1),
+      };
+    })
+    .sort((left, right) => {
+      if (left.from_currency !== right.from_currency) {
+        return left.from_currency < right.from_currency ? -1 : 1;
+      }
+      if (left.to_currency !== right.to_currency) {
+        return left.to_currency < right.to_currency ? -1 : 1;
+      }
+      return 0;
+    });
 }
 
 /** One human-readable line for an FX rate applied by a report or forecast. */

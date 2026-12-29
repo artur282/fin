@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { describeAppliedRate, formatRateMicros, parseRateToMicros } from "./fx";
+import {
+  describeAppliedRate,
+  formatRateMicros,
+  groupRatesByPair,
+  parseRateToMicros,
+} from "./fx";
+import type { FxRate } from "./types";
 
 describe("FX rate decimal parsing", () => {
   it("parses a decimal rate exactly into integer micros without floats", () => {
@@ -33,6 +39,47 @@ describe("FX rate decimal parsing", () => {
     expect(() => parseRateToMicros("0")).toThrow("Rate must be greater than zero");
     expect(() => parseRateToMicros("0.000000")).toThrow("Rate must be greater than zero");
     expect(() => parseRateToMicros("9999999999999")).toThrow("Rate is too large");
+  });
+});
+
+function rate(overrides: Partial<FxRate> = {}): FxRate {
+  return {
+    id: "fx-1",
+    from_currency: "EUR",
+    to_currency: "USD",
+    rate_date: "2026-12-26",
+    rate_micros: 1_080_000,
+    source: "manual",
+    version: 1,
+    created_at: "2026-12-26T00:00:00Z",
+    updated_at: "2026-12-26T00:00:00Z",
+    ...overrides,
+  };
+}
+
+describe("FX rate grouping", () => {
+  it("groups rates per pair with the newest date first and older dates collapsed", () => {
+    const groups = groupRatesByPair([
+      rate({ id: "old", rate_date: "2026-12-01", rate_micros: 1_050_000 }),
+      rate({ id: "new", rate_date: "2026-12-26" }),
+    ]);
+    expect(groups).toHaveLength(1);
+    expect(groups[0].from_currency).toBe("EUR");
+    expect(groups[0].to_currency).toBe("USD");
+    expect(groups[0].latest.id).toBe("new");
+    expect(groups[0].older.map((row) => row.id)).toEqual(["old"]);
+  });
+
+  it("keeps distinct pairs separate, sorted by currency and normalized to uppercase", () => {
+    const groups = groupRatesByPair([
+      rate({ id: "ves", from_currency: "eur", to_currency: "ves" }),
+      rate({ id: "usd", from_currency: "EUR", to_currency: "USD" }),
+      rate({ id: "gbp", from_currency: "GBP", to_currency: "EUR" }),
+    ]);
+    expect(
+      groups.map((group) => `${group.from_currency}/${group.to_currency}`),
+    ).toEqual(["EUR/USD", "EUR/VES", "GBP/EUR"]);
+    expect(groups[0].older).toEqual([]);
   });
 });
 

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   revokeDevice: vi.fn(),
   resendVerificationEmail: vi.fn(),
   fxRates: vi.fn(),
+  accounts: vi.fn(async () => []),
   createFxRate: vi.fn(),
   updateFxRate: vi.fn(),
   deleteFxRate: vi.fn(),
@@ -46,6 +47,7 @@ vi.mock("../lib/api", () => ({
     resendVerificationEmail: mocks.resendVerificationEmail,
     updateMe: mocks.updateMe,
     fxRates: mocks.fxRates,
+    accounts: mocks.accounts,
     createFxRate: mocks.createFxRate,
     updateFxRate: mocks.updateFxRate,
     deleteFxRate: mocks.deleteFxRate,
@@ -396,6 +398,8 @@ describe("SettingsPage FX rates in server mode", () => {
     mocks.me.mockResolvedValue(exportDocument.user);
     mocks.devices.mockResolvedValue([]);
     mocks.fxRates.mockResolvedValue([]);
+    mocks.accounts.mockReset();
+    mocks.accounts.mockResolvedValue([]);
     mocks.createFxRate.mockResolvedValue(undefined);
     mocks.deleteFxRate.mockResolvedValue(undefined);
   });
@@ -408,7 +412,7 @@ describe("SettingsPage FX rates in server mode", () => {
     fireEvent.change(screen.getByLabelText("From currency"), { target: { value: from } });
     fireEvent.change(screen.getByLabelText("To currency"), { target: { value: to } });
     fireEvent.change(screen.getByLabelText("Rate"), { target: { value: rate } });
-    fireEvent.change(screen.getByLabelText("Rate date"), { target: { value: date } });
+    fireEvent.change(screen.getByLabelText("Date"), { target: { value: date } });
   }
 
   it("lists stored rates and parses a decimal rate into integer micros", async () => {
@@ -423,16 +427,17 @@ describe("SettingsPage FX rates in server mode", () => {
     });
     renderPage();
 
-    await screen.findByText(/USD → EUR/);
-    expect(screen.getByLabelText("From currency")).toBeTruthy();
+    await screen.findByText("1 USD = 1.08 EUR");
+    expect((screen.getByLabelText("From currency") as HTMLInputElement).value).toBe("EUR");
     expect(screen.getByLabelText("To currency")).toBeTruthy();
     expect(screen.getByLabelText("Rate")).toBeTruthy();
-    expect(screen.getByLabelText("Rate date")).toBeTruthy();
+    expect(screen.getByLabelText("Date")).toBeTruthy();
+    expect(screen.getByLabelText("Source")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("From currency"), { target: { value: "eur" } });
     fireEvent.change(screen.getByLabelText("To currency"), { target: { value: "gbp" } });
     fireEvent.change(screen.getByLabelText("Rate"), { target: { value: "0.125" } });
-    fireEvent.change(screen.getByLabelText("Rate date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-12-02" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
@@ -484,7 +489,7 @@ describe("SettingsPage FX rates in server mode", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage();
 
-    await screen.findByText(/USD → EUR/);
+    await screen.findByText("1 USD = 1.08 EUR");
     fireEvent.click(
       screen.getByRole("button", { name: "Delete FX rate USD/EUR 2026-12-01" }),
     );
@@ -545,6 +550,8 @@ describe("SettingsPage in local mode", () => {
     mocks.downloadBackup.mockReset();
     mocks.fxRates.mockReset();
     mocks.fxRates.mockResolvedValue([]);
+    mocks.accounts.mockReset();
+    mocks.accounts.mockResolvedValue([]);
     mocks.createFxRate.mockReset();
     mocks.createFxRate.mockResolvedValue(undefined);
     mocks.deleteFxRate.mockReset();
@@ -610,7 +617,7 @@ describe("SettingsPage in local mode", () => {
     renderPage();
 
     expect(screen.getByText("FX rates")).toBeTruthy();
-    await screen.findByText(/USD → EUR/);
+    await screen.findByText("1 USD = 1.08 EUR");
 
     fireEvent.click(
       screen.getByRole("button", { name: "Delete FX rate USD/EUR 2026-12-01" }),
@@ -620,7 +627,7 @@ describe("SettingsPage in local mode", () => {
     fireEvent.change(screen.getByLabelText("From currency"), { target: { value: "GBP" } });
     fireEvent.change(screen.getByLabelText("To currency"), { target: { value: "EUR" } });
     fireEvent.change(screen.getByLabelText("Rate"), { target: { value: "1.25" } });
-    fireEvent.change(screen.getByLabelText("Rate date"), {
+    fireEvent.change(screen.getByLabelText("Date"), {
       target: { value: "2026-12-03" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add FX rate" }));
@@ -958,6 +965,8 @@ describe("SettingsPage desktop server credentials", () => {
     mocks.devices.mockResolvedValue([]);
     mocks.fxRates.mockReset();
     mocks.fxRates.mockResolvedValue([]);
+    mocks.accounts.mockReset();
+    mocks.accounts.mockResolvedValue([]);
   });
 
   afterEach(() => {
