@@ -313,29 +313,28 @@ export function SubscriptionsPage() {
                       {formatMinor(subscription.amount_minor, subscription.currency)}
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      ≈{" "}
-                      {formatMinor(
-                        Math.round(
-                          monthlyEquivalentMinor(
+                      {t(
+                        `≈ ${formatMinor(
+                          Math.round(
+                            monthlyEquivalentMinor(
+                              subscription.amount_minor,
+                              subscription.cadence,
+                            ),
+                          ),
+                          subscription.currency,
+                        )}/month · ${formatMinor(
+                          annualEquivalentMinor(
                             subscription.amount_minor,
                             subscription.cadence,
                           ),
-                        ),
-                        subscription.currency,
+                          subscription.currency,
+                        )}/year`,
                       )}
-                      /month ·{" "}
-                      {formatMinor(
-                        annualEquivalentMinor(
-                          subscription.amount_minor,
-                          subscription.cadence,
-                        ),
-                        subscription.currency,
-                      )}
-                      /year
                     </p>
                     <p className="mt-0.5 text-xs text-slate-500">
-                      Next renewal {formatDate(subscription.next_renewal)} · Confidence{" "}
-                      {subscription.confidence}%
+                      {t(
+                        `Next renewal ${formatDate(subscription.next_renewal)} · Confidence ${subscription.confidence}%`,
+                      )}
                     </p>
                   </div>
                   <div className="flex flex-wrap gap-2">

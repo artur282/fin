@@ -152,6 +152,12 @@ describe("translateText", () => {
     expect(translateText("Created budget ($60.00).", "es")).toBe(
       "Se creó el presupuesto ($60.00).",
     );
+    expect(translateText("≈ $500.00/month · $6,000.00/year", "es")).toBe(
+      "≈ $500.00/mes · $6,000.00/año",
+    );
+    expect(translateText("Next renewal 1 feb 2027 · Confidence 100%", "es")).toBe(
+      "Próxima renovación 1 feb 2027 · Confianza 100%",
+    );
   });
 });
 

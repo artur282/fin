@@ -465,6 +465,14 @@ const PATTERNS: Array<{ regex: RegExp; replace: (match: RegExpMatchArray) => str
     replace: (m) =>
       `¿Eliminar la suscripción "${m[1]}"? Los datos detectados se pueden volver a crear ejecutando la detección de nuevo.`,
   },
+  {
+    regex: /^≈ (.+)\/month · (.+)\/year$/i,
+    replace: (m) => `≈ ${m[1]}/mes · ${m[2]}/año`,
+  },
+  {
+    regex: /^Next renewal (.+) · Confidence (\d+)%$/i,
+    replace: (m) => `Próxima renovación ${m[1]} · Confianza ${m[2]}%`,
+  },
 ];
 
 const ES_MONTHS: Record<string, string> = {
