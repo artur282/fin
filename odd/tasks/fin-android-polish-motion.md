@@ -1,0 +1,40 @@
+# fin-android-polish-motion
+
+Objective: fix the Android UI review findings (#110) and add Señal-compatible motion: i18n parity, bottom-bar fit, readable Home stats, honest error states, animated tab indicator/transitions/pressed feedback/enter animations/haptics, and a virtualized Moves ledger. Branch: `main`. Runner: `cd apps/fin-android && ./gradlew --offline --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin`, plus `make check` when the DB is available. Delivery: single feature on main, work-unit commits; delivery strategy `ask-on-risk`; forecast ~350-450 authored changed lines including tests and docs.
+
+## Specs
+
+S1. i18n parity. In Spanish (`UiLanguage` = `es`) these render in Spanish and English stays identity: page subtitles `Monthly overview · <yyyy-MM> · <CUR>` and `Monthly report · <yyyy-MM> · <CUR>`; `New transfer` (button and dialog title); Ajustes detail `Profile, language, backup, sync, updates and server`; Welcome helper `Creates a local profile with a Cash account and starter categories. No account, no password, no network.`; onboarding header `Setup`; API key hint `Encrypted on this device and never shown again`; Reports FX help paragraph `Foreign rows convert to this currency using the latest FX rate on or before each transaction date. Leave it empty for the base currency.`; report notes `Only <CUR> transactions are included; N transactions in other currencies are excluded because v1 has no FX conversion.`, `Only <CUR> transactions are included; N transactions in other currencies are excluded because no FX rate applies.`, `Converted N transactions to <CUR> using FX rates; M transactions in other currencies are excluded because no FX rate applies.`, and `<N> transactions in other currencies excluded`; the account option in move and transfer forms shows `Efectivo · EUR` (translated parts, not the composed label). Pattern translations preserve ALL-CAPS source casing. Notice dismiss reads `Ocultar` (not `Descartar`). `LocalizedTextTest` covers every new key and pattern.
+
+S2. Readable at every font size. Bottom bar labels never wrap; the Spanish Moves tab shows `Movs` in the bar (English `Moves`); bottom-bar and rail label font scale is capped at 1.3×; bar height uses `heightIn(min = 60.dp)`; tabs keep Role.Tab and ≥48 dp. Home "Este mes" values are never truncated (key/value rows like Reports: INGRESOS / GASTOS / NETO with signed money and tones). Home secondary buttons stack full width. Reports shows "No se detectaron anomalías" once. Home with a load error and no data shows the error card only, no empty-state cards. Verified on `fin_qa` at 100 % and 200 % font scale.
+
+S3. Motion inside Señal. No new dependencies. Animated tab indicator (scaleX/alpha) and label colors in `SenalBottomBar`; `NavHost` fades ~180 ms by default and detail destinations slide horizontally ~220 ms (enter/exit/pop); `SenalButton` and `SenalMicroButton` animate pressed background via InteractionSource (Primary Signal to SignalDark, Secondary Paper to LightGray, Danger Ink to Muted); `SenalErrorCard`, `SenalInlineError` and `NoticeCard` enter with fade and expand; `SenalDialog` fades in; haptic feedback on save-move and delete-move confirm. Standard Compose animation APIs, so system animator duration scale (remove animations) still applies. No changes to Señal tokens, shape (0 radius, 2 dp ink borders, no shadows) or light-only theme.
+
+S4. Ledger virtualization. MovesScreen scrolls with `LazyColumn`: day header plus one bordered day card per date, header, sync, notices, buttons and footer as items; same visuals, pinned New move bar unchanged. Account detail keeps its transactions card, converted to LazyColumn items when the group can grow.
+
+S5. Gates and docs. `:app:assembleDebug :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin` green offline; `make check` green when the environment supports its database; `apps/fin-android/docs/design-system.md` documents the bottom-bar label rule, font-scale cap and motion. Emulator re-capture of Home, Moves and Reports at 100 % and 200 % after the change.
+
+## Assumptions
+
+A1. Señal shape stays square and flat; rounding, shadows and bottom-bar icons change the chosen identity and stay out of scope.
+A2. The signed minor-unit amount field keeps its text input; a numeric-keypad/sign-toggle redesign is a separate product decision.
+A3. The free-text ISO date field stays.
+A4. The user's pre-existing `AGENTS.md` edit is not part of this feature.
+
+## Tasks
+
+| ID | Spec | Route | Status | Evidence |
+|---|---|---|---|---|
+| T1 | S1 | inline | pending | |
+| T2 | S2 | inline | pending | |
+| T3 | S3 | inline | pending | |
+| T4 | S4 | inline | pending | |
+| T5 | S5 | inline | pending | |
+
+## Log
+
+L1 (user, verbatim): "usa AVD liviano para ver como quedo la interfaz de la aplicación android analiza la interfaz y mira que se puede mejorar a que como la veo se ve muy basica y cuadrada sin animaciones"
+
+L2 (user, verbatim): "si empieza"
+
+L3: Review visit recorded in `.unslop-anything/visits/2026-12-29-1502-android-main.md`; issue #110 opened. Approved scope: fix batch plus motion within Señal.
