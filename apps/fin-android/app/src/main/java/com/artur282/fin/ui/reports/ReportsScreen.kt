@@ -387,9 +387,11 @@ fun ReportsScreen(
                             )
                         }
                     }
-                    if (anomalies != null) {
-                        Spacer(Modifier.height(10.dp))
-                        SenalLabel(anomalies.summary, color = Muted)
+                    if (anomalies != null && (anomalies.anomalies.isNotEmpty() || anomalies.aiSummary != null)) {
+                        if (anomalies.anomalies.isNotEmpty()) {
+                            Spacer(Modifier.height(10.dp))
+                            SenalLabel(anomalies.summary, color = Muted)
+                        }
                         if (anomalies.aiSummary != null) {
                             Spacer(Modifier.height(6.dp))
                             Text(

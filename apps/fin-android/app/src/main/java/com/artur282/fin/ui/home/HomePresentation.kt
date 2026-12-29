@@ -25,7 +25,18 @@ internal data class MonthStat(
     val tone: MonthStatTone,
 )
 
-/** Builds the three flat stat tiles shown in the monthly overview card. */
+/**
+ * True when a load error arrived and there is no ledger data to show: the
+ * Home screen then renders the error card only, never empty-state cards that
+ * read as "no accounts / no report".
+ */
+internal fun homeFailedWithoutData(
+    error: String?,
+    balances: List<AccountBalanceDto>,
+    report: MonthlyReportDto?,
+): Boolean = error != null && balances.isEmpty() && report == null
+
+/** Builds the three flat stat rows shown in the monthly overview card. */
 internal fun monthStats(report: MonthlyReportDto): List<MonthStat> {
     val currency = report.currency
     return listOf(

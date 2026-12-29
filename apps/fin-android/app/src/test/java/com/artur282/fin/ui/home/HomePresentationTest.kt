@@ -3,10 +3,27 @@ package com.artur282.fin.ui.home
 import com.artur282.fin.data.api.AccountBalanceDto
 import com.artur282.fin.data.api.MonthlyReportDto
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HomePresentationTest {
+
+    @Test
+    fun homeFailedWithoutDataOnlyWithErrorAndNoData() {
+        val report = MonthlyReportDto(
+            month = "2026-12",
+            currency = "EUR",
+            incomeMinor = 0,
+            expensesMinor = 0,
+            netMinor = 0,
+        )
+
+        assertTrue(homeFailedWithoutData("boom", emptyList(), null))
+        assertFalse(homeFailedWithoutData(null, emptyList(), null))
+        assertFalse(homeFailedWithoutData("boom", listOf(balance("a1", "EUR", 100)), null))
+        assertFalse(homeFailedWithoutData("boom", emptyList(), report))
+    }
 
     private fun balance(id: String, currency: String, minor: Long) =
         AccountBalanceDto(accountId = id, name = "Account $id", currency = currency, balanceMinor = minor)

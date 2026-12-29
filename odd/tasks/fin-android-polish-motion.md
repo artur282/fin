@@ -26,7 +26,7 @@ A4. The user's pre-existing `AGENTS.md` edit is not part of this feature.
 | ID | Spec | Route | Status | Evidence |
 |---|---|---|---|---|
 | T1 | S1 | inline | done | `LocalizedText.kt`, `I18nDictionary.kt`, `MovesComponents.kt`; `LocalizedTextTest` green |
-| T2 | S2 | inline | pending | |
+| T2 | S2 | inline | done | `SenalNavigation.kt`, `FinTab.kt`, `HomeScreen.kt`, `HomePresentation.kt`, `ReportsScreen.kt`; `FinTabTest`, `HomePresentationTest`, full `:app:testDebugUnitTest` green |
 | T3 | S3 | inline | pending | |
 | T4 | S4 | inline | pending | |
 | T5 | S5 | inline | pending | |
@@ -40,3 +40,5 @@ L2 (user, verbatim): "si empieza"
 L3: Review visit recorded in `.unslop-anything/visits/2026-12-29-1502-android-main.md`; issue #110 opened. Approved scope: fix batch plus motion within Señal.
 
 L4 (T1): `LocalizedText.kt` adds subtitle, report-note and excluded-count patterns and applies `preserveCase` to pattern results (ALL-CAPS sources stay uppercase). `I18nDictionary.kt` adds `new transfer`, Ajustes detail, Welcome helper, Setup, API key hint, FX help paragraph keys and changes `dismiss` to `Ocultar`. Move and transfer forms translate the account name before composing `Efectivo · EUR`. `LocalizedTextTest` covers the new keys, patterns and English identity; focused run green in 42 s.
+
+L5 (T2): `SenalBottomBar` and `SenalNavigationRail` cap the label font scale at 1.3x, keep one line (`maxLines = 1`, `softWrap = false`, `Overflow.Ellipsis`, tracking 0.6 sp) and use `heightIn(min = 60.dp)`; `barLabel()` shortens Spanish Moves to `Movs`. Home "Este mes" uses full-width `MonthStatRow` key/value rows instead of truncating tiles; Home stacks All accounts and Archived full width; Home shows the error card only when `homeFailedWithoutData` holds; Reports renders the anomaly summary once. Full `:app:testDebugUnitTest` green in 1 m 8 s.

@@ -1,7 +1,6 @@
 package com.artur282.fin.ui.home
 
 import com.artur282.fin.ui.components.senalContentWidth
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -24,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.artur282.fin.domain.Money
@@ -105,140 +103,142 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
         }
 
-        if (state.loading && state.balances.isEmpty() && state.report == null) {
-            SenalCard { SenalSkeleton("Reading balances and report") }
-            Spacer(Modifier.height(16.dp))
-        }
+        // A failed load with no data shows the error card only; empty-state
+        // cards below it would read as "no accounts / no report".
+        val failedWithoutData = homeFailedWithoutData(state.error, state.balances, state.report)
 
-        SenalCard {
-            SenalSectionTitle("Total balance")
-            Spacer(Modifier.height(8.dp))
-            if (totals.isEmpty()) {
-                if (state.loading) {
-                    SenalLoading("Loading accounts")
+        if (!failedWithoutData) {
+            if (state.loading && state.balances.isEmpty() && state.report == null) {
+                SenalCard { SenalSkeleton("Reading balances and report") }
+                Spacer(Modifier.height(16.dp))
+            }
+
+            SenalCard {
+                SenalSectionTitle("Total balance")
+                Spacer(Modifier.height(8.dp))
+                if (totals.isEmpty()) {
+                    if (state.loading) {
+                        SenalLoading("Loading accounts")
+                    } else {
+                        SenalEmptyState("No accounts yet")
+                    }
                 } else {
-                    SenalEmptyState("No accounts yet")
-                }
-            } else {
-                totals.entries.forEachIndexed { index, entry ->
-                    if (index > 0) Spacer(Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SenalLabel(entry.key)
-                        SenalMoney(
-                            text = Money.format(entry.value, entry.key),
-                            color = if (entry.value < 0) Signal else Ink,
-                            style = SenalNumberLarge,
-                        )
+                    totals.entries.forEachIndexed { index, entry ->
+                        if (index > 0) Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            SenalLabel(entry.key)
+                            SenalMoney(
+                                text = Money.format(entry.value, entry.key),
+                                color = if (entry.value < 0) Signal else Ink,
+                                style = SenalNumberLarge,
+                            )
+                        }
                     }
                 }
             }
-        }
-        Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(16.dp))
 
-        SenalCard {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SenalSectionTitle("This month")
-                SenalLabel(state.report?.month ?: "—")
-            }
-            Spacer(Modifier.height(8.dp))
-            val report = state.report
-            if (report == null) {
-                if (state.loading) {
-                    SenalLoading("Loading report")
-                } else {
-                    SenalEmptyState("No report yet")
-                }
-            } else {
+            SenalCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    monthStats(report).forEach { stat ->
-                        MonthStatTile(stat = stat, modifier = Modifier.weight(1f))
+                    SenalSectionTitle("This month")
+                    SenalLabel(state.report?.month ?: "—")
+                }
+                Spacer(Modifier.height(8.dp))
+                val report = state.report
+                if (report == null) {
+                    if (state.loading) {
+                        SenalLoading("Loading report")
+                    } else {
+                        SenalEmptyState("No report yet")
                     }
-                }
-                if (report.excludedTransactions > 0) {
-                    Spacer(Modifier.height(4.dp))
-                    SenalEmptyState(excludedTransactionsLabel(report.excludedTransactions))
-                }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-
-        SenalCard {
-            SenalSectionTitle("Accounts")
-            Spacer(Modifier.height(8.dp))
-            if (state.balances.isEmpty()) {
-                if (state.loading) {
-                    SenalLoading("Loading accounts")
                 } else {
-                    SenalEmptyState("No accounts yet")
-                }
-            } else {
-                state.balances.forEachIndexed { index, balance ->
-                    if (index > 0) SenalDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 56.dp)
-                            .semantics(mergeDescendants = true) {}
-                            .clickable(role = Role.Button) { onAccountClick(balance.accountId) }
-                            .padding(vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = balance.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = Ink,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            SenalLabel(balance.currency, color = Muted)
+                    Column(Modifier.fillMaxWidth()) {
+                        monthStats(report).forEachIndexed { index, stat ->
+                            if (index > 0) SenalDivider()
+                            MonthStatRow(stat = stat)
                         }
-                        SenalMoney(
-                            text = Money.format(balance.balanceMinor, balance.currency),
-                            color = if (balance.balanceMinor < 0) Signal else Ink,
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "›",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = Muted,
-                            modifier = Modifier.clearAndSetSemantics {},
-                        )
+                    }
+                    if (report.excludedTransactions > 0) {
+                        Spacer(Modifier.height(4.dp))
+                        SenalEmptyState(excludedTransactionsLabel(report.excludedTransactions))
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            SenalButton(
-                text = "New account",
-                onClick = accountsViewModel::openCreate,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-            Row(Modifier.fillMaxWidth()) {
+            Spacer(Modifier.height(16.dp))
+
+            SenalCard {
+                SenalSectionTitle("Accounts")
+                Spacer(Modifier.height(8.dp))
+                if (state.balances.isEmpty()) {
+                    if (state.loading) {
+                        SenalLoading("Loading accounts")
+                    } else {
+                        SenalEmptyState("No accounts yet")
+                    }
+                } else {
+                    state.balances.forEachIndexed { index, balance ->
+                        if (index > 0) SenalDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 56.dp)
+                                .semantics(mergeDescendants = true) {}
+                                .clickable(role = Role.Button) { onAccountClick(balance.accountId) }
+                                .padding(vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = balance.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Ink,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                SenalLabel(balance.currency, color = Muted)
+                            }
+                            SenalMoney(
+                                text = Money.format(balance.balanceMinor, balance.currency),
+                                color = if (balance.balanceMinor < 0) Signal else Ink,
+                                modifier = Modifier.padding(start = 8.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "›",
+                                style = MaterialTheme.typography.titleLarge,
+                                color = Muted,
+                                modifier = Modifier.clearAndSetSemantics {},
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                SenalButton(
+                    text = "New account",
+                    onClick = accountsViewModel::openCreate,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(8.dp))
                 SenalButton(
                     text = "All accounts",
                     onClick = { onOpenAccounts(AccountListFilter.ALL) },
                     variant = SenalButtonVariant.Secondary,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.height(8.dp))
                 SenalButton(
                     text = "Archived",
                     onClick = { onOpenAccounts(AccountListFilter.ARCHIVED) },
                     variant = SenalButtonVariant.Secondary,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }
@@ -246,24 +246,22 @@ fun HomeScreen(
     }
 }
 
+/** Label on the left, full money value on the right: never truncates. */
 @Composable
-private fun MonthStatTile(stat: MonthStat, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier
-            .border(2.dp, Ink)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+private fun MonthStatRow(stat: MonthStat) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         SenalLabel(stat.label)
-        Spacer(Modifier.height(6.dp))
-        Text(
+        SenalMoney(
             text = stat.value,
-            style = SenalNumber,
             color = when (stat.tone) {
                 MonthStatTone.Positive -> Positive
                 MonthStatTone.Signal -> Signal
             },
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            style = SenalNumber,
         )
     }
 }
