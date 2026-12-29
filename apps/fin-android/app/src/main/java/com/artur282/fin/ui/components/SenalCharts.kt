@@ -1,5 +1,8 @@
 package com.artur282.fin.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -9,11 +12,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -139,6 +148,18 @@ fun senalMeterFraction(value: Long, maxValue: Long): Float {
     return (magnitude / maxMagnitude).toFloat().coerceIn(0f, 1f)
 }
 
+/**
+ * Share of the positive side of a two-sided split (income vs expenses, in
+ * minor units), clamped to 0..1. Both sides zero or negative total yield 0.
+ */
+fun senalSplitFraction(positive: Long, negative: Long): Float {
+    val positiveMagnitude = abs(positive.toDouble())
+    val negativeMagnitude = abs(negative.toDouble())
+    val total = positiveMagnitude + negativeMagnitude
+    if (!total.isFinite() || total <= 0.0) return 0f
+    return (positiveMagnitude / total).toFloat().coerceIn(0f, 1f)
+}
+
 /** Accessible text alternative for a signed bar chart, built from formatted values. */
 fun senalChartSummary(values: List<SenalBarSpec>, currency: String): String =
     values.joinToString(", ") { spec ->
@@ -166,6 +187,11 @@ fun SenalSignedBarChart(
     val baselinePx = with(density) { 2.dp.toPx() }
     val gapPx = with(density) { 12.dp.toPx() }
     val labelStep = if (values.size <= 7) 1 else ceil(values.size / 6.0).toInt()
+    val progress = remember { Animatable(0f) }
+    LaunchedEffect(values) {
+        progress.snapTo(0f)
+        progress.animateTo(1f, animationSpec = tween(durationMillis = 420))
+    }
 
     Column(
         modifier = modifier
@@ -190,12 +216,15 @@ fun SenalSignedBarChart(
                 gap = gapPx,
             )
             if (geometry.bars.isNotEmpty()) {
+                val grown = progress.value
                 geometry.bars.forEach { bar ->
-                    if (bar.height > 0f) {
+                    if (bar.height > 0f && grown > 0f) {
+                        val animatedHeight = bar.height * grown
+                        val top = if (bar.negative) geometry.baselineY else geometry.baselineY - animatedHeight
                         drawRect(
                             color = if (bar.negative) Signal else Positive,
-                            topLeft = Offset(bar.left, bar.top),
-                            size = Size(bar.width, bar.height),
+                            topLeft = Offset(bar.left, top),
+                            size = Size(bar.width, animatedHeight),
                         )
                     }
                 }
@@ -239,6 +268,14 @@ fun SenalBarMeter(
     track: Color = LightGray,
     meterHeight: Dp = 8.dp,
 ) {
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (started) clamped else 0f,
+        animationSpec = tween(durationMillis = 420),
+        label = "meterFraction",
+    )
     Canvas(
         modifier = modifier
             .fillMaxWidth()
@@ -250,12 +287,54 @@ fun SenalBarMeter(
             topLeft = Offset.Zero,
             size = size,
         )
-        val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
-        if (clamped > 0f) {
+        if (animatedFraction > 0f) {
             drawRect(
                 color = color,
                 topLeft = Offset.Zero,
-                size = Size(size.width * clamped, size.height),
+                size = Size(size.width * animatedFraction, size.height),
+            )
+        }
+    }
+}
+
+/**
+ * Flat two-tone share bar (positive share over negative track), used for the
+ * income/expense split on Home and Reports. The figures are always printed in
+ * adjacent rows, so the bar itself is decorative and hidden from TalkBack.
+ */
+@Composable
+fun SenalSplitBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+    fill: Color = Positive,
+    track: Color = Signal,
+    meterHeight: Dp = 8.dp,
+) {
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
+    var started by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { started = true }
+    val animatedFraction by animateFloatAsState(
+        targetValue = if (started) clamped else 0f,
+        animationSpec = tween(durationMillis = 460),
+        label = "splitBarFraction",
+    )
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(meterHeight)
+            .clearAndSetSemantics {},
+    ) {
+        if (size.width <= 0f || size.height <= 0f) return@Canvas
+        drawRect(
+            color = track,
+            topLeft = Offset.Zero,
+            size = size,
+        )
+        if (animatedFraction > 0f) {
+            drawRect(
+                color = fill,
+                topLeft = Offset.Zero,
+                size = Size(size.width * animatedFraction, size.height),
             )
         }
     }

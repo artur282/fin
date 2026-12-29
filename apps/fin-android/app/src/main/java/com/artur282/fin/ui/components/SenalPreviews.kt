@@ -11,10 +11,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.ui.FinTab
+import com.artur282.fin.ui.i18n.Text
 import com.artur282.fin.ui.theme.FinTheme
+import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.Paper
 import com.artur282.fin.ui.theme.Positive
+import com.artur282.fin.ui.theme.SenalNumberLarge
 import com.artur282.fin.ui.theme.Signal
 
 // Catalogue of Compose previews for the Señal primitives. Each preview is
@@ -231,6 +234,66 @@ private fun SenalNavigationRailPreview() {
     FinTheme {
         Surface(color = Paper, contentColor = Ink) {
             SenalNavigationRail(selected = FinTab.HOME, onSelect = {})
+        }
+    }
+}
+
+@Preview(name = "Section header", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalSectionHeaderPreview() {
+    SenalPreviewContainer {
+        SenalSectionHeader(title = "This month", trailing = "2026-12")
+        Spacer(Modifier.height(12.dp))
+        SenalSectionHeader(title = "Monthly cashflow", trailing = "12")
+    }
+}
+
+@Preview(name = "Monogram", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalMonogramPreview() {
+    SenalPreviewContainer {
+        SenalMonogram(text = "EF")
+    }
+}
+
+@Preview(name = "Icon button", showBackground = true)
+@Composable
+private fun SenalIconButtonPreview() {
+    SenalPreviewContainer {
+        SenalIconButton(symbol = "‹", contentDescription = "Previous month", onClick = {})
+    }
+}
+
+@Preview(name = "Split bar", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalSplitBarPreview() {
+    SenalPreviewContainer {
+        SenalSplitBar(fraction = 0.65f)
+    }
+}
+
+@Preview(name = "Typing indicator", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalTypingIndicatorPreview() {
+    SenalPreviewContainer {
+        SenalTypingIndicator("Thinking")
+    }
+}
+
+@Preview(name = "Ink statement card", showBackground = true, widthDp = 360)
+@Composable
+private fun SenalInkCardPreview() {
+    SenalPreviewContainer {
+        SenalCard(background = Ink, contentColor = Paper) {
+            SenalSectionHeader(
+                title = "Total balance",
+                color = Paper,
+                ruleColor = Paper,
+                trailing = "EUR",
+                trailingColor = Gray,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(text = "€1,475.50", style = SenalNumberLarge, color = Paper)
         }
     }
 }

@@ -206,6 +206,16 @@ class SenalChartsTest {
     }
 
     @Test
+    fun splitFractionWeighsPositiveShare() {
+        assertNear(0.5f, senalSplitFraction(100, 100))
+        assertNear(0.8f, senalSplitFraction(800, 200))
+        assertNear(0f, senalSplitFraction(0, 500))
+        assertNear(1f, senalSplitFraction(500, 0))
+        assertNear(0f, senalSplitFraction(0, 0))
+        assertNear(0.2f, senalSplitFraction(100, -400))
+    }
+
+    @Test
     fun chartSummaryListsSignedFormattedValues() {
         val summary = senalChartSummary(
             listOf(

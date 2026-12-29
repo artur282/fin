@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -24,8 +25,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.artur282.fin.ui.i18n.Text
+import com.artur282.fin.ui.i18n.translateUiText
 import com.artur282.fin.ui.theme.Gray
 import com.artur282.fin.ui.theme.Ink
 import com.artur282.fin.ui.theme.LightGray
@@ -136,5 +141,54 @@ fun SenalMicroButton(
                 color = if (enabled) Ink else Gray,
             )
         }
+    }
+}
+
+/**
+ * Square 48 dp glyph button for steppers and toolbars. The glyph is
+ * decorative; [contentDescription] is the accessible name and is translated
+ * before reaching semantics.
+ */
+@Composable
+fun SenalIconButton(
+    symbol: String,
+    contentDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val pressed by interactionSource.collectIsPressedAsState()
+    val background by animateColorAsState(
+        targetValue = when {
+            !enabled -> LightGray
+            pressed -> LightGray
+            else -> Paper
+        },
+        animationSpec = tween(120),
+        label = "iconButtonBackground",
+    )
+    val description = translateUiText(contentDescription)
+    Box(
+        modifier = modifier
+            .size(48.dp)
+            .background(background)
+            .border(2.dp, if (enabled) Ink else Gray)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .semantics { this.contentDescription = description },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            style = MaterialTheme.typography.titleLarge,
+            color = if (enabled) Ink else Gray,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
     }
 }

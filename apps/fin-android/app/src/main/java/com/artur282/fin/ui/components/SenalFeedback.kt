@@ -1,6 +1,12 @@
 package com.artur282.fin.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,8 +21,11 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -132,8 +141,10 @@ fun SenalInlineError(message: String, modifier: Modifier = Modifier) {
 }
 
 /**
- * Flat Señal skeleton placeholder for first-load content. The bars are
- * decorative; one polite live-region state description announces the wait.
+ * Flat Señal skeleton placeholder for first-load content. Each bar is a light
+ * gray plate swept by a hard-edged ink band (no gradient), so motion stays
+ * square and flat. The bars are decorative; one polite live-region state
+ * description announces the wait.
  */
 @Composable
 fun SenalSkeleton(
@@ -142,6 +153,15 @@ fun SenalSkeleton(
     lines: Int = 3,
 ) {
     val count = lines.coerceAtLeast(1)
+    val transition = rememberInfiniteTransition(label = "skeleton")
+    val sweep by transition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1100, easing = LinearEasing),
+        ),
+        label = "skeletonSweep",
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -157,12 +177,24 @@ fun SenalSkeleton(
                 1 -> 0.9f
                 else -> 0.75f
             }
-            Box(
-                Modifier
+            Canvas(
+                modifier = Modifier
                     .fillMaxWidth(fraction)
-                    .height(12.dp)
-                    .background(LightGray),
-            )
+                    .height(12.dp),
+            ) {
+                drawRect(color = LightGray)
+                val band = size.width * 0.35f
+                val left = sweep * size.width
+                val start = left.coerceAtLeast(0f)
+                val end = (left + band).coerceAtMost(size.width)
+                if (end > start) {
+                    drawRect(
+                        color = Ink.copy(alpha = 0.10f),
+                        topLeft = Offset(start, 0f),
+                        size = Size(end - start, size.height),
+                    )
+                }
+            }
             if (index < count - 1) Spacer(Modifier.height(8.dp))
         }
     }
